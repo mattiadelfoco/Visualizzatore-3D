@@ -1,0 +1,51 @@
+{
+  "name": "idroore",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bollettini, ore e presenze per aziende idrauliche: si fotografa il bollettino e le ore finiscono nel mensile.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "npm run dev:server & npm run dev:web",
+    "dev:server": "tsx watch --disable-warning=ExperimentalWarning server/node/main.ts",
+    "dev:web": "vite",
+    "build": "vite build && npm run build:server",
+    "build:server": "esbuild server/node/main.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=dist/server.mjs",
+    "build:demo": "vite build --config vite.demo.config.ts",
+    "start": "node --disable-warning=ExperimentalWarning dist/server.mjs",
+    "prova": "DATI=./dati-prova DATI_DI_PROVA=1 npm start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@hono/node-server": "^2.1.13",
+    "hono": "^5.0.5",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "write-excel-file": "^4.1.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-semi-condensed": "^5.3.1",
+    "@fontsource/caveat": "^5.3.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/sql.js": "^1.16.1",
+    "@vitejs/plugin-react": "^6.4.0",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sql.js": "^1.17.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

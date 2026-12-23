@@ -1,0 +1,363 @@
+import { z } from 'zod';
+import { aggiungiGiorni, aggiungiMesi, dataBreve, dataValida, giorniTra, orarioValido, ore } from '../shared/date.ts';
+import { festivo } from '../shared/festivita.ts';
+import { calcolaGiorno, minutiVoce } from '../shared/ore.ts';
+import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, TIPI_ORA, type Bollettino, type BollettinoRiga, type LuogoPranzo, type Segnalazione, type TipoAssenza, type TipoLavoro, type TipoOra, type VoceOre } from '../shared/tipi.ts';
+import { casuale, Errore, eUfficio, sha256, type Servizi, type UtenteCorrente } from './contesto.ts';
+import { tx, type Valore } from './db.ts';
+import { interpreta, istruzioni } from './lettura.ts';
+import type { Mensili } from './mensile.ts';
+
+export const zData = z.string().refine(dataValida, 'Data non valida');
+const zOrario = z.string().refine(orarioValido, 'Orario non valido');
+export const zVoce = z.object({
+  utente_id: z.number().int(), tipo: z.enum(Object.keys(TIPI_ORA) as [TipoOra, ...TipoOra[]]),
+  inizio: zOrario.nullable(), fine: zOrario.nullable(), pausa_min: z.number().int().min(0).max(600), minuti: z.number().int().min(0).max(1440),
+}).transform((v) => (v.inizio && v.fine ? { ...v, minuti: minutiVoce(v) } : { ...v, inizio: null, fine: null, pausa_min: 0 }));
+
+export const zBollettino = z.object({
+  data: zData, numero_cartaceo: z.string().trim().max(40).default(''), cliente_id: z.number().int().nullable().default(null), cliente_testo: z.string().trim().max(200).default(''),
+  indirizzo: z.string().trim().max(300).default(''), commessa_id: z.number().int().nullable().default(null), impianto_id: z.number().int().nullable().default(null), intervento_id: z.number().int().nullable().default(null),
+  tipo_lavoro: z.enum(Object.keys(TIPI_LAVORO) as [TipoLavoro, ...TipoLavoro[]]), descrizione: z.string().trim().max(4000).default(''), note: z.string().trim().max(4000).default(''),
+  /** dove ha pranzato ognuno; chi non è nell'elenco resta com'era */
+  pranzi: z.array(z.object({ utente_id: z.number().int(), dove: z.enum(Object.keys(LUOGHI_PRANZO) as [LuogoPranzo, ...LuogoPranzo[]]).nullable() })).max(60).default([]), firmatario: z.string().trim().max(120).default(''),
+  voci: z.array(zVoce).min(1, 'Aggiungi almeno una persona con le sue ore').max(60),
+  materiali: z.array(z.object({ descrizione: z.string().trim().min(1).max(300), quantita: z.number().positive().max(100000), um: z.string().trim().max(12).default('pz'), prezzo: z.number().min(0).nullable().default(null) })).max(200).default([]),
+  /** firma disegnata sullo schermo, PNG in data URL */
+  firma: z.string().max(600_000).regex(/^data:image\/png;base64,/).nullable().optional(),
+});
+export type BollettinoInput = z.infer<typeof zBollettino>;
+
+const MIME: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+export const MAX_FOTO = 12 * 1024 * 1024;
+
+/** Il tipo si decide dai primi byte, non da ciò che dichiara il telefono. */
+function tipoImmagine(d: Uint8Array): string | null {
+  if (d[0] === 0xff && d[1] === 0xd8) return 'image/jpeg';
+  if (d[0] === 0x89 && d[1] === 0x50 && d[2] === 0x4e && d[3] === 0x47) return 'image/png';
+  if (String.fromCharCode(...d.slice(0, 4)) === 'RIFF' && String.fromCharCode(...d.slice(8, 12)) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+const numero = (r: { anno: number; progressivo: number }) => `${r.anno}/${String(r.progressivo).padStart(4, '0')}`;
+
+export class Bollettini {
+  constructor(private s: Servizi, private men: Mensili) {}
+  private get db() { return this.s.db; }
+
+  // ---- lettura ----
+
+  puoVedere(id: number, io: UtenteCorrente): boolean {
+    return eUfficio(io) || !!this.db.get('SELECT 1 FROM bollettini b WHERE id = ? AND (creato_da = ? OR EXISTS (SELECT 1 FROM voci_ore v WHERE v.bollettino_id = b.id AND v.utente_id = ?))', id, io.id, io.id);
+  }
+
+  elenco(io: UtenteCorrente, f: { stato?: string; utente?: number; cliente?: number; commessa?: number; dal?: string; al?: string; q?: string; pagina?: number; perPagina?: number }): { righe: BollettinoRiga[]; totale: number } {
+    const dove: string[] = ['1=1'];
+    const p: Valore[] = [];
+    if (!eUfficio(io)) f = { ...f, utente: io.id };
+    if (f.stato === 'da_controllare') dove.push("b.stato = 'registrato'");
+    else if (f.stato) { dove.push('b.stato = ?'); p.push(f.stato); }
+    else dove.push("b.stato <> 'annullato'");
+    if (f.utente) { dove.push('(b.creato_da = ? OR EXISTS (SELECT 1 FROM voci_ore v WHERE v.bollettino_id = b.id AND v.utente_id = ?))'); p.push(f.utente, f.utente); }
+    if (f.cliente) { dove.push('b.cliente_id = ?'); p.push(f.cliente); }
+    if (f.commessa) { dove.push('b.commessa_id = ?'); p.push(f.commessa); }
+    if (f.dal) { dove.push('(b.data >= ? OR b.data IS NULL)'); p.push(f.dal); }
+    if (f.al) { dove.push('(b.data <= ? OR b.data IS NULL)'); p.push(f.al); }
+    if (f.q) {
+      const q = `%${f.q.replace(/[%_\\]/g, (m) => '\\' + m)}%`;
+      dove.push(`(coalesce(c.nome,'') LIKE ? ESCAPE '\\' OR b.cliente_testo LIKE ? ESCAPE '\\' OR b.descrizione LIKE ? ESCAPE '\\' OR b.indirizzo LIKE ? ESCAPE '\\' OR b.numero_cartaceo LIKE ? ESCAPE '\\')`);
+      p.push(q, q, q, q, q);
+    }
+    const da = `FROM bollettini b LEFT JOIN clienti c ON c.id = b.cliente_id WHERE ${dove.join(' AND ')}`;
+    const per = Math.min(f.perPagina ?? 50, 200);
+    const totale = this.db.get<{ n: number }>(`SELECT count(*) n ${da}`, ...p)!.n;
+    const righe = this.db.all(`SELECT b.*, c.nome AS c_nome ${da} ORDER BY b.data IS NOT NULL, b.data DESC, b.id DESC LIMIT ? OFFSET ?`, ...p, per, ((f.pagina ?? 1) - 1) * per);
+    return { righe: righe.map((r) => this.riga(r)), totale };
+  }
+
+  private riga(r: Record<string, any>): BollettinoRiga {
+    const voci = this.db.all<VoceOre>('SELECT * FROM voci_ore WHERE bollettino_id = ? ORDER BY utente_id, inizio, id', r.id);
+    return {
+      id: r.id, numero: numero(r as any), numero_cartaceo: r.numero_cartaceo, data: r.data, stato: r.stato, origine: r.origine, cliente_id: r.cliente_id, cliente: r.c_nome ?? r.cliente_testo,
+      tipo_lavoro: r.tipo_lavoro, descrizione: r.descrizione, minuti: voci.reduce((s, v) => s + v.minuti, 0), operai: [...new Set(voci.map((v) => v.utente_id))],
+      creato_da: r.creato_da, creato_il: r.creato_il,
+      foto_id: this.db.get<{ id: number }>("SELECT id FROM allegati WHERE bollettino_id = ? AND tipo = 'bollettino' ORDER BY id LIMIT 1", r.id)?.id ?? null,
+      segnalazioni: this.segnalazioni(r, voci),
+    };
+  }
+
+  dettaglio(id: number, io: UtenteCorrente): Bollettino {
+    const r = this.db.get('SELECT b.*, c.nome AS c_nome FROM bollettini b LEFT JOIN clienti c ON c.id = b.cliente_id WHERE b.id = ?', id);
+    if (!r || !this.puoVedere(id, io)) throw new Errore(404, 'Bollettino non trovato.');
+    const chiuso = this.s.meseChiuso(r.data);
+    const voci = this.db.all<VoceOre>('SELECT * FROM voci_ore WHERE bollettino_id = ? ORDER BY utente_id, inizio, id', id);
+    return {
+      ...this.riga(r), cliente_testo: r.cliente_testo, indirizzo: r.indirizzo, commessa_id: r.commessa_id, impianto_id: r.impianto_id, intervento_id: r.intervento_id, note: r.note,
+      pranzi: voci.length && r.data ? [...new Set(voci.map((v) => v.utente_id))].map((utente_id) => ({ utente_id, dove: this.db.get<{ dove: LuogoPranzo }>('SELECT dove FROM pranzi WHERE utente_id = ? AND data = ?', utente_id, r.data)?.dove ?? null })) : [], firmatario: r.firmatario, approvato_da: r.approvato_da, approvato_il: r.approvato_il,
+      voci,
+      materiali: this.db.all('SELECT descrizione, quantita, um, prezzo FROM materiali WHERE bollettino_id = ? ORDER BY id', id),
+      allegati: this.db.all('SELECT id, tipo, mime FROM allegati WHERE bollettino_id = ? ORDER BY id', id),
+      lettura: r.lettura ? JSON.parse(r.lettura) : null, mese_chiuso: chiuso, modificabile: !chiuso && this.modificabile(r, io),
+    };
+  }
+
+  private modificabile(r: Record<string, any>, io: UtenteCorrente): boolean {
+    if (r.stato === 'annullato' || r.stato === 'in_lettura') return false;
+    return eUfficio(io) || (r.stato !== 'approvato' && r.creato_da === io.id);
+  }
+
+  private segnalazioni(b: Record<string, any>, voci: VoceOre[]): Segnalazione[] {
+    const out: Segnalazione[] = [];
+    if (b.stato === 'in_lettura' || b.stato === 'annullato') return out;
+    const lettura = b.lettura ? JSON.parse(b.lettura) : null;
+    if (b.stato === 'da_completare') {
+      const avvisi: string[] = lettura?.avvisi ?? [];
+      if (lettura?.errore) out.push({ livello: 'errore', testo: lettura.errore });
+      for (const a of avvisi) out.push({ livello: 'attenzione', testo: a });
+      return out;
+    }
+    if (b.stato === 'approvato' || !b.data) return out;
+    const imp = this.s.impostazioni();
+    for (const id of new Set(voci.map((v) => v.utente_id))) {
+      const giorno = this.db.all<VoceOre>(`SELECT v.* FROM voci_ore v LEFT JOIN bollettini b ON b.id = v.bollettino_id WHERE v.utente_id = ? AND v.data = ? AND (v.bollettino_id IS NULL OR b.stato IN ('registrato','approvato'))`, id, b.data);
+      const r = calcolaGiorno({ data: b.data, oggi: b.data, voci: giorno, assenze: [], orario: null }, imp);
+      const u = this.db.get<{ nome: string; cognome: string }>('SELECT nome, cognome FROM utenti WHERE id = ?', id)!;
+      if (r.sovrapposti) out.push({ livello: 'attenzione', testo: `${u.cognome}: ${ore(r.sovrapposti)} si sovrappongono a un altro lavoro` });
+      if (r.lavorati > 10 * 60) out.push({ livello: r.lavorati > 12.5 * 60 ? 'errore' : 'attenzione', testo: `${u.cognome}: ${ore(r.lavorati)} nella giornata` });
+      const ass = this.db.get<{ tipo: TipoAssenza }>("SELECT tipo FROM assenze WHERE utente_id = ? AND stato = 'approvata' AND minuti IS NULL AND ? BETWEEN dal AND al", id, b.data);
+      if (ass) out.push({ livello: 'attenzione', testo: `${u.cognome} risulta assente quel giorno (${TIPI_ASSENZA[ass.tipo].nome.toLowerCase()})` });
+    }
+    if (festivo(b.data, imp.orario.festePagate)) out.push({ livello: 'info', testo: 'Lavoro di domenica o in un giorno festivo' });
+    if (b.numero_cartaceo && this.db.get("SELECT 1 FROM bollettini WHERE numero_cartaceo = ? AND id <> ? AND stato <> 'annullato' AND data BETWEEN ? AND ?", b.numero_cartaceo, b.id, aggiungiGiorni(b.data, -60), aggiungiGiorni(b.data, 60)))
+      out.push({ livello: 'attenzione', testo: `Il numero ${b.numero_cartaceo} è già su un altro bollettino` });
+    if (!b.cliente_id) out.push({ livello: 'info', testo: b.cliente_testo ? `“${b.cliente_testo}” non è in anagrafica` : 'Manca il cliente' });
+    if (lettura?.avvisi?.includes('Manca la firma del cliente.')) out.push({ livello: 'info', testo: 'Manca la firma del cliente' });
+    const ritardo = giorniTra(b.data, b.creato_il.slice(0, 10));
+    if (ritardo > 3) out.push({ livello: 'info', testo: `Caricato ${ritardo} giorni dopo` });
+    return out;
+  }
+
+  // ---- scrittura ----
+
+  private nuovo(io: UtenteCorrente, uuid: string | null, stato: string, origine: string): number {
+    const anno = +this.s.oggi().slice(0, 4);
+    return this.db.run(`INSERT INTO bollettini (client_uuid, anno, progressivo, stato, origine, creato_da, creato_il) VALUES (?, ?, (SELECT coalesce(max(progressivo),0)+1 FROM bollettini WHERE anno = ?), ?, ?, ?, ?)`,
+      uuid, anno, anno, stato, origine, io.id, this.s.ora()).id;
+  }
+
+  /** Un invio ripetuto dal telefono (rete caduta a metà) non crea un secondo bollettino. */
+  giaInviato(uuid: string | null, io: UtenteCorrente): number | null {
+    return uuid ? this.db.get<{ id: number }>('SELECT id FROM bollettini WHERE client_uuid = ? AND creato_da = ?', uuid, io.id)?.id ?? null : null;
+  }
+
+  private controllaDate(io: UtenteCorrente, data: string) {
+    this.s.pretendiAperto(data);
+    if (data > this.s.oggi()) throw new Errore(400, 'Non si possono registrare ore nel futuro.');
+    const limite = this.s.impostazioni().bollettini.giorniIndietro;
+    if (!eUfficio(io) && giorniTra(data, this.s.oggi()) > limite) throw new Errore(400, `Sono passati più di ${limite} giorni: chiedi all’ufficio di inserirlo.`);
+  }
+
+  private controllaVoci(voci: BollettinoInput['voci']) {
+    if (voci.every((v) => v.minuti === 0)) throw new Errore(400, 'Scrivi le ore lavorate.');
+    for (const id of new Set(voci.map((v) => v.utente_id))) {
+      if (!this.db.get('SELECT 1 FROM utenti WHERE id = ?', id)) throw new Errore(400, 'Una delle persone non esiste più.');
+      if (voci.filter((v) => v.utente_id === id).reduce((s, v) => s + v.minuti, 0) > 1440) throw new Errore(400, 'Più di 24 ore in un giorno per la stessa persona.');
+    }
+  }
+
+  private scrivi(id: number, d: BollettinoInput) {
+    const prima = this.db.get<{ data: string | null }>('SELECT data FROM bollettini WHERE id = ?', id)!.data;
+    const persone = this.db.all<{ utente_id: number }>('SELECT DISTINCT utente_id FROM voci_ore WHERE bollettino_id = ?', id);
+    const testo = d.cliente_id ? '' : d.cliente_testo;
+    this.db.run(`UPDATE bollettini SET data=?, numero_cartaceo=?, cliente_id=?, cliente_testo=?, indirizzo=?, commessa_id=?, impianto_id=?, intervento_id=?, tipo_lavoro=?, descrizione=?, note=?, firmatario=? WHERE id=?`,
+      d.data, d.numero_cartaceo, d.cliente_id, testo, d.indirizzo, d.commessa_id, d.impianto_id, d.intervento_id, d.tipo_lavoro, d.descrizione, d.note, d.firmatario, id);
+    this.db.run('DELETE FROM voci_ore WHERE bollettino_id = ?', id);
+    for (const v of d.voci) if (v.minuti > 0) this.db.run('INSERT INTO voci_ore (utente_id, data, tipo, inizio, fine, pausa_min, minuti, bollettino_id) VALUES (?,?,?,?,?,?,?,?)', v.utente_id, d.data, v.tipo, v.inizio, v.fine, v.pausa_min, v.minuti, id);
+    // Se il bollettino cambia giorno, il pranzo non resta su un giorno rimasto vuoto.
+    if (prima && prima !== d.data) for (const p of persone) this.db.run('DELETE FROM pranzi WHERE utente_id = ? AND data = ? AND NOT EXISTS (SELECT 1 FROM voci_ore v WHERE v.utente_id = pranzi.utente_id AND v.data = pranzi.data)', p.utente_id, prima);
+    for (const p of d.pranzi) if (d.voci.some((v) => v.utente_id === p.utente_id)) this.men.segnaPranzo(p.utente_id, d.data, p.dove);
+    this.db.run('DELETE FROM materiali WHERE bollettino_id = ?', id);
+    for (const m of d.materiali) this.db.run('INSERT INTO materiali (bollettino_id, descrizione, quantita, um, prezzo) VALUES (?,?,?,?,?)', id, m.descrizione, m.quantita, m.um || 'pz', m.prezzo);
+  }
+
+  /** Effetti di un bollettino che entra nel mensile: intervento fatto e manutenzione aggiornata. */
+  private conseguenze(id: number) {
+    const b = this.db.get('SELECT * FROM bollettini WHERE id = ?', id)!;
+    if (b.intervento_id) this.db.run("UPDATE interventi SET stato = 'fatto' WHERE id = ? AND stato = 'pianificato'", b.intervento_id);
+    if (b.impianto_id && b.tipo_lavoro === 'manutenzione') {
+      const i = this.db.get('SELECT * FROM impianti WHERE id = ?', b.impianto_id);
+      if (i && (!i.ultima_manutenzione || i.ultima_manutenzione < b.data)) this.db.run('UPDATE impianti SET ultima_manutenzione = ?, prossima_manutenzione = ? WHERE id = ?', b.data, i.periodicita_mesi ? aggiungiMesi(b.data, i.periodicita_mesi) : null, i.id);
+    }
+  }
+
+  async crea(io: UtenteCorrente, uuid: string | null, d: BollettinoInput, origine: 'digitale' | 'manuale'): Promise<number> {
+    const gia = this.giaInviato(uuid, io);
+    if (gia) return gia;
+    this.controllaDate(io, d.data);
+    this.controllaVoci(d.voci);
+    const id = tx(this.db, () => {
+      const n = this.nuovo(io, uuid, 'registrato', origine);
+      this.scrivi(n, d);
+      this.conseguenze(n);
+      this.s.annota(io, 'creato', 'bollettino', n, { data: d.data, voci: d.voci });
+      return n;
+    });
+    if (d.firma) await this.salvaFirma(id, d.firma);
+    return id;
+  }
+
+  async modifica(id: number, io: UtenteCorrente, d: BollettinoInput): Promise<void> {
+    const prima = this.dettaglio(id, io);
+    if (!prima.modificabile) throw new Errore(prima.mese_chiuso ? 409 : 403, prima.mese_chiuso ? 'Il mese è chiuso.' : prima.stato === 'approvato' ? 'L’ufficio l’ha già approvato: per correggerlo chiama l’ufficio.' : 'Non puoi modificare questo bollettino.');
+    this.controllaDate(io, d.data);
+    this.controllaVoci(d.voci);
+    tx(this.db, () => {
+      this.scrivi(id, d);
+      if (prima.stato === 'da_completare') this.db.run("UPDATE bollettini SET stato = 'registrato' WHERE id = ?", id);
+      // Gli avvisi della lettura valgono finché nessuno guarda; dopo una conferma resta solo la firma mancante.
+      if (prima.lettura) this.db.run('UPDATE bollettini SET lettura = ? WHERE id = ?', JSON.stringify({ incerti: [], nomiNonTrovati: [], avvisi: prima.lettura.avvisi.filter((a) => a.startsWith('Manca la firma') && !d.firma) }), id);
+      this.conseguenze(id);
+      this.s.annota(io, prima.stato === 'da_completare' ? 'completato' : 'modificato', 'bollettino', id, {
+        prima: { data: prima.data, voci: prima.voci.map(({ id: _i, bollettino_id: _b, note: _n, data: _d, ...v }) => v) }, dopo: { data: d.data, voci: d.voci },
+      });
+    });
+    if (d.firma) await this.salvaFirma(id, d.firma);
+  }
+
+  private async salvaFirma(id: number, dataUrl: string) {
+    const bin = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
+    const dati = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    if (tipoImmagine(dati) !== 'image/png') throw new Errore(400, 'Firma non valida.');
+    this.db.run("DELETE FROM allegati WHERE bollettino_id = ? AND tipo = 'firma'", id);
+    await this.allega(id, 'firma', dati);
+  }
+
+  private async allega(id: number, tipo: string, dati: Uint8Array): Promise<void> {
+    const mime = tipoImmagine(dati);
+    if (!mime) throw new Errore(400, 'Il file non è una foto (JPG, PNG o WebP).');
+    if (dati.length > MAX_FOTO) throw new Errore(413, 'La foto è troppo pesante (massimo 12 MB).');
+    const chiave = `${this.s.oggi().slice(0, 7)}/${casuale(16)}.${MIME[mime]}`;
+    await this.s.p.file.salva(chiave, dati, mime);
+    this.db.run('INSERT INTO allegati (bollettino_id, tipo, mime, chiave, sha256, creato_il) VALUES (?,?,?,?,?,?)', id, tipo, mime, chiave, await sha256(dati), this.s.ora());
+  }
+
+  async creaDaFoto(io: UtenteCorrente, uuid: string | null, foto: Uint8Array[], interventoId: number | null): Promise<{ id: number; giaCaricato: boolean }> {
+    const gia = this.giaInviato(uuid, io);
+    if (gia) return { id: gia, giaCaricato: false };
+    if (!foto.length || foto.length > 6) throw new Errore(400, 'Allega da 1 a 6 foto.');
+    for (const f of foto) {
+      if (!tipoImmagine(f)) throw new Errore(400, 'Il file non è una foto (JPG, PNG o WebP).');
+      if (f.length > MAX_FOTO) throw new Errore(413, 'La foto è troppo pesante (massimo 12 MB).');
+    }
+    const doppia = this.db.get<{ id: number }>("SELECT b.id FROM allegati a JOIN bollettini b ON b.id = a.bollettino_id WHERE a.sha256 = ? AND a.tipo = 'bollettino' AND b.stato <> 'annullato'", await sha256(foto[0]));
+    if (doppia) {
+      if (this.puoVedere(doppia.id, io)) return { id: doppia.id, giaCaricato: true };
+      throw new Errore(409, 'Questa foto è già stata caricata da un collega.');
+    }
+    const id = tx(this.db, () => {
+      const n = this.nuovo(io, uuid, 'in_lettura', 'foto');
+      const i = interventoId ? this.db.get('SELECT i.* FROM interventi i JOIN intervento_tecnici t ON t.intervento_id = i.id WHERE i.id = ? AND (t.utente_id = ? OR ?)', interventoId, io.id, eUfficio(io) ? 1 : 0) : null;
+      if (i) this.db.run('UPDATE bollettini SET intervento_id=?, cliente_id=?, cliente_testo=?, indirizzo=?, impianto_id=?, commessa_id=?, tipo_lavoro=? WHERE id=?', i.id, i.cliente_id, i.cliente_testo, i.indirizzo, i.impianto_id, i.commessa_id, i.tipo_lavoro, n);
+      this.s.annota(io, 'foto caricata', 'bollettino', n);
+      return n;
+    });
+    for (const f of foto) await this.allega(id, 'bollettino', f);
+    this.s.p.dopo(() => this.leggi(id));
+    return { id, giaCaricato: false };
+  }
+
+  async aggiungiFoto(id: number, io: UtenteCorrente, foto: Uint8Array[]): Promise<void> {
+    if (!this.dettaglio(id, io).modificabile) throw new Errore(403, 'Non puoi modificare questo bollettino.');
+    for (const f of foto.slice(0, 6)) await this.allega(id, 'lavoro', f);
+    this.s.annota(io, 'foto aggiunta', 'bollettino', id);
+  }
+
+  rileggi(id: number, io: UtenteCorrente) {
+    const b = this.dettaglio(id, io);
+    if (!b.foto_id || b.stato !== 'da_completare') throw new Errore(400, 'Questo bollettino non si può rileggere.');
+    if (!this.s.p.lettore.attivo()) throw new Errore(400, 'La lettura automatica non è attiva.');
+    this.db.run("UPDATE bollettini SET stato = 'in_lettura' WHERE id = ?", id);
+    this.s.p.dopo(() => this.leggi(id));
+  }
+
+  /** Legge la foto e, se tutto torna, registra subito le ore nel mensile. */
+  async leggi(id: number): Promise<void> {
+    const b = this.db.get('SELECT * FROM bollettini WHERE id = ?', id);
+    if (!b || b.stato !== 'in_lettura') return;
+    const lascia = (lettura: unknown) => this.db.run("UPDATE bollettini SET stato = 'da_completare', lettura = ? WHERE id = ? AND stato = 'in_lettura'", JSON.stringify(lettura), id);
+    const vuota = { incerti: [], avvisi: [], nomiNonTrovati: [] };
+    if (!this.s.p.lettore.attivo()) { lascia(vuota); return; }
+
+    try {
+      const imp = this.s.impostazioni();
+      const autore = this.db.get<UtenteCorrente>('SELECT * FROM utenti WHERE id = ?', b.creato_da)!;
+      const persone = this.db.all<{ id: number; nome: string; cognome: string; alias: string }>('SELECT id, nome, cognome, alias FROM utenti WHERE attivo = 1 AND in_mensile = 1');
+      const immagini = [];
+      for (const a of this.db.all("SELECT * FROM allegati WHERE bollettino_id = ? AND tipo = 'bollettino' ORDER BY id", id)) {
+        const dati = await this.s.p.file.leggi(a.chiave);
+        if (dati) immagini.push({ mime: a.mime, dati });
+      }
+      if (!immagini.length) throw new Errore(404, 'La foto non è più disponibile.');
+      const grezza = await this.s.p.lettore.leggi({ immagini, modello: imp.ai.modello, istruzioni: istruzioni({ oggi: this.s.oggi(), caricatoDa: `${autore.nome} ${autore.cognome}`, operai: persone.map((p) => `${p.nome} ${p.cognome}`) }) });
+      const r = interpreta(grezza, { oggi: this.s.oggi(), caricatoDa: b.creato_da, persone, clienti: this.db.all('SELECT id, nome FROM clienti WHERE attivo = 1'), imp });
+      if (this.s.meseChiuso(r.data)) { r.completa = false; r.esito.avvisi.unshift(`Il mese del ${dataBreve(r.data!)} è già chiuso.`); }
+
+      tx(this.db, () => {
+        if (this.db.get<{ stato: string }>('SELECT stato FROM bollettini WHERE id = ?', id)?.stato !== 'in_lettura') return;
+        // Se si parte da un intervento in agenda, cliente e indirizzo buoni sono i suoi.
+        const daAgenda = !!b.intervento_id;
+        this.scrivi(id, {
+          data: r.data ?? this.s.oggi(), numero_cartaceo: r.numero_cartaceo, cliente_id: daAgenda && b.cliente_id ? b.cliente_id : r.cliente_id, cliente_testo: daAgenda && b.cliente_testo ? b.cliente_testo : r.cliente_testo,
+          indirizzo: (daAgenda && b.indirizzo) || r.indirizzo, commessa_id: b.commessa_id, impianto_id: b.impianto_id, intervento_id: b.intervento_id,
+          tipo_lavoro: daAgenda ? b.tipo_lavoro : r.tipo_lavoro, descrizione: r.descrizione, note: r.note, 
+          // Il pranzo già segnato a mano vince su quello letto dalla foto.
+          pranzi: r.pranzo && r.data ? r.voci.filter((v) => !this.db.get('SELECT 1 FROM pranzi WHERE utente_id = ? AND data = ?', v.utente_id, r.data)).map((v) => ({ utente_id: v.utente_id, dove: r.pranzo })) : [], firmatario: '', voci: r.voci, materiali: r.materiali,
+        });
+        if (!r.data) this.db.run('UPDATE bollettini SET data = NULL WHERE id = ?', id);
+        const registra = r.completa && imp.bollettini.registrazioneAutomatica;
+        this.db.run('UPDATE bollettini SET stato = ?, lettura = ? WHERE id = ?', registra ? 'registrato' : 'da_completare', JSON.stringify(r.esito), id);
+        if (registra) this.conseguenze(id);
+        this.s.annota(null, registra ? 'letto e registrato' : 'letto, da completare', 'bollettino', id, { data: r.data, voci: r.voci, avvisi: r.esito.avvisi });
+      });
+    } catch (e) {
+      console.error(`Lettura del bollettino ${id} non riuscita:`, e instanceof Error ? e.message : e);
+      lascia({ ...vuota, errore: e instanceof Errore ? e.message : 'La lettura automatica non è riuscita: scrivi tu le ore guardando la foto.' });
+    }
+  }
+
+  /** Alla partenza riprende le letture interrotte da un riavvio. */
+  riprendi() {
+    for (const { id } of this.db.all<{ id: number }>("SELECT id FROM bollettini WHERE stato = 'in_lettura'")) this.s.p.dopo(() => this.leggi(id));
+  }
+
+  approva(ids: number[], io: UtenteCorrente): number {
+    return tx(this.db, () => {
+      let n = 0;
+      for (const id of ids) {
+        const b = this.db.get('SELECT stato, data FROM bollettini WHERE id = ?', id);
+        if (b?.stato !== 'registrato') continue;
+        this.s.pretendiAperto(b.data);
+        this.db.run("UPDATE bollettini SET stato = 'approvato', approvato_da = ?, approvato_il = ? WHERE id = ?", io.id, this.s.ora(), id);
+        this.s.annota(io, 'approvato', 'bollettino', id);
+        n++;
+      }
+      return n;
+    });
+  }
+
+  riapri(id: number, io: UtenteCorrente) {
+    const b = this.dettaglio(id, io);
+    this.s.pretendiAperto(b.data);
+    if (b.stato !== 'approvato') throw new Errore(400, 'Il bollettino non è approvato.');
+    this.db.run("UPDATE bollettini SET stato = 'registrato', approvato_da = NULL, approvato_il = NULL WHERE id = ?", id);
+    this.s.annota(io, 'approvazione tolta', 'bollettino', id);
+  }
+
+  annulla(id: number, io: UtenteCorrente) {
+    const b = this.dettaglio(id, io);
+    if (!b.modificabile) throw new Errore(b.mese_chiuso ? 409 : 403, b.mese_chiuso ? 'Il mese è chiuso.' : 'Non puoi annullare questo bollettino.');
+    this.db.run("UPDATE bollettini SET stato = 'annullato' WHERE id = ?", id);
+    if (b.intervento_id && !this.db.get("SELECT 1 FROM bollettini WHERE intervento_id = ? AND stato <> 'annullato'", b.intervento_id)) this.db.run("UPDATE interventi SET stato = 'pianificato' WHERE id = ? AND stato = 'fatto'", b.intervento_id);
+    this.s.annota(io, 'annullato', 'bollettino', id, { data: b.data, minuti: b.minuti });
+  }
+}

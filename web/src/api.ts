@@ -1,0 +1,79 @@
+import { useEffect, useReducer, useState, useSyncExternalStore } from 'react';
+import { ambiente } from './ambiente.ts';
+
+export class ErroreApi extends Error { constructor(public stato: number, m: string, public dati: any = {}) { super(m); } }
+export const senzaRete = (e: unknown) => e instanceof ErroreApi && e.stato === 0;
+
+export async function chiama<T = any>(metodo: string, url: string, corpo?: unknown): Promise<T> {
+  const init: RequestInit = { method: metodo, headers: metodo === 'GET' ? {} : { 'X-IdroOre': '1' } };
+  if (corpo instanceof FormData) init.body = corpo;
+  else if (corpo !== undefined) { init.body = JSON.stringify(corpo); (init.headers as Record<string, string>)['Content-Type'] = 'application/json'; }
+  let r: Response;
+  try { r = await ambiente.chiama(url, init); } catch { throw new ErroreApi(0, 'Non c’è rete. Riprova quando torna il segnale.'); }
+  const json = (r.headers.get('content-type') ?? '').includes('json');
+  if (!r.ok) {
+    const d = json ? await r.json().catch(() => ({})) : {};
+    if (r.status === 401 && !/^\/(entra|invito)/.test(url)) uscito.forEach((f) => f());
+    throw new ErroreApi(r.status, d.errore ?? 'Il server non risponde: riprova tra poco.', d);
+  }
+  return (json ? r.json() : r.blob()) as Promise<T>;
+}
+
+/** Chi vuole sapere che la sessione è finita. */
+export const uscito = new Set<() => void>();
+
+const memoria = new Map<string, unknown>();
+let versione = 0;
+const ascolta = new Set<() => void>();
+const iscrivi = (f: () => void) => { ascolta.add(f); return () => { ascolta.delete(f); }; };
+
+/** Ricarica tutto quello che si vede: si chiama dopo ogni modifica, così nessuna schermata resta indietro. */
+export function rinfresca() { versione++; ascolta.forEach((f) => f()); }
+export function dimentica() { memoria.clear(); rinfresca(); }
+
+export function useDati<T>(url: string | null, ogniSecondi = 0): { dati: T | undefined; errore: string } {
+  const [, ridisegna] = useReducer((x: number) => x + 1, 0);
+  const [errore, setErrore] = useState('');
+  const v = useSyncExternalStore(iscrivi, () => versione);
+  useEffect(() => {
+    if (!url) return;
+    let vivo = true;
+    const carica = () => chiama<T>('GET', url).then((d) => { memoria.set(url, d); if (vivo) { setErrore(''); ridisegna(); } }, (e) => { if (vivo) setErrore(e.message); });
+    void carica();
+    const t = ogniSecondi ? setInterval(() => { if (!document.hidden) void carica(); }, ogniSecondi * 1000) : undefined;
+    return () => { vivo = false; clearInterval(t); };
+  }, [url, v, ogniSecondi]);
+  return { dati: url ? (memoria.get(url) as T | undefined) : undefined, errore };
+}
+
+export async function scarica(url: string, nome: string) { await ambiente.salva(await chiama<Blob>('GET', url), nome); }
+
+// ---- navigazione ----
+
+let rotta = '/';
+const cambi = new Set<() => void>();
+export function avviaRotte() {
+  if (!ambiente.cronologia) return;
+  rotta = location.pathname + location.search;
+  addEventListener('popstate', () => { rotta = location.pathname + location.search; cambi.forEach((f) => f()); });
+}
+const passi: string[] = [];
+export function vai(a: string, sostituisci = false) {
+  if (a === rotta) return;
+  if (!sostituisci) passi.push(rotta);
+  rotta = a;
+  if (ambiente.cronologia) history[sostituisci ? 'replaceState' : 'pushState'](null, '', a);
+  cambi.forEach((f) => f());
+  scrollTo(0, 0);
+}
+export function indietro(altrimenti: string) {
+  const p = passi.pop();
+  if (p === undefined) vai(altrimenti, true);
+  else if (ambiente.cronologia) history.back();
+  else { rotta = p; cambi.forEach((f) => f()); }
+}
+export function useRotta() {
+  const r = useSyncExternalStore((f) => { cambi.add(f); return () => { cambi.delete(f); }; }, () => rotta);
+  const [percorso, query = ''] = r.split('?');
+  return { percorso, parti: percorso.split('/').filter(Boolean), query: new URLSearchParams(query) };
+}
