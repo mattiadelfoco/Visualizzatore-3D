@@ -2,12 +2,13 @@
 services:
   idroore:
     build: .
+    image: idroore
     restart: unless-stopped
     environment:
       HTTPS: "1"
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
-      - ./dati:/dati
+      - dati:/dati
   # Mette davanti il lucchetto HTTPS e rinnova da solo il certificato.
   caddy:
     image: caddy:2
@@ -18,4 +19,5 @@ services:
       - caddy:/data
     depends_on: [idroore]
 volumes:
+  dati:
   caddy:
