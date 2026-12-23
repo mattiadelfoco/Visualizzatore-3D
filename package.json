@@ -1,0 +1,21 @@
+{
+  "name": "visualizzatore-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CAD 2D/3D nel browser con generatore di G-code per stampanti 3D",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "esbuild": "^0.28.2",
+    "manifold-3d": "^4.0.0",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2"
+  }
+}

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Visualizzatore 3D</title>
+<meta name="claude:search" content="A CAD program in Italian that runs in the browser: draw on a white print bed with AutoCAD-style tools, snaps, dimensions and a command line, give closed outlines a height, preview the part in 3D and export G-code for a 3D printer. White sheet, black ink lines, yellow solids. Similar to AutoCAD, Tinkercad, Fusion 360 sketching and a slicer like Cura.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>/*CSS*/</style>
+</head>
+<body>
+<header id="top">
+  <input id="name" class="name" aria-label="Nome del progetto" maxlength="80" spellcheck="false" autocomplete="off">
+  <div class="files">
+    <button id="new" type="button">Nuovo</button>
+    <button id="open" type="button">Apri</button>
+    <button id="ex" type="button" aria-haspopup="menu" aria-expanded="false">Esempi</button>
+    <div id="exmenu" class="menu" role="menu" hidden></div>
+    <input id="file" type="file" accept=".v3d,.json" hidden>
+  </div>
+  <nav class="modes" aria-label="Fase di lavoro">
+    <button type="button" data-mode="draw">Disegna</button>
+    <button type="button" data-mode="solid">Solido 3D</button>
+    <button type="button" data-mode="print">Stampa</button>
+  </nav>
+  <div class="right">
+    <button id="undo" type="button" class="ico" title="Annulla (Ctrl+Z)" aria-label="Annulla"></button>
+    <button id="redo" type="button" class="ico" title="Ripeti (Ctrl+Y)" aria-label="Ripeti"></button>
+    <button id="save" type="button" class="go">Salva<span> e crea il codice</span></button>
+  </div>
+</header>
+<main id="main">
+  <div id="rail" class="rail" role="toolbar" aria-label="Strumenti di disegno" aria-orientation="vertical"></div>
+  <section id="stage">
+    <canvas id="cv" aria-label="Foglio di disegno"></canvas>
+    <div id="big3d" class="three" hidden></div>
+    <div id="nogl" class="nogl" hidden>Questo browser non riesce a mostrare la grafica 3D. Disegno e codice per la stampante funzionano lo stesso.</div>
+    <div id="views" class="float tl" hidden>
+      <button type="button" data-view="iso">Assonometria</button><button type="button" data-view="top">Alto</button><button type="button" data-view="front">Fronte</button><button type="button" data-view="side">Lato</button>
+    </div>
+    <div id="zoom" class="float br">
+      <button type="button" id="zin" class="ico" title="Ingrandisci" aria-label="Ingrandisci"></button><button type="button" id="zout" class="ico" title="Riduci" aria-label="Riduci"></button><button type="button" id="zfit" class="ico" title="Inquadra tutto (ZE)" aria-label="Inquadra tutto"></button>
+    </div>
+    <div id="layers" class="layers" hidden>
+      <label for="layer">Strato</label><input id="layer" type="range" min="1" max="1" value="1"><output id="layerout" for="layer"></output>
+      <label class="chk"><input id="only" type="checkbox"> Solo questo</label><label class="chk"><input id="trav" type="checkbox"> Spostamenti</label>
+    </div>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </section>
+  <aside id="side">
+    <div id="panel"></div>
+    <div id="mini" class="three" aria-label="Anteprima 3D"></div>
+  </aside>
+</main>
+<footer id="foot">
+  <div class="cmd">
+    <span id="prompt"></span><span id="keys"></span>
+    <input id="cmd" aria-label="Riga di comando" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="enter" type="button">Invio</button><button id="esc" type="button">Esc</button>
+  </div>
+  <div class="status">
+    <output id="xy"></output>
+    <button type="button" id="tsnap" title="Aggancia estremi, centri, incroci (F3)">Aggancio</button>
+    <button type="button" id="tortho" title="Solo orizzontale e verticale (F8)">Orto</button>
+    <button type="button" id="tgrid" title="Arrotonda alla griglia (F9)">Griglia</button>
+    <label class="step">Passo <select id="step"><option value="0.1">0,1 mm</option><option value="0.5">0,5 mm</option><option value="1" selected>1 mm</option><option value="5">5 mm</option><option value="10">10 mm</option></select></label>
+  </div>
+</footer>
+<dialog id="dlg" aria-labelledby="dlgt"><form method="dialog" id="dlgf"></form></dialog>
+<script>/*JS*/</script>
+</body>
+</html>
