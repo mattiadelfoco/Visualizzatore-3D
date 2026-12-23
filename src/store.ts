@@ -1,6 +1,6 @@
-import type { Doc, Entity, Feature, NewEntity } from './types.ts';
-import { isClosed } from './entities.ts';
-import { defaultPrint, newDoc } from './presets.ts';
+import type { Doc, Entity, Feature, Layer, NewEntity } from './types.ts';
+import { isClosed, usable, visible } from './entities.ts';
+import { baseLayer, defaultPrint, newDoc } from './presets.ts';
 
 const KEY = 'v3d.progetto';
 type Kind = 'doc' | 'sel' | 'print';
@@ -24,14 +24,20 @@ export class Store {
   }
   get(id: number) { return this.doc.ents.find((e) => e.id === id); }
   selected(): Entity[] { return this.doc.ents.filter((e) => this.sel.has(e.id)); }
+  /** Oggetti sui livelli accesi. */
+  get shown(): Entity[] { return this.doc.layers.every((l) => l.on) ? this.doc.ents : this.doc.ents.filter((e) => visible(this.doc, e)); }
   featsOf(id: number) { return this.doc.feats.filter((f) => f.ent === id); }
 
-  private snap() { const { ents, feats, nextId } = this.doc; return JSON.stringify({ ents, feats, nextId }); }
+  private snap() { const { ents, feats, nextId, layers, cur } = this.doc; return JSON.stringify({ ents, feats, nextId, layers, cur }); }
   private restore(s: string) {
     Object.assign(this.doc, JSON.parse(s));
-    this.sel = new Set([...this.sel].filter((id) => this.get(id)));
-    if (!this.doc.feats.some((f) => f.id === this.feat)) this.feat = null;
+    this.keep();
     this.emit('doc');
+  }
+  /** Lascia selezionato solo quello che esiste e si può toccare. */
+  private keep() {
+    this.sel = new Set([...this.sel].filter((id) => { const e = this.get(id); return e && usable(this.doc, e); }));
+    if (!this.doc.feats.some((f) => f.id === this.feat)) this.feat = null;
   }
   get canUndo() { return this.undoS.length > 0; }
   get canRedo() { return this.redoS.length > 0; }
@@ -55,13 +61,12 @@ export class Store {
     let opened = false;
     this.doc.feats = this.doc.feats.filter((f) => { const e = this.get(f.ent); if (e && !isClosed(e)) opened = true; return e && isClosed(e); });
     if (opened && before !== this.doc.feats.length) this.note('Il contorno non è più chiuso: il suo volume è stato tolto.');
-    this.sel = new Set([...this.sel].filter((id) => this.get(id)));
-    if (!this.doc.feats.some((f) => f.id === this.feat)) this.feat = null;
+    this.keep();
   }
 
   // da usare dentro edit()
   add(e: NewEntity, feats: Feature[] = []): Entity {
-    const n = { ...e, id: this.doc.nextId++ } as Entity;
+    const n = { lay: this.doc.cur, ...e, id: this.doc.nextId++ } as Entity;
     this.doc.ents.push(n);
     for (const f of feats) this.doc.feats.push({ ...structuredClone(f), id: this.doc.nextId++, ent: n.id });
     return n;
@@ -69,7 +74,8 @@ export class Store {
   put(e: Entity) { this.doc.ents = this.doc.ents.map((x) => (x.id === e.id ? e : x)); }
   remove(ids: Iterable<number>) { const s = new Set(ids); this.doc.ents = this.doc.ents.filter((e) => !s.has(e.id)); }
 
-  select(ids: Iterable<number>, mode: 'set' | 'toggle' | 'add' = 'set') {
+  select(all: Iterable<number>, mode: 'set' | 'toggle' | 'add' = 'set') {
+    const ids = [...all].filter((i) => { const e = this.get(i); return e && usable(this.doc, e); });
     if (mode === 'set') this.sel = new Set(ids);
     else for (const i of ids) if (mode === 'toggle' && this.sel.has(i)) this.sel.delete(i); else this.sel.add(i);
     const f = this.doc.feats.filter((x) => this.sel.has(x.ent));
@@ -78,6 +84,7 @@ export class Store {
   }
 
   load(d: Doc) {
+    for (const e of d.ents) e.lay ??= 0;
     this.doc = d; this.sel.clear(); this.feat = null; this.undoS = []; this.redoS = [];
     this.emit('doc'); this.emit('print');
     this.saved = true;
@@ -91,10 +98,10 @@ export class Store {
 
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const pt = (p: any) => p && num(p.x) && num(p.y);
-const okEnt = (e: any): e is Entity => num(e?.id) && (
+export const okEnt = (e: any): e is Entity => num(e?.id) && (
   (e.t === 'line' && pt(e.a) && pt(e.b)) || (e.t === 'poly' && Array.isArray(e.pts) && e.pts.length > 1 && e.pts.every(pt)) ||
   (e.t === 'circle' && pt(e.c) && e.r > 0) || (e.t === 'arc' && pt(e.c) && e.r > 0 && num(e.a0) && num(e.a1)) ||
-  (e.t === 'ellipse' && pt(e.c) && e.rx > 0 && e.ry > 0 && num(e.rot)) || (e.t === 'text' && pt(e.p) && e.h > 0 && num(e.rot) && typeof e.s === 'string') ||
+  (e.t === 'ellipse' && pt(e.c) && e.rx > 0 && e.ry > 0 && num(e.rot) && (e.a0 === undefined || (num(e.a0) && num(e.a1)))) || (e.t === 'text' && pt(e.p) && e.h > 0 && num(e.rot) && typeof e.s === 'string') ||
   (e.t === 'dim' && pt(e.a) && pt(e.b) && num(e.off)) || (e.t === 'rdim' && pt(e.c) && e.r > 0 && num(e.ang)));
 
 /** Legge un file di progetto scartando quello che non riconosce. */
@@ -105,8 +112,13 @@ export function parseProject(text: string): Doc {
   const ents: Entity[] = j.ents.filter(okEnt), ids = new Set(ents.map((e) => e.id));
   const feats = j.feats.filter((f: any) => num(f?.id) && ids.has(f.ent) && num(f.z) && num(f.h) && ['extrude', 'sphere', 'dome', 'revolve'].includes(f.kind) && ['add', 'cut'].includes(f.op))
     .map((f: any): Feature => ({ ...f, through: !!f.through, top: num(f.top) ? f.top : 100, twist: num(f.twist) ? f.twist : 0, edge: f.edge && num(f.edge.size) ? f.edge : { type: 'none', size: 1, where: 'top' } }));
+  const layers: Layer[] = (Array.isArray(j.layers) ? j.layers : []).filter((l: any, i: number, a: any[]) => Number.isInteger(l?.id) && l.id >= 0 && typeof l.name === 'string' && a.findIndex((x) => x?.id === l.id) === i)
+    .map((l: any): Layer => ({ id: l.id, name: l.name.slice(0, 60), color: /^#[0-9a-f]{6}$/i.test(l.color) ? l.color : '#14181f', on: l.on !== false, lock: l.lock === true }));
+  if (!layers.some((l) => l.id === 0)) layers.unshift(baseLayer());
+  for (const e of ents) if (!layers.some((l) => l.id === e.lay)) e.lay = 0;
+  const cur = layers.some((l) => l.id === j.cur && l.on && !l.lock) ? j.cur : (layers.find((l) => l.on && !l.lock) ?? Object.assign(layers[0], { on: true, lock: false })).id;
   const base = defaultPrint() as any, print: any = { ...base };
   for (const k of Object.keys(base)) if (typeof j.print?.[k] === typeof base[k] && (typeof base[k] !== 'number' || num(j.print[k]))) print[k] = j.print[k];
   const max = Math.max(0, ...ents.map((e) => e.id), ...feats.map((f: Feature) => f.id));
-  return { name: typeof j.name === 'string' ? j.name.slice(0, 80) : 'Pezzo', nextId: max + 1, ents, feats, print };
+  return { name: typeof j.name === 'string' ? j.name.slice(0, 80) : 'Pezzo', nextId: max + 1, ents, feats, layers, cur, print };
 }

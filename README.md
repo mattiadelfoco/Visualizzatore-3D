@@ -26,9 +26,23 @@ Gli strumenti si usano dai pulsanti oppure dalla riga di comando, con le abbrevi
 | Modifica | Sposta `M`, Copia `CO`, Ruota `RO`, Scala `SC`, Specchio `MI`, Offset `O`, Taglia `TR`, Estendi `EX`, Raccordo `F`, Smusso `CHA`, Serie `AR`, Unisci `J`, Esplodi `X`, Cancella `E` |
 | Quote | Quota `DLI`, Allineata `DAL`, Raggio `DRA`, Misura `DI` |
 
+Altri: livelli `LA`, inquadra tutto `Z`, annulla `U`.
+
 Coordinate: `20,10` assolute, `@20,10` relative, `20<45` distanza e angolo, `35` distanza nella direzione del cursore. Con la virgola decimale separa con il punto e virgola: `12,5;30`.
 
 Tasti: `Invio` o `Spazio` conferma e ripete l'ultimo comando, `Esc` annulla, `Canc` elimina, `F3` aggancio, `F8` orto, `F9` griglia, `Ctrl+Z` e `Ctrl+Y`, `Ctrl+S` salva. Rotellina per lo zoom, tasto centrale o destro per spostare la vista.
+
+### Disegni AutoCAD (DXF)
+
+Con **Apri**, o trascinando il file sulla pagina, importi un DXF in formato testo (provato con le versioni R12, 2000 e 2010): linee, polilinee, cerchi, archi, ellissi, spline, testi, quote e blocchi, con i loro livelli. Prima di confermare vedi le misure e puoi cambiare l'unità. Le linee che si toccano diventano contorni pronti da estrudere. Tratteggi, punti e solidi 3D non vengono importati, e il programma te lo dice.
+
+I file DWG non si aprono: in AutoCAD usa Salva con nome e scegli DXF.
+
+Per esportare, nella finestra **Salva e crea il codice** spunta **Disegno (.dxf)**. Il file è in formato R12, in millimetri. Le ellissi diventano polilinee ad arco e le quote diventano linee e testi sul livello `QUOTE`.
+
+### Livelli
+
+Scrivi `LA` o apri **Livelli** nel pannello a destra. Ogni livello ha nome e colore, si può nascondere e bloccare. Gli oggetti nuovi vanno sul livello attivo. **I volumi di un livello nascosto non entrano nel pezzo**: è comodo per tenere più varianti nello stesso progetto.
 
 ## Prima di stampare
 
@@ -40,7 +54,7 @@ Tasti: `Invio` o `Spazio` conferma e ripete l'ultimo comando, `Esc` annulla, `Ca
 
 ```bash
 npm install
-npm test        # geometria, volumi, slicer, G-code
+npm test        # geometria, DXF, volumi, slicer, G-code
 npm run check   # controllo dei tipi
 npm run build   # rigenera Visualizzatore3D.html
 ```
@@ -49,6 +63,7 @@ npm run build   # rigenera Visualizzatore3D.html
 | --- | --- |
 | `src/geom.ts`, `src/entities.ts` | geometria 2D, entità, trasformazioni, punti di aggancio |
 | `src/commands.ts`, `src/editor2d.ts` | comandi CAD e foglio di disegno |
+| `src/dxf.ts` | lettura e scrittura dei file DXF |
 | `src/solid.ts` | volumi, fori, smussi, STL |
 | `src/slicer.ts`, `src/gcode.ts` | strati, pareti, riempimenti, supporti, scrittura del codice |
 | `src/presets.ts` | stampanti, materiali, qualità |

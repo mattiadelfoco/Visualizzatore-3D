@@ -1,9 +1,9 @@
 import wasm from 'manifold-3d/manifold.wasm';
-import type { Entity, Feature, PrintSettings } from './types.ts';
+import type { Entity, Feature, Layer, PrintSettings } from './types.ts';
 import { Store, parseProject } from './store.ts';
 import { CANCEL, Editor, it, parseNum } from './editor2d.ts';
 import { COMMANDS, addVolumes, blankFeature, findCommand, maxTop, type Command } from './commands.ts';
-import { TYPE_NAME, applyRect, asRect, bbox, isClosed, toPath } from './entities.ts';
+import { addLayer, applyRect, asRect, bbox, isClosed, toPath, typeName, visible } from './entities.ts';
 import { angle, dist, norm, polar, segLen, sub } from './geom.ts';
 import { buildBody, loadKernel, toSTL, type Body } from './solid.ts';
 import { slice } from './slicer.ts';
@@ -11,6 +11,7 @@ import { PATH_TYPES, hms, toGcode, type GcodeResult } from './gcode.ts';
 import { TYPE_INFO, View3D, type ViewName } from './view3d.ts';
 import { MATERIALS, PRINTERS, QUALITY, newDoc } from './presets.ts';
 import { EXAMPLES } from './examples.ts';
+import { UNITS, decodeDxf, extent, joinTouching, placeDxf, readDxf, writeDxf } from './dxf.ts';
 import { fileBase, hosted, saveFiles, type OutFile } from './files.ts';
 import { icon } from './icons.ts';
 
@@ -30,7 +31,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, at: Record<string, any
 
 const st = new Store(), ed = new Editor($('cv') as unknown as HTMLCanvasElement, st), v3 = new View3D();
 let mode: Mode = 'draw', body: Body | null = null, ready = false, result: GcodeResult | null = null, busy: { stop: boolean; f: number; msg: string } | null = null, sliceErr = '';
-let running: Command | null = null, last: Command | null = null, more = false, adv = false;
+let running: Command | null = null, last: Command | null = null, more = false, adv = false, layOpen = false;
 
 // ---------------------------------------------------------------- messaggi
 let toastT = 0;
@@ -68,6 +69,7 @@ function enter() {
   const u = t.trim().toUpperCase();
   if (['ZE', 'Z', 'ZOOM'].includes(u)) { ed.fit(); return; }
   if (['U', 'ANNULLA', 'UNDO'].includes(u)) { st.undo(); return; }
+  if (['LA', 'LAYER', 'LIVELLO', 'LIVELLI'].includes(u)) { layOpen = true; st.select([]); setTimeout(() => document.getElementById('f-lays')?.scrollIntoView({ block: 'nearest' }), 40); return; }
   const k = findCommand(t);
   if (k) run(k); else say(`«${t.trim()}» non è un comando. Prova linea, cerchio, rettangolo, estrudi…`, true);
 }
@@ -159,9 +161,10 @@ function entityFields(e: Entity): HTMLElement[] {
 
 const editFeat = (f: Feature, p: Partial<Feature>, key = '') => st.edit(() => { st.doc.feats = st.doc.feats.map((x) => (x.id === f.id ? { ...x, ...p } : x)); }, key && key + f.id);
 const dropFeat = (id: number) => st.edit(() => { st.doc.feats = st.doc.feats.filter((x) => x.id !== id); });
-const featName = (f: Feature) => { const e = st.get(f.ent)!, r = asRect(e), n = e.t === 'text' ? `Testo «${e.s.slice(0, 14)}»` : r ? 'Rettangolo' : TYPE_NAME[e.t]; return f.op === 'cut' ? `Foro, ${n.toLowerCase()}` : n; };
+const featName = (f: Feature) => { const e = st.get(f.ent)!, n = e.t === 'text' ? `Testo «${e.s.slice(0, 14)}»` : typeName(e); return f.op === 'cut' ? `Foro, ${n.toLowerCase()}` : n; };
 const featInfo = (f: Feature) => {
   const e = st.get(f.ent)!;
+  if (!visible(st.doc, e)) return 'livello nascosto, escluso dal pezzo';
   if (f.kind === 'sphere' || f.kind === 'dome') return `${f.kind === 'dome' ? 'cupola' : 'sfera'} Ø ${it(e.t === 'circle' ? e.r * 2 : 0)} da quota ${it(f.z)}`;
   if (f.kind === 'revolve') return `rivoluzione da quota ${it(f.z)}`;
   return f.op === 'cut' && f.through ? 'passante' : `da ${it(f.z)} a ${it(f.z + f.h)} mm`;
@@ -196,13 +199,36 @@ function volumes(): HTMLElement {
 }
 function pickFeat(id: number | null) { const f = st.doc.feats.find((x) => x.id === id); st.select(f ? [f.ent] : []); st.feat = f?.id ?? null; st.emit('sel'); }
 
+/** Modifica annullabile di un livello; quello attivo resta sempre visibile e modificabile. */
+const editLayer = (id: number, p: Partial<Layer>, key = '') => st.edit(() => { st.doc.layers = st.doc.layers.map((l) => (l.id === id ? { ...l, ...p } : l)); }, key && key + id);
+function layersPanel(): HTMLElement {
+  const d = st.doc, used = new Set(d.ents.map((e) => e.lay ?? 0));
+  const rows = d.layers.map((l) => {
+    const act = l.id === d.cur, ico = (k: string, t: string, on: boolean, dis: boolean, go: () => void) => h('button', { type: 'button', class: 'ico', id: `f-l${k}${l.id}`, title: dis ? 'Il livello attivo resta visibile e modificabile' : t, 'aria-label': `${t}: ${l.name}`, 'aria-pressed': String(on), disabled: dis, svg: icon(k === 'eye' ? (l.on ? 'eye' : 'eyeoff') : l.lock ? 'lock' : 'unlock', 18), onclick: go });
+    const name = h('input', { type: 'text', id: 'f-ln' + l.id, value: l.name, maxlength: '60', 'aria-label': 'Nome del livello', autocomplete: 'off', onchange: () => {
+      const n = name.value.trim();
+      if (!n || d.layers.some((x) => x.id !== l.id && x.name.toLowerCase() === n.toLowerCase())) { name.value = l.name; if (n) say(`Esiste già un livello «${n}».`, true); } else if (n !== l.name) editLayer(l.id, { name: n });
+    } });
+    return h('li', { class: act ? 'on' : '' },
+      h('input', { type: 'radio', name: 'lay', id: 'f-la' + l.id, checked: act, title: 'Livello attivo: riceve gli oggetti nuovi', 'aria-label': 'Rendi attivo ' + l.name, onchange: () => st.edit(() => { st.doc.cur = l.id; st.doc.layers = st.doc.layers.map((x) => (x.id === l.id ? { ...x, on: true, lock: false } : x)); }) }),
+      h('input', { type: 'color', id: 'f-lc' + l.id, value: l.color, title: 'Colore delle linee', 'aria-label': 'Colore di ' + l.name, onchange: (e: Event) => editLayer(l.id, { color: (e.target as HTMLInputElement).value }) }), name,
+      ico('eye', l.on ? 'Nascondi' : 'Mostra', l.on, act, () => editLayer(l.id, { on: !l.on })), ico('lock', l.lock ? 'Sblocca' : 'Blocca', l.lock, act, () => editLayer(l.id, { lock: !l.lock })),
+      h('button', { type: 'button', class: 'ico', title: act || used.has(l.id) || !l.id ? 'Si possono eliminare solo i livelli vuoti e non attivi' : 'Elimina il livello', 'aria-label': 'Elimina il livello ' + l.name, disabled: act || used.has(l.id) || !l.id, svg: icon('del', 16), onclick: () => st.edit(() => { st.doc.layers = st.doc.layers.filter((x) => x.id !== l.id); }) }));
+  });
+  const cur = d.layers.find((l) => l.id === d.cur)!, COL = ['#c21a25', '#0a7a45', '#8a3fc0', '#c25a00', '#00738a', '#7a5b1e'];
+  const det = h('details', { id: 'f-lays', class: 'lays', open: layOpen, ontoggle: () => (layOpen = det.open) }, h('summary', {}, 'Livelli', h('small', {}, `attivo: ${cur.name}`)), h('ul', {}, ...rows),
+    h('button', { type: 'button', id: 'f-lnew', onclick: () => { let i = d.layers.length; while (d.layers.some((l) => l.name === `Livello ${i}`)) i++; st.edit(() => { st.doc.cur = addLayer(st.doc, `Livello ${i}`, COL[(i - 1) % COL.length]).id; }); setTimeout(() => ($('f-ln' + st.doc.cur) as HTMLInputElement | null)?.select(), 30); } }, 'Nuovo livello'),
+    h('p', { class: 'muted' }, 'Un livello nascosto non si vede, e i suoi volumi non entrano nel pezzo da stampare.'));
+  return h('section', {}, det);
+}
+
 function drawPanel(): Kid[] {
   const s = st.selected();
   if (!st.doc.ents.length) return [h('section', {}, h('h2', {}, 'Dal foglio al pezzo'), h('ol', { class: 'steps' }, h('li', {}, 'Disegna un contorno chiuso sul piatto bianco, per esempio con Rettangolo.'), h('li', {}, 'Selezionalo e dagli un\'altezza con Estrudi. Con Foro lo scavi.'), h('li', {}, 'Premi «Salva e crea il codice»: ottieni il progetto e il G-code per la stampante.'))),
-    h('section', {}, h('h2', {}, 'Oppure parti da un esempio'), h('div', { class: 'exs' }, ...EXAMPLES.map((x) => h('button', { type: 'button', onclick: () => loadExample(x.id) }, x.name, h('small', {}, x.tip)))))];
-  if (!s.length) return [volumes(), h('p', { class: 'muted' }, 'Fai clic su un oggetto per vederne le misure e modificarle.')];
+    h('section', {}, h('h2', {}, 'Oppure parti da un esempio'), h('div', { class: 'exs' }, ...EXAMPLES.map((x) => h('button', { type: 'button', onclick: () => loadExample(x.id) }, x.name, h('small', {}, x.tip))), h('button', { type: 'button', onclick: () => $('file').click() }, 'Un tuo disegno', h('small', {}, 'File DXF di AutoCAD e altri CAD, o progetto .v3d')))), layersPanel()];
+  if (!s.length) return [volumes(), h('p', { class: 'muted' }, 'Fai clic su un oggetto per vederne le misure e modificarle.'), layersPanel()];
   const out: Kid[] = [], one = s.length === 1 ? s[0] : null, closed = s.filter(isClosed);
-  out.push(h('section', {}, h('h2', {}, one ? (asRect(one) ? 'Rettangolo' : TYPE_NAME[one.t]) : `${s.length} oggetti selezionati`), one ? h('div', { class: 'grid2' }, ...entityFields(one)) : null));
+  out.push(h('section', {}, h('h2', {}, one ? typeName(one) : `${s.length} oggetti selezionati`), h('div', { class: 'grid2' }, ...(one ? entityFields(one) : []), st.doc.layers.length > 1 ? layerSelect(s) : null)));
   const f = one && st.featsOf(one.id)[0];
   if (f) out.push(h('section', {}, h('h2', {}, 'Volume'), featEditor(f)));
   else if (closed.length) {
@@ -214,6 +240,10 @@ function drawPanel(): Kid[] {
   return out;
 }
 let newH = 10;
+const layerSelect = (s: Entity[]) => {
+  const ls = new Set(s.map((e) => e.lay ?? 0)), val = ls.size === 1 ? String([...ls][0]) : '';
+  return sel('lay', 'Livello', val, [...(val ? [] : [['', 'Livelli diversi'] as [string, string]]), ...st.doc.layers.map((l): [string, string] => [String(l.id), l.name + (l.on ? '' : ' (nascosto)')])], (x) => { if (x) st.edit(() => { const ids = new Set(s.map((e) => e.id)); st.doc.ents = st.doc.ents.map((e) => (ids.has(e.id) ? { ...e, lay: +x } : e)); }); });
+};
 
 function summary(): HTMLElement {
   const b = body && body.volume > 0 ? body : null, s = b ? [0, 1, 2].map((i) => b.box.max[i] - b.box.min[i]) : null;
@@ -361,12 +391,13 @@ function layer() {
 $('layer').oninput = layer; $('only').onchange = layer; $('trav').onchange = layer;
 
 // ---------------------------------------------------------------- file
-async function doSave(o: { project?: boolean; gcode?: boolean; stl?: boolean }) {
+async function doSave(o: { project?: boolean; gcode?: boolean; stl?: boolean; dxf?: boolean }) {
   const base = fileBase(st.doc.name), files: OutFile[] = [];
   if (o.gcode && !result && !(await makeCode())) { if (sliceErr) say(sliceErr, true); if (!o.project) return; }
   if (o.project) files.push({ name: base + '.v3d', data: st.serialize() });
   if (o.gcode && result) files.push({ name: base + '.gcode', data: result.text });
   if (o.stl && body && body.volume > 0) files.push({ name: base + '.stl', data: toSTL(body, st.doc.name) });
+  if (o.dxf) files.push({ name: base + '.dxf', data: writeDxf(st.doc) });
   if (!files.length) return;
   try {
     const n = await saveFiles(base, files);
@@ -387,12 +418,13 @@ function saveDialog() {
     box('d-p', 'Progetto (.v3d)', 'Per riaprire il disegno e modificarlo', true),
     box('d-g', 'Codice per la stampante (.gcode)', has ? `Per ${PRINTERS[st.doc.print.printer]?.name ?? 'stampante personalizzata'}, ${MATERIALS[st.doc.print.material]?.name}. Si cambia nella fase Stampa.` : 'Prima estrudi almeno un contorno', has, !has),
     box('d-s', 'Modello 3D (.stl)', 'Per usare un altro slicer', false, !has),
+    box('d-d', 'Disegno (.dxf)', 'Per AutoCAD, altri CAD e taglio laser, in millimetri', false, !st.doc.ents.length),
     ...(hosted ? [h('p', { class: 'muted' }, 'I file arrivano insieme in un archivio .zip.')] : []),
     h('div', { class: 'foot' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Annulla'), h('button', { type: 'submit', class: 'go' }, 'Salva')));
   form.onsubmit = (e) => {
     e.preventDefault(); const c = (i: string) => ($(i) as HTMLInputElement).checked;
     const n = name.value.trim(); if (n && n !== st.doc.name) { st.doc.name = n; ($('name') as HTMLInputElement).value = n; result = null; }
-    const o = { project: c('d-p'), gcode: c('d-g'), stl: c('d-s') }; dlg.close(); doSave(o);
+    const o = { project: c('d-p'), gcode: c('d-g'), stl: c('d-s'), dxf: c('d-d') }; dlg.close(); doSave(o);
   };
   dlg.showModal(); name.select();
 }
@@ -414,7 +446,38 @@ $('zin').onclick = () => ed.zoom(1.4); $('zout').onclick = () => ed.zoom(1 / 1.4
 $('name').onchange = () => { const i = $('name') as HTMLInputElement; st.doc.name = i.value.trim() || 'Pezzo senza nome'; i.value = st.doc.name; st.emit('sel'); st.emit('print'); };
 $('new').onclick = () => confirmLoss('Iniziare un nuovo disegno?', () => { const d = newDoc(); d.print = structuredClone(st.doc.print); open(d); try { localStorage.removeItem('v3d.progetto'); } catch { /* niente da togliere */ } });
 $('open').onclick = () => $('file').click();
-async function openFile(f: File | undefined) { if (!f) return; try { const d = parseProject(await f.text()); confirmLoss(`Aprire «${d.name}»?`, () => open(d)); } catch (e) { say(e instanceof Error ? e.message : 'Il file non si apre.', true); } }
+/** Anteprima e scelte prima di importare un DXF. */
+function importDialog(text: string, file: string) {
+  const base = file.replace(/\.[^.]*$/, '').slice(0, 80) || 'Disegno', first = readDxf(text), has = st.doc.ents.length > 0;
+  if (!first.ents.length) throw new Error('Nel DXF non ci sono linee, cerchi o altri oggetti da importare.');
+  let unit = Object.keys(UNITS).find((k) => UNITS[k].mm === first.unit) ?? 'mm', cur = first;
+  const info = h('dl', { class: 'wide' }), note = h('div', { class: 'wide' });
+  const u = sel('dx-u', first.unit === null ? 'Unità del disegno (il file non la dichiara)' : 'Unità del disegno', unit, Object.entries(UNITS).map(([k, x]) => [k, x.name]), (k) => { unit = k; cur = readDxf(text, UNITS[k].mm); show(); });
+  const box = (id: string, label: string, tip: string, on: boolean) => h('label', { class: 'opt' }, h('input', { type: 'checkbox', id, checked: on, onchange: () => show() }), h('span', {}, label), h('small', {}, tip)), on = (id: string) => !!($(id) as HTMLInputElement | null)?.checked;
+  const show = () => {
+    const b = extent(cur.ents), w = b.x1 - b.x0, H = b.y1 - b.y0, p = st.doc.print, miss = Object.entries(cur.skipped).map(([k, n]) => `${k} (${n})`);
+    info.replaceChildren(h('dt', {}, 'Oggetti'), h('dd', {}, String(cur.ents.length)), h('dt', {}, 'Ingombro'), h('dd', {}, `${it(w)} × ${it(H)} mm`));
+    note.replaceChildren(...[Math.min(w, H) > Math.min(p.bedX, p.bedY) || Math.max(w, H) > Math.max(p.bedX, p.bedY) ? h('p', { class: 'warn' }, `È più grande del piatto (${it(p.bedX)} × ${it(p.bedY)} mm). Se non te l'aspettavi, cambia l'unità.`) : Math.max(w, H) < 2 ? h('p', { class: 'warn' }, 'È più piccolo di 2 mm. Se non te l\'aspettavi, cambia l\'unità.') : null,
+      miss.length ? h('p', { class: 'muted' }, `Non importati: ${miss.join(', ')}.`) : null, has && !on('dx-a') && !st.saved ? h('p', { class: 'warn' }, `Il disegno aperto «${st.doc.name}» non è salvato su file e andrà perso.`) : null].filter((x) => !!x));
+  };
+  form.replaceChildren(h('h2', { id: 'dlgt' }, `Importa «${base}»`), h('div', { class: 'grid2' }, u, info),
+    box('dx-j', 'Unisci le linee che si toccano', 'Ottieni contorni unici, pronti da estrudere', true), box('dx-c', 'Centra sul piatto', 'Altrimenti restano le coordinate del file', true),
+    ...(has ? [box('dx-a', 'Aggiungi al disegno aperto', 'Altrimenti apre un disegno nuovo', true)] : []), note,
+    h('div', { class: 'foot' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Annulla'), h('button', { type: 'submit', class: 'go' }, 'Importa')));
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const f = { layers: cur.layers, ents: on('dx-j') ? joinTouching(cur.ents) : cur.ents }, center = on('dx-c'), add = has && on('dx-a');
+    dlg.close();
+    let ids: number[] = [];
+    if (add) { if (ed.req) ed.cancel(); setMode('draw'); st.edit(() => { ids = placeDxf(st.doc, f, center); }); st.select(ids); ed.fit(); } else {
+      const d = newDoc(); d.name = base; d.print = structuredClone(st.doc.print); ids = placeDxf(d, f, center); open(d); st.saved = false;
+    }
+    const n = ids.filter((i) => isClosed(st.get(i)!)).length;
+    say(n ? `Importati ${ids.length} oggetti: ${n === 1 ? 'un contorno chiuso' : `${n} contorni chiusi`} da estrudere.` : `Importati ${ids.length} oggetti. Nessun contorno è chiuso: completalo prima di estrudere.`, !n);
+  };
+  show(); dlg.showModal();
+}
+async function openFile(f: File | undefined) { if (!f) return; try { if (/\.(dxf|dwg)$/i.test(f.name)) { if (dlg.open) return; if (ed.req) ed.cancel(); importDialog(decodeDxf(new Uint8Array(await f.arrayBuffer())), f.name); return; } const d = parseProject(await f.text()); confirmLoss(`Aprire «${d.name}»?`, () => open(d)); } catch (e) { say(e instanceof Error ? e.message : 'Il file non si apre.', true); } }
 $('file').onchange = () => { const i = $('file') as HTMLInputElement; openFile(i.files?.[0]); i.value = ''; };
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); openFile(e.dataTransfer?.files[0]); });

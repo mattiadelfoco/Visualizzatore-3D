@@ -1,6 +1,6 @@
-import type { Entity, NewEntity, PV, V } from './types.ts';
+import type { Doc, Entity, Layer, NewEntity, PV, V } from './types.ts';
 import {
-  TAU, add, angle, chain, closestOnPath, dist, dot, emptyBox, flatten, growBox, inPoly, interSeg, len, mid, mul, norm, perp, polar,
+  TAU, add, angle, chain, closestOnPath, curvePts, dist, dot, emptyBox, flatten, growBox, inPoly, interSeg, len, mid, mul, norm, perp, polar,
   polyArea, polyPath, segAt, segEnd, segStart, sub, unit, v, type Box, type Path, type Seg,
 } from './geom.ts';
 import { textOutlines, textWidth } from './text.ts';
@@ -19,14 +19,44 @@ const ellipsePts = (c: V, rx: number, ry: number, rot: number, n: number): V[] =
   });
 };
 
-/** Percorso esatto dell'entità (le ellissi sono approssimate con 128 tratti). Null per testi e quote. */
+export type Ell = Extract<Any, { t: 'ellipse' }>;
+export const ellAt = (e: Ell, a: number): V => { const x = e.rx * Math.cos(a), y = e.ry * Math.sin(a), c = Math.cos(e.rot), s = Math.sin(e.rot); return v(e.c.x + x * c - y * s, e.c.y + x * s + y * c); };
+/** Angolo parametrico del punto dell'ellisse nella direzione di p. */
+export const ellParam = (e: Ell, p: V) => { const d = sub(p, e.c), c = Math.cos(e.rot), s = Math.sin(e.rot), a = norm(Math.atan2((-d.x * s + d.y * c) / e.ry, (d.x * c + d.y * s) / e.rx)); return a > TAU - 1e-9 ? 0 : a; };
+/** Inizio e ampiezza in angolo parametrico: 2π per l'ellisse intera. */
+export const ellSpan = (e: Ell): [number, number] => { if (e.a0 === undefined || e.a1 === undefined) return [0, TAU]; const w = norm(e.a1 - e.a0); return [e.a0, w < 1e-9 ? TAU : w]; };
+export const isFull = (e: Ell) => e.a0 === undefined || e.a1 === undefined;
+
+// ---------------------------------------------------------------- livelli
+type Lays = Pick<Doc, 'layers'>;
+export const layerOf = (d: Lays, e: { lay?: number }): Layer => d.layers.find((l) => l.id === (e.lay ?? 0)) ?? d.layers[0];
+export const visible = (d: Lays, e: { lay?: number }) => layerOf(d, e).on;
+/** Si può selezionare e modificare: livello acceso e non bloccato. */
+export const usable = (d: Lays, e: { lay?: number }) => { const l = layerOf(d, e); return l.on && !l.lock; };
+
+/** Aggiunge un livello, oppure restituisce quello che ha già questo nome. */
+export function addLayer(d: Lays, name: string, color = '#14181f', on = true, lock = false): Layer {
+  const n = name.trim().slice(0, 60) || 'Livello', old = d.layers.find((l) => l.name.toLowerCase() === n.toLowerCase());
+  if (old) return old;
+  const l: Layer = { id: Math.max(...d.layers.map((x) => x.id)) + 1, name: n, color, on, lock };
+  d.layers.push(l);
+  return l;
+}
+export const typeName = (e: Entity) => (asRect(e) ? 'Rettangolo' : e.t === 'ellipse' && !isFull(e) ? 'Arco di ellisse' : TYPE_NAME[e.t]);
+
+/** Vertici con bulge di una polilinea o di un'ellisse, che diventa una catena di archi. */
+export function polyOf(e: Extract<Any, { t: 'poly' | 'ellipse' }>): { pts: PV[]; closed: boolean } {
+  if (e.t === 'poly') return e;
+  const [a, w] = ellSpan(e), closed = isFull(e);
+  return { pts: curvePts((t) => ellAt(e, t), a, a + w, Math.max(4, Math.ceil((w / TAU) * 96 - 1e-9)), closed), closed };
+}
+/** Percorso esatto dell'entità (le ellissi sono approssimate con archi). Null per testi e quote. */
 export function toPath(e: Any): Path | null {
   switch (e.t) {
     case 'line': return { segs: [{ k: 'L', a: e.a, b: e.b }], closed: false };
     case 'arc': { const sw = norm(e.a1 - e.a0); return { segs: [{ k: 'A', c: e.c, r: e.r, a0: e.a0, sw: sw < 1e-9 ? TAU : sw }], closed: false }; }
     case 'circle': return { segs: [{ k: 'A', c: e.c, r: e.r, a0: 0, sw: TAU }], closed: true };
-    case 'poly': return polyPath(e.pts, e.closed);
-    case 'ellipse': return polyPath(ellipsePts(e.c, e.rx, e.ry, e.rot, 128), true);
+    case 'poly': case 'ellipse': { const p = polyOf(e); return polyPath(p.pts, p.closed); }
     default: return null;
   }
 }
@@ -47,13 +77,13 @@ const circleN = (r: number) => Math.min(256, Math.max(32, 4 * Math.ceil(TAU / (2
 export function outline(e: Any): V[][] | null {
   switch (e.t) {
     case 'circle': return [ellipsePts(e.c, e.r, e.r, 0, circleN(e.r))];
-    case 'ellipse': return [ellipsePts(e.c, e.rx, e.ry, e.rot, circleN(Math.max(e.rx, e.ry)))];
+    case 'ellipse': return isFull(e) ? [ellipsePts(e.c, e.rx, e.ry, e.rot, circleN(Math.max(e.rx, e.ry)))] : null;
     case 'poly': return e.closed && e.pts.length > 1 ? [flatten(polyPath(e.pts, true), 0.01)] : null;
     case 'text': { const l = textLoops(e); return l.length ? l : null; }
     default: return null;
   }
 }
-export const isClosed = (e: Any) => e.t === 'circle' || e.t === 'ellipse' || (e.t === 'text' && e.s.trim() !== '') || (e.t === 'poly' && e.closed && Math.abs(polyArea(flatten(polyPath(e.pts, true), 0.05))) > 1e-4);
+export const isClosed = (e: Any) => e.t === 'circle' || (e.t === 'ellipse' && isFull(e)) || (e.t === 'text' && e.s.trim() !== '') || (e.t === 'poly' && e.closed && Math.abs(polyArea(flatten(polyPath(e.pts, true), 0.05))) > 1e-4);
 
 export function dimGeom(e: Extract<Any, { t: 'dim' }>) {
   let p: V, q: V, val: number;
@@ -115,7 +145,7 @@ export function transform<T extends Any>(e: T, m: Xf): T {
       case 'poly': return { ...e, pts: e.pts.map((p): PV => (p.b ? { ...f(p), b: m.flip ? -p.b : p.b } : f(p))) };
       case 'circle': return { ...e, c: f(e.c), r: e.r * m.k };
       case 'arc': return { ...e, c: f(e.c), r: e.r * m.k, a0: norm(ang(m.flip ? e.a1 : e.a0)), a1: norm(ang(m.flip ? e.a0 : e.a1)) };
-      case 'ellipse': return { ...e, c: f(e.c), rx: e.rx * m.k, ry: e.ry * m.k, rot: norm(ang(e.rot)) };
+      case 'ellipse': return { ...e, c: f(e.c), rx: e.rx * m.k, ry: e.ry * m.k, rot: norm(ang(e.rot)), ...(isFull(e) ? {} : m.flip ? { a0: norm(-e.a1!), a1: norm(-e.a0!) } : {}) };
       case 'text': return { ...e, p: f(e.p), h: e.h * m.k, rot: norm(ang(e.rot)), mir: m.flip ? !e.mir : e.mir };
       case 'dim': {
         if (e.axis && (m.flip || Math.abs(Math.sin(m.rot)) > 1e-9)) {
@@ -150,7 +180,13 @@ export function snapPoints(e: Entity): Snap[] {
       break;
     }
     case 'circle': out.push({ p: e.c, k: 'cen' }); for (let i = 0; i < 4; i++) out.push({ p: polar(e.c, e.r, (i * Math.PI) / 2), k: 'quad' }); break;
-    case 'ellipse': out.push({ p: e.c, k: 'cen' }); for (let i = 0; i < 4; i++) out.push({ p: ellipsePts(e.c, e.rx, e.ry, e.rot, 4)[i], k: 'quad' }); break;
+    case 'ellipse': {
+      const [a, w] = ellSpan(e), full = isFull(e);
+      out.push({ p: e.c, k: 'cen' });
+      for (let i = 0; i < 4; i++) if (full || norm((i * Math.PI) / 2 - a) <= w) out.push({ p: ellAt(e, (i * Math.PI) / 2), k: 'quad' });
+      if (!full) out.push({ p: ellAt(e, a), k: 'end' }, { p: ellAt(e, a + w), k: 'end' });
+      break;
+    }
     case 'text': out.push({ p: e.p, k: 'end' }); break;
     case 'dim': out.push({ p: e.a, k: 'end' }, { p: e.b, k: 'end' }); break;
   }
@@ -169,7 +205,7 @@ export function grips(e: Entity): V[] {
     case 'poly': return e.pts.map((p) => v(p.x, p.y));
     case 'circle': return [e.c, ...[0, 1, 2, 3].map((i) => polar(e.c, e.r, (i * Math.PI) / 2))];
     case 'arc': return [e.c, polar(e.c, e.r, e.a0), polar(e.c, e.r, e.a1), polar(e.c, e.r, e.a0 + norm(e.a1 - e.a0) / 2)];
-    case 'ellipse': return [e.c, ...ellipsePts(e.c, e.rx, e.ry, e.rot, 4).slice(0, 2)];
+    case 'ellipse': return [e.c, ellAt(e, 0), ellAt(e, Math.PI / 2), ...(isFull(e) ? [] : [ellAt(e, e.a0!), ellAt(e, e.a1!)])];
     case 'text': return [e.p];
     case 'dim': return [e.a, e.b, dimGeom(e).m];
     case 'rdim': return [rdimEnd(e)];
@@ -182,7 +218,7 @@ export function moveGrip(e: Entity, i: number, p: V): Entity {
     case 'poly': return { ...e, pts: e.pts.map((q, j) => (j === i ? { ...q, x: p.x, y: p.y } : q)) };
     case 'circle': return i === 0 ? { ...e, c: p } : { ...e, r: Math.max(0.01, dist(e.c, p)) };
     case 'arc': return i === 0 ? { ...e, c: p } : i === 3 ? { ...e, r: Math.max(0.01, dist(e.c, p)) } : i === 1 ? { ...e, a0: norm(angle(sub(p, e.c))) } : { ...e, a1: norm(angle(sub(p, e.c))) };
-    case 'ellipse': return i === 0 ? { ...e, c: p } : i === 1 ? { ...e, rx: Math.max(0.01, dist(e.c, p)), rot: norm(angle(sub(p, e.c))) } : { ...e, ry: Math.max(0.01, dist(e.c, p)) };
+    case 'ellipse': return i === 0 ? { ...e, c: p } : i === 3 ? { ...e, a0: ellParam(e, p) } : i === 4 ? { ...e, a1: ellParam(e, p) } : i === 1 ? { ...e, rx: Math.max(0.01, dist(e.c, p)), rot: norm(angle(sub(p, e.c))) } : { ...e, ry: Math.max(0.01, dist(e.c, p)) };
     case 'text': return { ...e, p };
     case 'dim': return i === 0 ? { ...e, a: p } : i === 1 ? { ...e, b: p } : { ...e, off: dimOffset(e.a, e.b, p, e.axis) };
     case 'rdim': return { ...e, ang: norm(angle(sub(p, e.c))) };
@@ -205,9 +241,11 @@ export function rectPts(x0: number, y0: number, x1: number, y1: number): PV[] {
   return [v(a, c), v(b, c), v(b, d), v(a, d)];
 }
 
+/** Tratto aperto che si può unire ad altri. */
+export const isOpen = (e: Any) => e.t === 'line' || e.t === 'arc' || (e.t === 'poly' && !e.closed) || (e.t === 'ellipse' && !isFull(e));
 /** Catene dalle entità aperte selezionate, per i comandi Unisci ed Estrudi. */
 export const chains = (es: Entity[], tol?: number) =>
-  chain(es.flatMap((e) => { const p = e.t === 'line' || e.t === 'arc' || (e.t === 'poly' && !e.closed) ? toPath(e) : null; return p && p.segs.length ? [{ id: e.id, segs: p.segs }] : []; }), tol);
+  chain(es.flatMap((e) => { const p = isOpen(e) ? toPath(e) : null; return p && p.segs.length ? [{ id: e.id, segs: p.segs }] : []; }), tol);
 
 export const area = (e: Entity) => (outline(e) ?? []).reduce((s, l) => s + polyArea(l), 0);
 /** Cambia posizione e misure di un rettangolo dritto. */

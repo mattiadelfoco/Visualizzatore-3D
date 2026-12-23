@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Visualizzatore 3D</title>
-<meta name="claude:search" content="A CAD program in Italian that runs in the browser: draw on a white print bed with AutoCAD-style tools, snaps, dimensions and a command line, give closed outlines a height, preview the part in 3D and export G-code for a 3D printer. White sheet, black ink lines, yellow solids. Similar to AutoCAD, Tinkercad, Fusion 360 sketching and a slicer like Cura.">
+<meta name="claude:search" content="A CAD program in Italian that runs in the browser: draw on a white print bed with AutoCAD-style tools, snaps, dimensions and a command line, layers, DXF import and export, give closed outlines a height, preview the part in 3D and export G-code for a 3D printer. White sheet, black ink lines, yellow solids. Similar to AutoCAD, Tinkercad, Fusion 360 sketching and a slicer like Cura.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>/*CSS*/</style>
 </head>
@@ -12,10 +12,10 @@
   <input id="name" class="name" aria-label="Nome del progetto" maxlength="80" spellcheck="false" autocomplete="off">
   <div class="files">
     <button id="new" type="button">Nuovo</button>
-    <button id="open" type="button">Apri</button>
+    <button id="open" type="button" title="Apri un progetto (.v3d) o un disegno AutoCAD (.dxf)">Apri</button>
     <button id="ex" type="button" aria-haspopup="menu" aria-expanded="false">Esempi</button>
     <div id="exmenu" class="menu" role="menu" hidden></div>
-    <input id="file" type="file" accept=".v3d,.json" hidden>
+    <input id="file" type="file" accept=".v3d,.json,.dxf,.dwg" hidden>
   </div>
   <nav class="modes" aria-label="Fase di lavoro">
     <button type="button" data-mode="draw">Disegna</button>

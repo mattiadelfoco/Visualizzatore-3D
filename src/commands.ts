@@ -2,10 +2,10 @@ import type { Entity, Feature, NewEntity, PV, V } from './types.ts';
 import type { Store } from './store.ts';
 import { CANCEL, applyXf, it, moveAxis, type Answer, type Editor, type Req } from './editor2d.ts';
 import {
-  TAU, add, angle, closestOnPath, cross, dist, dot, filletCorner, inPoly, interSeg, len, mid, mul, norm, offsetPath, pathToEntity, perp, polar, polyArea,
+  TAU, add, angle, closestOnPath, cross, curvePts, dist, dot, filletCorner, inPoly, interSeg, len, mid, mul, norm, offsetPath, pathToEntity, perp, polar, polyArea,
   segAt, segDir, segEnd, segFromBulge, segRev, segStart, segSub, sub, subPath, unit, v, type Path, type Seg,
 } from './geom.ts';
-import { chains, dimOffset, isClosed, mirror, move, outline, rectPts, rotate, scale, toPath, transform, type Xf } from './entities.ts';
+import { chains, dimOffset, ellAt, ellParam, ellSpan, isClosed, isFull, isOpen, mirror, move, outline, rectPts, rotate, scale, toPath, transform, visible, type Ell, type Xf } from './entities.ts';
 import { insertFeature, region } from './solid.ts';
 
 export interface Ctx { ed: Editor; st: Store; say: (m: string, bad?: boolean) => void }
@@ -213,7 +213,15 @@ async function mirrorCmd(c: Ctx) {
 }
 
 /** Parallela a distanza d dal lato di `p`; per i contorni complessi ricorre al motore dei poligoni. */
-export function offsetEntity(e: Entity, d: number, p: V): NewEntity[] {
+export function offsetEntity(e: Entity, d: number, p: V): NewEntity[] { return offsetShape(e, d, p).map((n) => ({ ...n, lay: e.lay })); }
+function offsetShape(e: Entity, d: number, p: V): NewEntity[] {
+  if (e.t === 'ellipse' && !isFull(e)) {
+    // la parallela a un arco di ellisse non è un'ellisse: si segue la curva punto per punto
+    const [a, w] = ellSpan(e), t = ellParam(e, p), q = ellAt(e, t), sg = dist(p, e.c) > dist(q, e.c) ? 1 : -1, lo = Math.min(e.rx, e.ry), hi = Math.max(e.rx, e.ry);
+    if (sg < 0 && d >= (lo * lo) / hi) return [];
+    const f = (u: number) => { const o = ellAt(e, u), h = 1e-5, g = unit(sub(ellAt(e, u + h), ellAt(e, u - h))); return add(o, mul(v(g.y, -g.x), sg * d)); };
+    return [{ t: 'poly', closed: false, pts: curvePts(f, a, a + w, Math.max(6, Math.ceil((w / TAU) * 96))) }];
+  }
   if (e.t === 'ellipse') {
     const o = outline(e)!, sg = inPoly(p, o[0]) ? -d : d;
     return region(o).offset(sg, 'Round', 2, 128).toPolygons().map((l) => ({ t: 'poly', closed: true, pts: l.map(([x, y]) => v(x, y)) }));
@@ -245,17 +253,22 @@ async function offsetCmd(c: Ctx) {
 /** Parametri in cui le altre entità tagliano il percorso. */
 function cuts(st: Store, e: Entity, path: Path): number[] {
   const out: number[] = [];
-  for (const o of st.doc.ents) {
+  for (const o of st.shown) {
     const q = o.id !== e.id && toPath(o);
     if (q) path.segs.forEach((s, i) => q.segs.forEach((t) => interSeg(s, t).forEach((h) => out.push(i + Math.min(1, Math.max(0, h.t))))));
   }
-  return [...new Set(out.map((x) => +x.toFixed(7)))].sort((a, b) => a - b);
+  return out.map((x) => (Math.abs(x - Math.round(x)) < 1e-7 ? Math.round(x) : x)).sort((a, b) => a - b).filter((x, i, l) => !i || x - l[i - 1] > 1e-7);
 }
 /** Tratto che verrebbe tolto facendo clic in p, e quello che resta. */
 export function trimAt(st: Store, e: Entity, p: V): { gone: NewEntity; keep: NewEntity[] } | null {
   const path = toPath(e);
-  if (!path || e.t === 'ellipse') return null;
-  const n = path.segs.length, s = closestOnPath(path, p).s, all = cuts(st, e, path), E = (segs: Seg[]) => pathToEntity({ segs, closed: false });
+  if (!path) return null;
+  // un pezzo di ellisse resta un arco di ellisse esatto, con gli stessi semiassi
+  const piece = (segs: Seg[]): NewEntity | null => {
+    if (e.t !== 'ellipse') return pathToEntity({ segs, closed: false });
+    return segs.length ? { t: 'ellipse', c: e.c, rx: e.rx, ry: e.ry, rot: e.rot, a0: ellParam(e, segStart(segs[0])), a1: ellParam(e, segEnd(segs[segs.length - 1])) } : null;
+  };
+  const n = path.segs.length, s = closestOnPath(path, p).s, all = cuts(st, e, path), E = (segs: Seg[]): NewEntity | null => { const r = piece(segs); return r && { ...r, lay: e.lay }; };
   if (path.closed) {
     const k = [...new Set(all.map((x) => (x >= n - 1e-6 ? 0 : x)))].sort((a, b) => a - b);
     if (k.length < 2) return null;
@@ -274,17 +287,30 @@ async function trimCmd(c: Ctx) {
     const a = await pick(c, { prompt: 'Taglia: fai clic sul tratto da togliere (Invio per finire)', filter: (e) => !!toPath(e), enter: true, mark: (e, p) => { const t = trimAt(c.st, e, p); return t ? [t.gone] : []; } });
     if (a.t !== 'pick') return;
     const t = trimAt(c.st, a.e, a.p);
-    if (!t) { c.say(a.e.t === 'ellipse' ? 'Le ellissi non si possono tagliare.' : 'Qui nessun altro oggetto incrocia la linea: non c\'è un tratto da tagliare.', true); continue; }
+    if (!t) { c.say('Qui nessun altro oggetto incrocia la linea: non c\'è un tratto da tagliare.', true); continue; }
     c.st.edit(() => { const [f, ...r] = t.keep; if (f) c.st.put({ ...f, id: a.e.id } as Entity); else c.st.remove([a.e.id]); r.forEach((e) => c.st.add(e)); });
   }
 }
 
+/** Prolunga un arco di ellisse lungo la stessa ellisse fino al primo oggetto incontrato. */
+function extendEllipse(st: Store, e: Entity & Ell, p: V): { plus: NewEntity; full: NewEntity } | null {
+  const [a, w] = ellSpan(e), atEnd = dist(p, ellAt(e, a + w)) <= dist(p, ellAt(e, a)), whole: Entity = { ...e, a0: undefined, a1: undefined }, path = toPath(whole)!;
+  let best = Infinity;
+  for (const s of cuts(st, e, path)) {
+    const i = Math.min(path.segs.length - 1, Math.floor(s)), t = ellParam(e, segAt(path.segs[i], s - i)), d = atEnd ? norm(t - a - w) : norm(a - t);
+    if (d > 1e-5 && d < TAU - w - 1e-5) best = Math.min(best, d);
+  }
+  if (best === Infinity) return null;
+  const end = norm(a + w);
+  return atEnd ? { plus: { ...e, a0: end, a1: norm(end + best) }, full: { ...e, a1: norm(end + best) } } : { plus: { ...e, a0: norm(a - best), a1: norm(a) }, full: { ...e, a0: norm(a - best) } };
+}
 export function extendAt(st: Store, e: Entity, p: V): { plus: NewEntity; full: NewEntity } | null {
   const path = toPath(e);
   if (!path || path.closed) return null;
+  if (e.t === 'ellipse') return extendEllipse(st, e, p);
   const c = closestOnPath(path, p), atEnd = c.s > path.segs.length / 2, segs = atEnd ? path.segs : path.segs.map(segRev).reverse(), last = segs[segs.length - 1];
   let t = Infinity;
-  for (const o of st.doc.ents) if (o.id !== e.id) for (const q of toPath(o)?.segs ?? []) for (const h of interSeg(last, q, true)) if (h.t > 1 + 1e-6) t = Math.min(t, h.t);
+  for (const o of st.shown) if (o.id !== e.id) for (const q of toPath(o)?.segs ?? []) for (const h of interSeg(last, q, true)) if (h.t > 1 + 1e-6) t = Math.min(t, h.t);
   if (t === Infinity || (last.k === 'A' && Math.abs(last.sw) * t >= TAU)) return null;
   const grown: Seg = last.k === 'L' ? { k: 'L', a: last.a, b: segAt(last, t) } : { ...last, sw: last.sw * t };
   const plus = pathToEntity({ segs: [segSub(grown, 1 / t, 1)], closed: false }), full = pathToEntity({ segs: [...segs.slice(0, -1), grown], closed: false });
@@ -296,7 +322,7 @@ async function extendCmd(c: Ctx) {
     if (a.t !== 'pick') return;
     const t = extendAt(c.st, a.e, a.p);
     if (!t) { c.say('Prolungando questa estremità non si incontra nessun oggetto.', true); continue; }
-    c.st.edit(() => c.st.put({ ...t.full, id: a.e.id } as Entity));
+    c.st.edit(() => c.st.put({ ...t.full, lay: a.e.lay, id: a.e.id } as Entity));
   }
 }
 
@@ -337,7 +363,7 @@ async function corner(c: Ctx, name: string, key: string, unitName: string, make:
     if (a.e.t !== 'line') { c.say('Per due oggetti separati servono due linee.', true); continue; }
     if (!first) {
       // clic sul punto in comune di due linee: basta un clic solo
-      const L = a.e, end = [L.a, L.b].find((q) => dist(q, a.p) < near), o = end && c.st.doc.ents.find((x) => x.id !== L.id && x.t === 'line' && (dist(x.a, end) < 1e-3 || dist(x.b, end) < 1e-3));
+      const L = a.e, end = [L.a, L.b].find((q) => dist(q, a.p) < near), o = end && c.st.shown.find((x) => x.id !== L.id && x.t === 'line' && (dist(x.a, end) < 1e-3 || dist(x.b, end) < 1e-3));
       if (!o) { first = { e: L, p: a.p }; c.st.select([L.id]); continue; }
       first = { e: L, p: a.p };
       a.e = o; a.p = mid((o as any).a, (o as any).b);
@@ -353,7 +379,7 @@ async function corner(c: Ctx, name: string, key: string, unitName: string, make:
     c.st.edit(() => {
       c.st.put({ ...A, a: fa, b: r.a }); c.st.put({ ...B, a: r.b, b: fb });
       const j = pathToEntity({ segs: [segFromBulge(r.a, r.b, r.bulge)], closed: false });
-      if (j) c.st.add(j);
+      if (j) c.st.add({ ...j, lay: A.lay });
     });
   }
 }
@@ -382,13 +408,14 @@ export function joinEnts(st: Store, sel: Entity[]): { ids: number[]; open: V[] }
     if (!n) continue;
     if (!ch.closed) open.push(segStart(ch.segs[0]), segEnd(ch.segs[ch.segs.length - 1]));
     if (ch.ids.length === 1 && !ch.closed) { out.push(ch.ids[0]); continue; }
+    const lay = st.get(ch.ids[0])?.lay;
     st.remove(ch.ids);
-    out.push(st.add(n).id);
+    out.push(st.add({ ...n, lay }).id);
   }
   return { ids: out, open };
 }
 async function joinCmd(c: Ctx) {
-  const s = await selection(c, 'Unisci: seleziona linee e archi che si toccano', (e) => e.t === 'line' || e.t === 'arc' || (e.t === 'poly' && !e.closed));
+  const s = await selection(c, 'Unisci: seleziona linee e archi che si toccano', isOpen);
   let r = { ids: [] as number[], open: [] as V[] };
   c.st.edit(() => { r = joinEnts(c.st, s); });
   c.st.select(r.ids);
@@ -397,7 +424,7 @@ async function joinCmd(c: Ctx) {
 }
 async function explodeCmd(c: Ctx) {
   const s = await selection(c, 'Esplodi: seleziona le polilinee', (e) => e.t === 'poly');
-  c.st.edit(() => { for (const e of s) { const p = toPath(e)!; c.st.remove([e.id]); p.segs.forEach((g) => { const n = pathToEntity({ segs: [g], closed: false }); if (n) c.st.add(n); }); } });
+  c.st.edit(() => { for (const e of s) { const p = toPath(e)!; c.st.remove([e.id]); p.segs.forEach((g) => { const n = pathToEntity({ segs: [g], closed: false }); if (n) c.st.add({ ...n, lay: e.lay }); }); } });
 }
 async function eraseCmd(c: Ctx) { const s = await selection(c, 'Cancella: seleziona gli oggetti'); c.st.edit(() => c.st.remove(ids(s))); }
 
@@ -464,7 +491,7 @@ async function extrudeCmd(c: Ctx) {
 async function holeCmd(c: Ctx) {
   const s = await selection(c, 'Foro: seleziona i contorni da scavare', (e) => e.t !== 'dim' && e.t !== 'rdim'), ok = closedFrom(c, s);
   if (!ok) return;
-  if (!c.st.doc.feats.some((f) => f.op === 'add' && !ok.includes(f.ent))) { c.say('Prima serve un volume pieno: estrudi il pezzo, poi scava il foro.', true); return; }
+  if (!c.st.doc.feats.some((f) => f.op === 'add' && !ok.includes(f.ent) && c.st.shown.some((e) => e.id === f.ent))) { c.say('Prima serve un volume pieno: estrudi il pezzo, poi scava il foro.', true); return; }
   const a = await c.ed.ask({ kind: 'value', prompt: 'Profondità dall\'alto in mm', def: 'P', keys: [{ k: 'P', label: 'Passante' }] });
   const top = maxTop(c.st, ok);
   c.st.edit(() => {
@@ -475,7 +502,7 @@ async function holeCmd(c: Ctx) {
 }
 /** Quota superiore dei volumi pieni sotto i contorni indicati (o di tutto il pezzo). */
 export function maxTop(st: Store, skip: number[]): number {
-  const adds = st.doc.feats.filter((f) => f.op === 'add' && !skip.includes(f.ent)), p = st.get(skip[0]), q = p && outline(p)?.[0][0];
+  const adds = st.doc.feats.filter((f) => { const e = st.get(f.ent); return f.op === 'add' && !skip.includes(f.ent) && !!e && visible(st.doc, e); }), p = st.get(skip[0]), q = p && outline(p)?.[0][0];
   const topOf = (f: Feature) => { const e = st.get(f.ent); return f.z + (f.kind === 'extrude' ? f.h : e?.t === 'circle' ? e.r * (f.kind === 'sphere' ? 2 : 1) : f.h); };
   const under = q ? adds.filter((f) => { const e = st.get(f.ent), o = e && outline(e)?.[0]; return o && inPoly(q, o); }) : [];
   return Math.max(0, ...(under.length ? under : adds).map(topOf));

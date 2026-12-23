@@ -1,4 +1,4 @@
-import type { Doc, PrintSettings } from './types.ts';
+import type { Doc, Layer, PrintSettings } from './types.ts';
 
 const START = `G21 ; millimetri
 G90 ; coordinate assolute
@@ -76,4 +76,5 @@ export const defaultPrint = (): PrintSettings => ({
   speedPrint: 50, speedOuter: 30, speedFirst: 20, speedTravel: 130, zhop: 0, center: true, color: '#f2b705',
 });
 
-export const newDoc = (): Doc => ({ name: 'Pezzo senza nome', nextId: 1, ents: [], feats: [], print: defaultPrint() });
+export const baseLayer = (): Layer => ({ id: 0, name: 'Disegno', color: '#14181f', on: true, lock: false });
+export const newDoc = (): Doc => ({ name: 'Pezzo senza nome', nextId: 1, ents: [], feats: [], layers: [baseLayer()], cur: 0, print: defaultPrint() });

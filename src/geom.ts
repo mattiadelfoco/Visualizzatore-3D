@@ -132,6 +132,17 @@ export function polyPath(pts: PV[], closed: boolean): Path {
   return { segs, closed };
 }
 
+/** Curva qualsiasi approssimata con archi: ognuno passa per due punti della curva e per quello a metà. */
+export function curvePts(f: (t: number) => V, t0: number, t1: number, n: number, closed = false): PV[] {
+  const out: PV[] = [];
+  for (let i = 0; i < n; i++) {
+    const s = (t1 - t0) / n, p = f(t0 + i * s), m = f(t0 + (i + 0.5) * s), q = f(t0 + (i + 1) * s), a = sub(m, p), b = sub(q, m), w = Math.atan2(cross(a, b), dot(a, b));
+    out.push(Math.abs(w) > 1e-7 ? { ...p, b: Math.tan(w / 2) } : p);
+  }
+  if (!closed) out.push(f(t1));
+  return out;
+}
+
 /** Trasforma una catena di segmenti in un'entità: linea, arco, cerchio o polilinea. */
 export function pathToEntity(path: Path): NewEntity | null {
   const segs = path.segs.filter((s) => segLen(s) > 1e-6);
@@ -212,34 +223,34 @@ export interface Chain { segs: Seg[]; closed: boolean; ids: number[] }
 
 /** Unisce tratti aperti che si toccano agli estremi in catene (chiuse quando possibile). */
 export function chain(items: { id: number; segs: Seg[] }[], tol = 0.02): Chain[] {
-  const left = items.map((i) => ({ ...i, used: false }));
-  const out: Chain[] = [];
-  for (const it of left) {
-    if (it.used) continue;
-    it.used = true;
-    let segs = [...it.segs];
-    const ids = [it.id];
-    const closed = () => segs.length > 0 && dist(segStart(segs[0]), segEnd(segs[segs.length - 1])) <= tol;
-    let grow = !closed();
-    while (grow) {
-      grow = false;
-      for (const o of left) {
-        if (o.used) continue;
-        const s = segStart(segs[0]), e = segEnd(segs[segs.length - 1]);
-        const os = segStart(o.segs[0]), oe = segEnd(o.segs[o.segs.length - 1]);
-        const rev = () => o.segs.map(segRev).reverse();
-        if (dist(e, os) <= tol) segs = [...segs, ...o.segs];
-        else if (dist(e, oe) <= tol) segs = [...segs, ...rev()];
-        else if (dist(s, oe) <= tol) segs = [...o.segs, ...segs];
-        else if (dist(s, os) <= tol) segs = [...rev(), ...segs];
-        else continue;
-        o.used = true; ids.push(o.id);
-        grow = !closed();
-        break;
-      }
+  const ends = items.map((i) => [segStart(i.segs[0]), segEnd(i.segs[i.segs.length - 1])]), used = items.map(() => false), out: Chain[] = [];
+  // estremi in una griglia di celle larghe quanto la tolleranza, per trovare subito i vicini
+  const cells = new Map<string, number[]>(), cell = (n: number) => Math.floor(n / tol);
+  ends.forEach((e, i) => e.forEach((p, k) => { const c = cell(p.x) + ',' + cell(p.y), l = cells.get(c); if (l) l.push(i * 2 + k); else cells.set(c, [i * 2 + k]); }));
+  const next = (p: V) => {
+    let best = -1, bd = tol;
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (const j of cells.get(cell(p.x) + x + ',' + (cell(p.y) + y)) ?? []) {
+      const d = used[j >> 1] ? Infinity : dist(p, ends[j >> 1][j & 1]);
+      if (d < bd || (d === bd && (best < 0 || j < best))) { bd = d; best = j; }
     }
+    return best;
+  };
+  items.forEach((it, i) => {
+    if (used[i]) return;
+    used[i] = true;
+    const ids = [it.id], after: Seg[][] = [it.segs], before: Seg[][] = [];
+    let [s, e] = ends[i];
+    const closed = () => dist(s, e) <= tol;
+    for (const back of [false, true]) while (!closed()) {
+      const j = next(back ? s : e);
+      if (j < 0) break;
+      const o = items[j >> 1], far = ends[j >> 1][1 - (j & 1)], flip = back ? (j & 1) === 0 : (j & 1) === 1, segs = flip ? o.segs.map(segRev).reverse() : o.segs;
+      used[j >> 1] = true; ids.push(o.id);
+      if (back) { before.push(segs); s = far; } else { after.push(segs); e = far; }
+    }
+    const segs = [...before.reverse(), ...after].flat();
     out.push({ segs, closed: segs.length > 1 && closed(), ids });
-  }
+  });
   return out;
 }
 

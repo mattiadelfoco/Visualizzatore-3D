@@ -1,7 +1,7 @@
 import Module from 'manifold-3d';
 import type { CrossSection, Manifold } from 'manifold-3d';
 import type { Doc, Edge, Entity, Feature, V } from './types.ts';
-import { bbox, outline } from './entities.ts';
+import { bbox, outline, visible } from './entities.ts';
 import { cross, dot, inPoly, sub, unit } from './geom.ts';
 
 type Wasm = Awaited<ReturnType<typeof Module>>;
@@ -145,7 +145,7 @@ function buildFeature(f: Feature, e: Entity, zr: [number, number]): Manifold {
 }
 
 /** Costruisce il pezzo applicando i volumi nell'ordine dell'elenco. */
-export function buildBody(doc: Pick<Doc, 'ents' | 'feats'>): Body {
+export function buildBody(doc: Pick<Doc, 'ents' | 'feats' | 'layers'>): Body {
   const errors: Body['errors'] = [], owner = new Map<number, number>();
   let body: Manifold | null = null, batch: Manifold[] = [], op: Feature['op'] = 'add';
   // volumi consecutivi dello stesso tipo si combinano in un'unica operazione: molto più rapido con tanti fori
@@ -159,7 +159,7 @@ export function buildBody(doc: Pick<Doc, 'ents' | 'feats'>): Body {
   let zr: [number, number] | null = null;
   for (const f of doc.feats) {
     const e = doc.ents.find((x) => x.id === f.ent);
-    if (!e) continue;
+    if (!e || !visible(doc, e)) continue;
     if (f.op !== op) {
       flush(); op = f.op;
       const b = body as Manifold | null, bb = b && !b.isEmpty() ? b.boundingBox() : null;

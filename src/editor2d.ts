@@ -1,7 +1,7 @@
 import type { Entity, NewEntity, V } from './types.ts';
 import type { Store } from './store.ts';
 import { add, angle, boxHas, dist, dot, emptyBox, flatten, inPoly, joinBox, len, mul, polar, sub, unit, v, type Box, type Path } from './geom.ts';
-import { bbox, dimGeom, grips, hitDist, intersections, isClosed, move, moveGrip, outline, rdimEnd, snapPoints, textLoops, toPath, transform, type Snap, type SnapKind } from './entities.ts';
+import { bbox, dimGeom, grips, hitDist, intersections, isClosed, move, moveGrip, outline, rdimEnd, layerOf, snapPoints, textLoops, toPath, transform, usable, type Snap, type SnapKind } from './entities.ts';
 
 export const CANCEL = Symbol('annulla');
 export interface Key { k: string; label: string }
@@ -97,7 +97,7 @@ export class Editor {
   /** Inquadra il disegno, oppure il piatto se è vuoto o se `bed` è vero. */
   fit(bed = false) {
     const pr = this.st.doc.print;
-    let b: Box = this.st.doc.ents.map(bbox).reduce(joinBox, emptyBox());
+    let b: Box = this.st.shown.map(bbox).reduce(joinBox, emptyBox());
     if (bed || b.x0 > b.x1) b = { x0: 0, y0: 0, x1: pr.bedX, y1: pr.bedY };
     const { w, h } = this.size, m = 1.18;
     this.view = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, k: Math.min(60, w / Math.max(5, (b.x1 - b.x0) * m), h / Math.max(5, (b.y1 - b.y0) * m)) };
@@ -134,7 +134,7 @@ export class Editor {
   }
 
   // ------------------------------------------------------------ snap e selezione
-  private near(p: V, px: number) { const m = px / this.view.k; return this.st.doc.ents.filter((e) => boxHas(bbox(e), p, m)); }
+  private near(p: V, px: number) { const m = px / this.view.k; return this.st.shown.filter((e) => boxHas(bbox(e), p, m)); }
 
   private track(skip?: number) {
     const p = this.raw, r = this.req, base = r?.base, m = 11 / this.view.k;
@@ -161,13 +161,13 @@ export class Editor {
 
   /** Oggetto sotto il cursore: prima le linee vicine, poi il contorno chiuso più piccolo che contiene il punto. */
   hit(p: V, filter?: (e: Entity) => boolean, inner = true): Entity | null {
-    const m = 8 / this.view.k;
+    const m = 8 / this.view.k, ok = (e: Entity) => usable(this.st.doc, e) && (!filter || filter(e));
     let best: Entity | null = null, bd = m;
-    for (const e of this.near(p, 9)) { if (filter && !filter(e)) continue; const d = hitDist(e, p); if (d < bd || (d === bd && best)) { bd = d; best = e; } }
+    for (const e of this.near(p, 9)) { if (!ok(e)) continue; const d = hitDist(e, p); if (d < bd || (d === bd && best)) { bd = d; best = e; } }
     if (best || !inner) return best;
     let ba = Infinity;
     for (const e of this.near(p, 0)) {
-      if ((filter && !filter(e)) || !isClosed(e)) continue;
+      if (!ok(e) || !isClosed(e)) continue;
       const o = outline(e)!, b = bbox(e), a = (b.x1 - b.x0) * (b.y1 - b.y0);
       if (a < ba && inPoly(p, o[0])) { ba = a; best = e; }
     }
@@ -178,7 +178,7 @@ export class Editor {
     const r: Box = { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) }, crossing = b.x < a.x;
     const f = this.req?.filter;
     return this.st.doc.ents.filter((e) => {
-      if (f && !f(e)) return false;
+      if (!usable(this.st.doc, e) || (f && !f(e))) return false;
       const q = bbox(e), within = q.x0 >= r.x0 && q.x1 <= r.x1 && q.y0 >= r.y0 && q.y1 <= r.y1;
       if (within || !crossing) return within;
       if (q.x0 > r.x1 || q.x1 < r.x0 || q.y0 > r.y1 || q.y1 < r.y0) return false;
@@ -349,7 +349,7 @@ export class Editor {
     g.font = '500 13px Barlow, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = '#5b6472';
     if (b.x - a.x > 330) g.fillText(`Piatto ${pr.bedX} × ${pr.bedY} mm`, a.x + 2, b.y + 7);
 
-    const doc = this.st.doc, live = new Map(this.live?.map((e) => [e.id, e])), ents = doc.ents.map((e) => live.get(e.id) ?? e), byId = new Map(ents.map((e) => [e.id, e]));
+    const doc = this.st.doc, live = new Map(this.live?.map((e) => [e.id, e])), ents = this.st.shown.map((e) => live.get(e.id) ?? e), byId = new Map(ents.map((e) => [e.id, e]));
     // i volumi pieni prendono il colore del filamento, i fori tornano bianchi con il tratteggio delle sezioni
     for (const f of doc.feats) {
       const e = byId.get(f.ent), ol = e && outline(e);
@@ -360,9 +360,12 @@ export class Editor {
     for (const e of ents) {
       const s = this.st.sel.has(e.id), hov = this.hover?.id === e.id;
       if (hov) { g.globalAlpha = 0.25; this.entity(e, BLUE, 7); g.globalAlpha = 1; }
-      this.entity(e, s ? BLUE : e.t === 'dim' || e.t === 'rdim' ? '#5b6472' : INK, s ? 2.25 : 1.6);
+      const l = layerOf(doc, e);
+      if (l.lock) g.globalAlpha = 0.5;
+      this.entity(e, s ? BLUE : (e.t === 'dim' || e.t === 'rdim') && l.color === INK ? '#5b6472' : l.color, s ? 2.25 : 1.6);
+      g.globalAlpha = 1;
     }
-    for (const f of doc.feats) if (f.kind === 'revolve' && f.axis) this.entity({ t: 'line', a: f.axis[0], b: f.axis[1] }, RED, 1, [14, 4, 3, 4]);
+    for (const f of doc.feats) if (f.kind === 'revolve' && f.axis && byId.has(f.ent)) this.entity({ t: 'line', a: f.axis[0], b: f.axis[1] }, RED, 1, [14, 4, 3, 4]);
     if (!this.req) for (const e of this.st.sel.size <= 30 ? ents.filter((x) => this.st.sel.has(x.id)) : []) for (const q of grips(e)) { const s = this.w2s(q); g.fillStyle = '#fff'; g.strokeStyle = BLUE; g.lineWidth = 1.75; g.setLineDash([]); g.fillRect(s.x - 4, s.y - 4, 8, 8); g.strokeRect(s.x - 4, s.y - 4, 8, 8); }
 
     const r = this.req;

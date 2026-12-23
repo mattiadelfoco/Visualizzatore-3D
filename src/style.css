@@ -88,6 +88,12 @@ body:not([data-mode=draw]) .rail,body:not([data-mode=draw]) #foot,body:not([data
 .sw{width:16px;height:16px;border:1.5px solid var(--ink);margin-left:5px;background:var(--c,#fff)}
 .sw.cut{background:repeating-linear-gradient(135deg,#fff 0 3px,#8a94a3 3px 4px)}
 .vols .bad{grid-column:2/-1;color:var(--red);font-size:14px;padding-bottom:6px}
+input[type=radio]{width:17px;height:17px;accent-color:var(--blue);margin:0}
+input[type=color]{width:24px;height:24px;padding:2px;border:1px solid #b4bcc8;border-radius:4px;background:#fff;cursor:pointer}
+.lays{margin:0}.lays summary{font-size:16px;font-weight:600}.lays summary small{font-weight:400;color:var(--soft);font-size:14px;margin-left:8px}
+.lays ul{list-style:none;margin:0 0 8px;padding:0}.lays li{display:grid;grid-template-columns:17px 24px minmax(0,1fr) 30px 30px 30px;align-items:center;gap:5px;padding:3px 4px;border-radius:4px}
+.lays .on{background:var(--tint)}.lays li input[type=text]{border-color:transparent;background:none;padding-inline:5px}.lays li input[type=text]:hover{border-color:var(--line)}
+.lays .ico{width:30px;height:32px;min-height:0;border:0;background:none}.lays p{margin:10px 0 0!important}
 .steps{margin:0 0 12px;padding-left:20px}.steps li{margin-bottom:6px}
 .exs{display:grid;gap:6px}.exs button{text-align:left;padding:8px 11px}
 .exs small{display:block;font-weight:400;color:var(--soft);font-size:13.5px}
