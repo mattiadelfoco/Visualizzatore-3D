@@ -8,7 +8,7 @@ export interface Ambiente {
   cronologia: boolean;
   /** foto da inviare tenute sul telefono finché non c'è rete */
   coda: boolean;
-  demo?: { utenti: { id: number; nome: string; ruolo: string }[]; attuale(): number; cambia(id: number): void; fotoDiProva: { nome: string; url: string }[] };
+  demo?: { utenti: { id: number; nome: string; ruolo: string }[]; attuale(): number; cambia(id: number): void; fotoDiProva: { nome: string; foto: Blob; url: string }[] };
 }
 
 export const ambiente: Ambiente = {

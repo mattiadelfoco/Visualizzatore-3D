@@ -154,7 +154,7 @@ section > h2, .titolo-riga { margin-bottom: .6rem; }
 .finestra > footer .sinistra { margin-right: auto; }
 @media (max-width: 36rem) { .finestra { margin: auto 0 0; border-radius: 12px 12px 0 0; } }
 
-.avvisi { position: fixed; inset: auto 1rem calc(6.5rem + var(--basso)); z-index: 50; display: grid; justify-items: center; pointer-events: none; }
+.avvisi { position: fixed; inset: auto 1rem calc(6.5rem + var(--basso)); z-index: 50; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; display: grid; justify-items: center; pointer-events: none; }
 .avviso { background: light-dark(#1a1f36, #e9ebf5); color: light-dark(#fff, #12162b); padding: .75rem 1.1rem; border-radius: 6px; font-weight: 500; max-width: 34rem; animation: su .18s ease-out; }
 .avviso-errore { background: #b32020; color: #fff; }
 @keyframes su { from { translate: 0 12px; opacity: 0; } }
@@ -336,3 +336,7 @@ tfoot td { font-weight: 600; background: var(--carta-2); }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } .gira { animation: none !important; } }
 @media print { .barra, .piedi, .azioni, .avvisi, .testa-mobile { display: none !important; } .ufficio { display: block; } body { background: #fff; } }
+.fogli-prova { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin-bottom: .6rem; }
+.fogli-prova button { border: 1px solid var(--riga-forte); border-radius: 8px; padding: .35rem .35rem .6rem; background: var(--carta); color: var(--testo); font-size: .9375rem; line-height: 1.25; overflow: hidden; display: grid; gap: .5rem; align-content: start; justify-items: center; }
+.fogli-prova button { text-wrap: balance; }
+.fogli-prova img { width: 100%; border-radius: 4px; height: 8.5rem; object-fit: cover; object-position: top; }

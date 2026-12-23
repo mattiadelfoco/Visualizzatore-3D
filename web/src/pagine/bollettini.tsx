@@ -100,7 +100,7 @@ export function DettaglioBollettino({ id }: { id: number }) {
   if (b.stato === 'in_lettura') corpo = <div className="foglio pila" role="status"><h2>Sto leggendo il bollettino</h2><p>Di solito bastano pochi secondi. Puoi già fotografarne un altro: questo va avanti da solo.</p></div>;
   else if (completa || modifica) corpo = (
     <div className="pila" style={{ gap: '1.25rem' }}>
-      {completa && <div className="nota"><b>{b.lettura?.errore ?? 'Mancano dei dati sicuri: controlla e registra.'}</b>{((b.lettura?.avvisi.length ?? 0) > 0 || (b.lettura?.nomiNonTrovati.length ?? 0) > 0) && <ul>{b.lettura!.avvisi.map((a) => <li key={a}>{a}</li>)}{b.lettura!.nomiNonTrovati.map((n) => <li key={n}>Non so chi è “{n}”.</li>)}</ul>}</div>}
+      {completa && <div className="nota"><b>{b.lettura?.errore ?? 'Mancano dei dati sicuri: controlla e registra.'}</b>{(b.lettura?.avvisi.length ?? 0) > 0 && <ul>{b.lettura!.avvisi.map((a) => <li key={a}>{a}</li>)}</ul>}</div>}
       <ModuloBollettino key={`${b.id}-${b.stato}`} iniziale={b} incerti={completa ? b.lettura?.incerti ?? [] : []} dataMassima={s.oggi} azione={completa ? 'Registra le ore' : 'Salva le correzioni'} chiudi={modifica ? () => setModifica(false) : undefined}
         salva={async (d) => { await chiama('PUT', `/bollettini/${id}`, d); setModifica(false); rinfresca(); avvisa(completa ? 'Ore registrate nel mensile' : 'Correzioni salvate'); }} />
     </div>

@@ -1,0 +1,21 @@
+# Avvio: copiare .env.example in .env, compilarlo, poi "docker compose up -d --build".
+services:
+  idroore:
+    build: .
+    restart: unless-stopped
+    environment:
+      HTTPS: "1"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./dati:/dati
+  # Mette davanti il lucchetto HTTPS e rinnova da solo il certificato.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMINIO:?scrivi il dominio nel file .env} --to idroore:3000
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy:/data
+    depends_on: [idroore]
+volumes:
+  caddy:

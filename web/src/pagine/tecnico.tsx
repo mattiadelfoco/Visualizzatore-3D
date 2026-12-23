@@ -38,6 +38,18 @@ function DallaGalleria() {
   return <><label className="bottone testo" style={{ position: 'relative', cursor: 'pointer' }}><ImagePlus size={18} aria-hidden />{attesa ? 'Carico…' : 'Prendi dalla galleria'}<input className="solo-lettori" type="file" accept="image/*" multiple disabled={attesa} onChange={scelti} /></label>{domanda}</>;
 }
 
+/** Solo nella prova online: bollettini già pronti per chi non ne ha uno sotto mano. */
+function FogliDiProva() {
+  const s = useSessione(), { attesa, esegui } = useAzione();
+  return (
+    <section><h2>Prova con un bollettino pronto</h2>
+      <div className="fogli-prova">{ambiente.demo!.fotoDiProva.map((f) => (
+        <button key={f.url} type="button" disabled={attesa} onClick={() => void esegui(async () => { const r = await spedisci({ utente: s.io.id, tipo: 'foto', foto: [f.foto] }); if (r?.giaCaricato) avvisa('Questo bollettino era già stato caricato.'); if (r) vai(`/bollettini/${r.id}`); })}><img src={f.url} alt="" />{f.nome}</button>
+      ))}</div>
+      <p className="tenue">Per questi tre la lettura è preparata in anticipo. Se invece fotografi un tuo bollettino, lo legge Claude davvero.</p></section>
+  );
+}
+
 // ---- cornice del telefono ----
 
 export function GuscioTecnico({ children }: { children: React.ReactNode }) {
@@ -71,6 +83,7 @@ export function Oggi() {
       <div style={{ margin: '.9rem 0 1.1rem' }}><Giornata voci={d.voci} /></div>
       <Scatta className="scatta"><Camera size={34} aria-hidden />Fotografa il bollettino</Scatta>
       <div className="fila" style={{ justifyContent: 'space-between', marginTop: '.35rem' }}><DallaGalleria /><Link a="/bollettini/nuovo" className="bottone testo">Compila senza foto</Link></div>
+      {ambiente.demo && <FogliDiProva />}
 
       {coda.length > 0 && <div className="nota" style={{ marginTop: '.75rem' }}><b className="fila"><WifiOff size={18} aria-hidden />{coda.length === 1 ? 'Un bollettino aspetta la rete' : `${coda.length} bollettini aspettano la rete`}</b>
         <p>{coda.length === 1 ? 'È salvo su questo telefono e parte da solo.' : 'Sono salvi su questo telefono e partono da soli.'}</p>

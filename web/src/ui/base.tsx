@@ -28,7 +28,10 @@ export function avvisa(testo: string, tipo: 'ok' | 'errore' = 'ok') {
 }
 export function Avvisi() {
   const a = useSyncExternalStore((f) => { chi.add(f); return () => { chi.delete(f); }; }, () => avviso);
-  return <div className="avvisi" role="status" aria-live="polite">{a && <div key={a.n} className={`avviso avviso-${a.tipo}`}>{a.testo}</div>}</div>;
+  // Come popover sta sopra anche alle finestre aperte: un errore nascosto dietro la finestra non lo vede nessuno.
+  const rif = useRef<HTMLDivElement>(null);
+  useEffect(() => { const d = rif.current; if (!d?.showPopover) return; if (d.matches(':popover-open')) d.hidePopover(); if (a) d.showPopover(); }, [a]);
+  return <div ref={rif} popover="manual" className="avvisi" role="status" aria-live="polite">{a && <div key={a.n} className={`avviso avviso-${a.tipo}`}>{a.testo}</div>}</div>;
 }
 
 // ---- comandi ----

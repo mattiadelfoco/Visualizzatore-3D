@@ -17,6 +17,7 @@ describe('date e feste', () => {
     expect(durata('22:00', '02:00')).toBe(240);
   });
   it.each([['7,5', 450], ['7.5', 450], ['7:30', 450], ['7h30', 450], ['7½', 450], ['8', 480], ['8h', 480], [',5', 30], ['7,25', 435], ['25', null], ['7:75', null], ['abc', null], ['', null]])('legge le ore scritte "%s"', (t, m) => expect(leggiOre(t)).toBe(m));
+  it('legge le ore di una settimana o di un saldo', () => { expect(leggiOre('40', 7 * 1440)).toBe(2400); expect(leggiOre('37.5', 7 * 1440)).toBe(2250); expect(leggiOre('120', 9999 * 60)).toBe(7200); expect(leggiOre('200', 7 * 1440)).toBeNull(); });
   it('usa il giorno svizzero anche con il server in UTC', () => {
     expect(oggiInSvizzera(new Date('2026-12-23T23:30:00Z'))).toBe('2026-12-24');
     expect(oggiInSvizzera(new Date('2026-07-01T22:30:00Z'))).toBe('2026-07-02');

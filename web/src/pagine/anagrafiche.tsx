@@ -101,7 +101,7 @@ export function PaginaPersonale() {
           { k: 'costo_orario', nome: 'Costo orario, CHF', tipo: 'numero', aiuto: 'Lo vede solo il titolare.', se: () => s.titolare }, { k: 'colore', nome: 'Colore', tipo: 'colore' }, { k: 'attivo', nome: 'Persona attiva', tipo: 'si', aiuto: 'Se lo togli non può più entrare; le sue ore restano.', se: () => !!modulo.id },
         ]}
         salva={({ settimana: w, ...v }) => {
-          const tot = leggiOre(String(w)), prima = settimana(modulo.orario);
+          const tot = leggiOre(String(w), 7 * 1440), prima = settimana(modulo.orario);
           if (tot === null) throw new Error('Non capisco le ore a settimana.');
           const orario = tot === prima ? modulo.orario ?? null : tot === settimana(null) ? null : [0, 1, 2, 3, 4, 5, 6].map((i) => (i < 5 ? Math.floor(tot / 5) + (i < tot % 5 ? 1 : 0) : 0));
           return salvaIn('utenti', modulo.id)({ ...v, orario });

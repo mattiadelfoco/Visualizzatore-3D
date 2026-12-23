@@ -85,12 +85,12 @@ export function oreDecimali(min: number): string {
   return (Math.round((min / 60) * 100) / 100).toLocaleString('it-CH', { maximumFractionDigits: 2 });
 }
 
-/** Legge le ore come le scrive una persona: "7,5" "7.5" "7:30" "7h30" "7½" → minuti. null se non si capisce. */
-export function leggiOre(s: string): number | null {
+/** Legge le ore come le scrive una persona: "7,5" "7.5" "7:30" "7h30" "7½" → minuti. null se non si capisce. Di regola sono le ore di un giorno; per settimane e saldi si alza il massimo. */
+export function leggiOre(s: string, massimo = 1440): number | null {
   const t = s.trim().toLowerCase().replace('½', ',5').replace(/\s+/g, '');
-  let m = /^(\d{1,2})(?:[:h](\d{1,2}))?h?$/.exec(t);
-  if (m) { const x = +m[1] * 60 + +(m[2] ?? 0); return +(m[2] ?? 0) < 60 && x <= 1440 ? x : null; }
-  m = /^(\d{0,2})[.,](\d{1,2})h?$/.exec(t);
-  if (m) { const x = Math.round(parseFloat(`${m[1] || 0}.${m[2]}`) * 60); return x <= 1440 ? x : null; }
+  let m = /^(\d{1,4})(?:[:h](\d{1,2}))?h?$/.exec(t);
+  if (m) { const x = +m[1] * 60 + +(m[2] ?? 0); return +(m[2] ?? 0) < 60 && x <= massimo ? x : null; }
+  m = /^(\d{0,4})[.,](\d{1,2})h?$/.exec(t);
+  if (m) { const x = Math.round(parseFloat(`${m[1] || 0}.${m[2]}`) * 60); return x <= massimo ? x : null; }
   return null;
 }
