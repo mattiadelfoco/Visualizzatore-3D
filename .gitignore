@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+convertitore_dwg/bin/
+convertitore_dwg/obj/
+/progetti/

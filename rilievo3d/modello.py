@@ -1,0 +1,127 @@
+"""Strutture dati condivise da tutto il programma. Unità interne: metri."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+class ErroreRilievo(Exception):
+    """Errore con un messaggio destinato direttamente all'utente."""
+
+
+@dataclass
+class Scansione:
+    """Punti ripresi da una singola posizione dello scanner."""
+
+    nome: str
+    punti: np.ndarray  # (N, 3)
+    origine: np.ndarray | None = None  # posizione dello scanner; None = sconosciuta
+    colori: np.ndarray | None = None  # (N, 3) uint8
+    scartati: np.ndarray | None = None  # ritorni isolati: riflessi, ma anche vetri
+
+    def trasformata(self, m: np.ndarray) -> "Scansione":
+        """Applica una matrice 4x4."""
+        r, t = m[:3, :3], m[:3, 3]
+        o = None if self.origine is None else r @ self.origine + t
+        dubbi = None if self.scartati is None else self.scartati @ r.T + t
+        return Scansione(self.nome, self.punti @ r.T + t, o, self.colori, dubbi)
+
+
+@dataclass
+class Apertura:
+    codice: str
+    tipo: str  # porta | finestra | nicchia | specchio
+    u0: float  # distanza dallo spigolo iniziale della parete
+    u1: float
+    z0: float
+    z1: float
+    profondita: float | None  # rientro oltre il filo parete; per gli specchi è la sporgenza
+    parziale: bool = False  # in parte coperta da un oggetto
+
+    @property
+    def larghezza(self) -> float:
+        return self.u1 - self.u0
+
+    @property
+    def altezza(self) -> float:
+        return self.z1 - self.z0
+
+
+@dataclass
+class Parete:
+    codice: str
+    a: tuple[float, float]
+    b: tuple[float, float]  # percorrendo a -> b l'interno è a sinistra
+    copertura: float  # quota di lunghezza realmente vista dallo scanner
+    aperture: list[Apertura] = field(default_factory=list)
+    gradino: tuple[float, float] | None = None  # (quota, sporgenza) del rivestimento
+
+    @property
+    def lunghezza(self) -> float:
+        return float(np.hypot(self.b[0] - self.a[0], self.b[1] - self.a[1]))
+
+    @property
+    def direzione(self) -> np.ndarray:
+        d = np.subtract(self.b, self.a)
+        return d / np.hypot(*d)
+
+    @property
+    def normale_interna(self) -> np.ndarray:
+        d = self.direzione
+        return np.array([-d[1], d[0]])
+
+
+@dataclass
+class Prisma:
+    """Porzione di oggetto con pianta costante fra due quote."""
+
+    contorno: list[tuple[float, float]]
+    z0: float
+    z1: float
+    cerchio: tuple[float, float, float] | None = None  # cx, cy, raggio
+    fori: list[list[tuple[float, float]]] = field(default_factory=list)
+
+
+@dataclass
+class Oggetto:
+    codice: str
+    nome: str
+    centro: tuple[float, float]
+    larghezza: float  # lato lungo la parete se addossato, altrimenti lato maggiore
+    profondita: float  # l'altro lato; se addossato è la sporgenza dal muro
+    z0: float
+    z1: float
+    rotazione: float  # gradi, del lato `larghezza` rispetto all'asse X
+    parete: str | None  # codice della parete a cui è addossato
+    altezza_piano: float | None  # quota del piano orizzontale principale
+    area_pianta: float
+    volume: float
+    n_punti: int
+    incerte: list[str] = field(default_factory=list)  # misure non viste per intero
+    prismi: list[Prisma] = field(default_factory=list)
+    escluso: bool = False
+
+    @property
+    def altezza(self) -> float:
+        return self.z1 - self.z0
+
+
+@dataclass
+class Rilievo:
+    contorno: list[tuple[float, float]]
+    altezza: float
+    soffitto_rilevato: bool
+    pareti: list[Parete]
+    oggetti: list[Oggetto]
+    stazioni: list[tuple[float, float, float]]
+    area: float
+    perimetro: float
+    rumore: float  # scarto tipico dei punti dai piani delle pareti
+    avvisi: list[str] = field(default_factory=list)
+    allineamento: list[dict] = field(default_factory=list)
+
+    @property
+    def volume(self) -> float:
+        return self.area * self.altezza

@@ -1,0 +1,157 @@
+"""Dalle scansioni al rilievo completo: coordina tutte le fasi."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+from scipy.spatial import cKDTree
+from shapely.geometry import Polygon
+
+from .geometria import direzione_dominante, mat4, normali, riduci, rot_z, scarta_riflessi
+from .modello import Apertura, ErroreRilievo, Oggetto, Parete, Prisma, Rilievo, Scansione
+from .oggetti import trova_oggetti
+from .registrazione import unisci
+from .stanza import (
+    contorno_stanza, gradino_rivestimento, pareti_da_contorno, quota_soffitto, rumore_pareti, trova_aperture,
+)  # fmt: skip
+
+
+@dataclass
+class Opzioni:
+    modo: str = "allineate"  # oppure "automatico"
+    rotazioni: list[float | None] = field(default_factory=list)
+    correzione: float = 0.0  # metri da aggiungere a ogni distanza misurata
+
+
+def correggi_distanza(s: Scansione, correzione: float) -> Scansione:
+    if not correzione or s.origine is None:
+        return s
+    d = s.punti - s.origine
+    r = np.linalg.norm(d, axis=1, keepdims=True)
+    return Scansione(s.nome, s.origine + d * (1 + correzione / np.maximum(r, 0.05)), s.origine, s.colori)
+
+
+def _prepara(s: Scansione, correzione: float, massimo=1_200_000) -> Scansione:
+    s = correggi_distanza(s, correzione)
+    if len(s.punti) > massimo:
+        k = np.sort(np.random.default_rng(0).choice(len(s.punti), massimo, replace=False))
+        s = Scansione(s.nome, s.punti[k], s.origine, None if s.colori is None else s.colori[k])
+    if s.origine is None:
+        return s
+    ok = scarta_riflessi(s.punti, s.origine)
+    return Scansione(s.nome, s.punti[ok], s.origine, None if s.colori is None else s.colori[ok], s.punti[~ok])
+
+
+def elabora(
+    scansioni: list[Scansione], opzioni: Opzioni | None = None, avanzamento: Callable[[int, str], None] = lambda p, t: None
+) -> tuple[Rilievo, list[Scansione]]:
+    """Restituisce il rilievo e le scansioni nelle coordinate della stanza."""
+    opz = opzioni or Opzioni()
+    if not scansioni:
+        raise ErroreRilievo("Nessuna scansione da elaborare.")
+    avvisi: list[str] = []
+    avanzamento(2, "Elimino i riflessi")
+    scansioni = [_prepara(s, opz.correzione) for s in scansioni]
+
+    avanzamento(12, "Metto a piombo e unisco le riprese")
+    scansioni, note = unisci(scansioni, opz.modo, opz.rotazioni or None)
+    for n in note:
+        if n["sovrapposizione"] < 0.4:
+            avvisi.append(f"«{n['scansione']}» si sovrappone poco alle altre ({n['sovrapposizione']:.0%}): controlla l'allineamento.")
+        if n["ambigua"]:
+            avvisi.append(f"«{n['scansione']}»: posizione ambigua, la stanza è molto simmetrica. Controlla la pianta.")
+
+    avanzamento(25, "Cerco pavimento, soffitto e pareti")
+    grezzi = np.vstack([s.punti for s in scansioni])
+    p, _ = riduci(grezzi, 0.025)
+    nn, planarita = normali(p)
+    ok = planarita < 0.12
+    p, nn = p[ok], nn[ok]
+    r = mat4(rot_z(-direzione_dominante(nn)))
+    p, nn = p @ r[:3, :3].T, nn @ r[:3, :3].T
+    scansioni = [s.trasformata(r) for s in scansioni]
+    altezza, soffitto = quota_soffitto(p, nn)
+    if not soffitto:
+        avvisi.append("Il soffitto non è stato ripreso: l'altezza della stanza è solo una stima.")
+    raggi = [(s.origine, s.punti) for s in scansioni if s.origine is not None]
+    if not raggi:
+        avvisi.append(
+            "La posizione dello scanner non è nel file: porte e finestre non sono verificabili con i raggi "
+            "e il retro degli oggetti è stimato."
+        )
+    contorno = contorno_stanza(p, nn, altezza, soffitto, [o for o, _ in raggi], raggi)
+
+    # Origine nello spigolo in basso a sinistra, lato più lungo in orizzontale.
+    t = np.eye(4)
+    if np.ptp(contorno[:, 1]) > np.ptp(contorno[:, 0]) * 1.02:
+        t = mat4(rot_z(-90))
+        contorno = contorno @ t[:2, :2].T
+    sposta = np.r_[-contorno.min(0), 0]
+    t = mat4(None, sposta) @ t
+    contorno = contorno + sposta[:2]
+    k = int(np.argmin(np.round(contorno.sum(1), 2)))
+    contorno = np.roll(contorno, -k, axis=0)
+    scansioni = [s.trasformata(t) for s in scansioni]
+    p, nn = p @ t[:3, :3].T + t[:3, 3], nn @ t[:3, :3].T
+    raggi = [(s.origine, s.punti) for s in scansioni if s.origine is not None]
+    grezzi = np.vstack([s.punti for s in scansioni])
+
+    avanzamento(45, "Cerco porte, finestre e specchi")
+    poligono = Polygon(contorno)
+    pareti = pareti_da_contorno(contorno, p, nn)
+    rumore = rumore_pareti(pareti, grezzi)
+    from shapely import contains_xy
+
+    dentro = p[contains_xy(poligono.buffer(0.30), p[:, 0], p[:, 1])]
+    interni = cKDTree(dentro)
+    sigle = {"porta": "PT", "finestra": "F", "nicchia": "N", "specchio": "S"}
+    conta = dict.fromkeys(sigle, 0)
+    for w in pareti:
+        w.aperture = trova_aperture(w, altezza, raggi, rumore, interni)
+        for a in w.aperture:
+            conta[a.tipo] += 1
+            a.codice = f"{sigle[a.tipo]}{conta[a.tipo]}"
+        w.gradino = gradino_rivestimento(w, p, nn, rumore)
+        if w.copertura < 0.4:
+            avvisi.append(f"Parete {w.codice}: vista solo al {w.copertura:.0%}, misura da verificare.")
+
+    avanzamento(65, "Riconosco gli oggetti e gli aggetti")
+    if len(grezzi) > 2_000_000:
+        grezzi = grezzi[np.random.default_rng(0).choice(len(grezzi), 2_000_000, replace=False)]
+    dubbi = [s.scartati for s in scansioni if s.scartati is not None and len(s.scartati)]
+    oggetti = trova_oggetti(grezzi, poligono, altezza, pareti, raggi, rumore, np.vstack(dubbi) if dubbi else None)
+    if rumore > 0.008:
+        avvisi.append(
+            f"Rumore dello scanner elevato (±{rumore * 1000:.0f} mm sul singolo punto): "
+            "verifica le misure con il metro laser prima di usarle in cantiere."
+        )
+    avanzamento(90, "Preparo i disegni")
+    ril = Rilievo(
+        contorno=[(float(x), float(y)) for x, y in contorno], altezza=float(altezza), soffitto_rilevato=soffitto, pareti=pareti,
+        oggetti=oggetti, stazioni=[tuple(float(v) for v in o) for o, _ in raggi], area=float(poligono.area),
+        perimetro=float(poligono.length), rumore=rumore, avvisi=avvisi, allineamento=note,
+    )  # fmt: skip
+    return ril, scansioni
+
+
+# --- Salvataggio -----------------------------------------------------------------------
+
+
+def salva_json(r: Rilievo, percorso: Path) -> None:
+    percorso.write_text(json.dumps(asdict(r), ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def carica_json(percorso: Path) -> Rilievo:
+    d = json.loads(percorso.read_text(encoding="utf-8"))
+
+    def crea(cls, x, **sotto):
+        noti = {f.name for f in fields(cls)}
+        return cls(**{k: sotto.get(k, v) for k, v in x.items() if k in noti})
+
+    pareti = [crea(Parete, w, aperture=[crea(Apertura, a) for a in w["aperture"]]) for w in d["pareti"]]
+    oggetti = [crea(Oggetto, o, prismi=[crea(Prisma, q) for q in o["prismi"]]) for o in d["oggetti"]]
+    return crea(Rilievo, d, pareti=pareti, oggetti=oggetti)

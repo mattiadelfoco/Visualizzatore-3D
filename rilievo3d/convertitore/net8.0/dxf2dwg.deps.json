@@ -1,0 +1,41 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v8.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v8.0": {
+      "dxf2dwg/1.0.0": {
+        "dependencies": {
+          "ACadSharp": "3.8.67"
+        },
+        "runtime": {
+          "dxf2dwg.dll": {}
+        }
+      },
+      "ACadSharp/3.8.67": {
+        "runtime": {
+          "lib/net8.0/ACadSharp.dll": {
+            "assemblyVersion": "3.8.67.0",
+            "fileVersion": "3.8.67.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "dxf2dwg/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "ACadSharp/3.8.67": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-hL3lsR42QTV37+pVobmg0QZM5c4g9iGPK6r2qgSh86KADyyXnZku/CPsPi53lxVp4kxWfuoVt8k+w1AY8CsHMQ==",
+      "path": "acadsharp/3.8.67",
+      "hashPath": "acadsharp.3.8.67.nupkg.sha512"
+    }
+  }
+}
