@@ -7,7 +7,7 @@ import { vai } from '../api.ts';
 // ---- sessione ----
 
 export interface Sessione {
-  io: Pick<Utente, 'id' | 'nome' | 'cognome' | 'username' | 'ruolo' | 'in_mensile'>; oggi: string; demo: boolean; letturaAttiva: boolean; azienda: string; orario: Impostazioni['orario']; giorniIndietro: number;
+  io: Pick<Utente, 'id' | 'nome' | 'cognome' | 'username' | 'ruolo' | 'in_mensile'>; oggi: string; demo: boolean; letturaAttiva: boolean; azienda: string; orario: Impostazioni['orario']; supplementi: Impostazioni['supplementi']; giorniIndietro: number;
   colleghi: (UtenteBreve & { in_mensile: boolean })[];
 }
 export const ContestoSessione = createContext<Sessione>(null!);
@@ -101,4 +101,4 @@ export function Caricamento({ errore }: { errore?: string }) {
 export function Testata({ titolo, sotto, children }: { titolo: ReactNode; sotto?: ReactNode; children?: ReactNode }) {
   return <div className="testata"><div><h1>{titolo}</h1>{sotto && <p>{sotto}</p>}</div>{children && <div className="azioni">{children}</div>}</div>;
 }
-export const euro = (n: number) => n.toLocaleString('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+export const franchi = (n: number, decimali = 0) => `CHF ${n.toLocaleString('it-CH', { minimumFractionDigits: decimali, maximumFractionDigits: decimali, useGrouping: 'always' })}`;

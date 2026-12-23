@@ -149,7 +149,7 @@ export interface Intervento {
 }
 export interface Picchetto { id: number; utente_id: number; dal: string; al: string; note: string }
 export interface Mezzo { id: number; targa: string; modello: string; utente_id: number | null; note: string; attivo: boolean }
-export interface Scadenza { id: number; utente_id: number | null; mezzo_id: number | null; tipo: string; descrizione: string; scade_il: string; fatta: boolean; note: string }
+export interface Scadenza { id: number; utente_id: number | null; mezzo_id: number | null; targa?: string | null; tipo: string; descrizione: string; scade_il: string; fatta: boolean; note: string }
 
 /** Una giornata. Tutto in minuti. */
 export interface Riga {

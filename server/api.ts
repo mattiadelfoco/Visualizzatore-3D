@@ -420,7 +420,7 @@ export function creaApi(p: Piattaforma) {
     (id, d) => { if (d.periodicita_mesi && d.ultima_manutenzione && !d.prossima_manutenzione) db.run('UPDATE impianti SET prossima_manutenzione = ? WHERE id = ?', aggiungiMesi(d.ultima_manutenzione, d.periodicita_mesi), id); });
   anagrafica('commesse', 'commesse', 'commessa', zCommessa, () => db.all(`SELECT m.*, c.nome AS cliente, (SELECT coalesce(sum(v.minuti),0) FROM voci_ore v JOIN bollettini b ON b.id = v.bollettino_id WHERE b.commessa_id = m.id AND b.stato IN ('registrato','approvato')) AS minuti FROM commesse m LEFT JOIN clienti c ON c.id = m.cliente_id ORDER BY m.stato, m.codice DESC`));
   anagrafica('mezzi', 'mezzi', 'mezzo', zMezzo, (c) => { soloUfficio(c); return db.all('SELECT * FROM mezzi ORDER BY attivo DESC, targa').map((r) => ({ ...r, attivo: !!r.attivo })); });
-  const scadenze = (dove = '1=1', ...v: Valore[]) => db.all<Scadenza>(`SELECT * FROM scadenze WHERE ${dove} ORDER BY scade_il`, ...v).map((r) => ({ ...r, fatta: !!r.fatta }));
+  const scadenze = (dove = '1=1', ...v: Valore[]) => db.all<Scadenza>(`SELECT *, (SELECT targa FROM mezzi m WHERE m.id = scadenze.mezzo_id) AS targa FROM scadenze WHERE ${dove} ORDER BY scade_il`, ...v).map((r) => ({ ...r, fatta: !!r.fatta }));
   anagrafica('scadenze', 'scadenze', 'scadenza', zScadenza, (c) => (eUfficio(c.get('io')) ? scadenze() : scadenze('utente_id = ?', c.get('io').id)));
   anagrafica('picchetto', 'picchetto', 'picchetto', zPicchetto, (c) => db.all('SELECT * FROM picchetto WHERE al >= ? AND dal <= ? ORDER BY dal', c.req.query('dal') || '0000', c.req.query('al') || '9999'));
 

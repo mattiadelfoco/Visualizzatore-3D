@@ -36,6 +36,7 @@ const LAVORI: [TipoLavoro, string, [string, number, string, number][]][] = [
 
 export async function datiDiProva(s: Servizi, bol: Bollettini, passwordHash: string | null, foto: Uint8Array[] = []): Promise<void> {
   const db = s.db, oggi = s.oggi(), r = caso(7), scegli = <T>(a: T[]) => a[Math.floor(r() * a.length)];
+  const lavorativi = intervallo(aggiungiGiorni(oggi, 1), aggiungiGiorni(oggi, 14)).filter((d) => giornoSettimana(d) < 5 && !nonLavorativo(d));
   const anno = oggi.slice(0, 4), scorso = spostaMese(oggi.slice(0, 7), -1);
   s.scriviImpostazione('azienda', { nome: 'Fontana Impianti Sagl', indirizzo: 'Via Cantonale 12, 6928 Manno', idi: 'CHE-000.000.000 IVA', telefono: '091 000 01 00', email: 'ufficio@example.com' });
 
@@ -67,7 +68,7 @@ export async function datiDiProva(s: Servizi, bol: Bollettini, passwordHash: str
   db.run("INSERT INTO assenze (utente_id, tipo, dal, al, stato, note, creato_il) VALUES (?, 'malattia', ?, ?, 'approvata', 'Influenza', ?)", andrea, malato, aggiungiGiorni(malato, 1), s.ora());
   const f0 = aggiungiGiorni(oggi, 20 - giornoSettimana(oggi) + 1);
   db.run("INSERT INTO assenze (utente_id, tipo, dal, al, stato, note, creato_il) VALUES (?, 'vacanze', ?, ?, 'richiesta', 'Settimana bianca con i bambini', ?)", mario, f0, aggiungiGiorni(f0, 4), s.ora());
-  db.run("INSERT INTO assenze (utente_id, tipo, dal, al, minuti, stato, note, creato_il) VALUES (?, 'compensazione', ?, ?, 120, 'richiesta', 'Visita dal dentista alle 16', ?)", samuel, aggiungiGiorni(oggi, 2), aggiungiGiorni(oggi, 2), s.ora());
+  db.run("INSERT INTO assenze (utente_id, tipo, dal, al, minuti, stato, note, creato_il) VALUES (?, 'compensazione', ?, ?, 120, 'richiesta', 'Visita dal dentista alle 16', ?)", samuel, lavorativi[1], lavorativi[1], s.ora());
   const assente = (id: number, d: string) => !!db.get("SELECT 1 FROM assenze WHERE utente_id = ? AND stato = 'approvata' AND ? BETWEEN dal AND al", id, d);
 
   const crea = async (d: string, chi: number, colleghi: number[], c: number, ore: [string, string, number], lavoro: (typeof LAVORI)[number], extra: Partial<BollettinoInput> = {}) => {
@@ -128,7 +129,7 @@ export async function datiDiProva(s: Servizi, bol: Bollettini, passwordHash: str
   intervento(oggi, '14:00', 120, 5, 'urgenza', 'Perdita dal soffitto del garage, acqua già chiusa', [mario, samuel], { urgente: 1 });
   intervento(oggi, '09:00', 240, 4, 'cantiere', 'Posa collettori centrale termica', [luca], { commessa: cantiere });
   intervento(oggi, '14:30', 60, 10, 'manutenzione', 'Controllo annuale caldaia', [andrea]);
-  const domani = aggiungiGiorni(oggi, 1), dopo = aggiungiGiorni(oggi, 2);
+  const domani = lavorativi[0], dopo = lavorativi[1];
   intervento(domani, '08:00', 240, 4, 'cantiere', 'Collegamento circolatori', [luca], { commessa: cantiere });
   intervento(domani, '09:00', 60, 2, 'manutenzione', 'Manutenzione annuale caldaia', [andrea], { impianto: caldaia });
   intervento(domani, '08:30', 120, 8, 'riparazione', 'Perdita linea aria e acqua in officina', [mario, samuel]);

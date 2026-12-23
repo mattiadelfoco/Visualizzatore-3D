@@ -71,6 +71,8 @@ const PAGINE = resolve(process.env.PAGINE ?? './dist/web');
 if (existsSync(PAGINE)) {
   web.use('/assets/*', async (c, next) => { await next(); if (c.res.ok) c.header('Cache-Control', 'public, max-age=31536000, immutable'); });
   web.use('*', serveStatic({ root: PAGINE, onFound: (p, c) => { if (/(index\.html|sw\.js|webmanifest)$/.test(p)) c.header('Cache-Control', 'no-cache'); } }));
+  // Un file che non c'è più (vecchia versione rimasta su un telefono) deve dare 404, non la pagina.
+  web.get('/assets/*', (c) => c.text('Non trovato', 404));
   const indice = readFileSync(join(PAGINE, 'index.html'), 'utf8');
   web.get('*', (c) => { c.header('Cache-Control', 'no-cache'); return c.html(indice); });
 }
