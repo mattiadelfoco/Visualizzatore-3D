@@ -14,7 +14,7 @@ from shapely.geometry import Polygon
 from .geometria import direzione_dominante, mat4, normali, riduci, rot_z, scarta_riflessi
 from .linee import Visibilita
 from .modello import Apertura, ErroreRilievo, Oggetto, Parete, Prisma, Rilievo, Scansione
-from .oggetti import trova_oggetti
+from .oggetti import nome_da_forma, numera, trova_oggetti
 from .registrazione import unisci
 from .stanza import (
     contorno_stanza, gradino_rivestimento, pareti_da_contorno, quota_soffitto, rumore_pareti, trova_aperture,
@@ -163,6 +163,10 @@ def elabora(
         for i, o in enumerate(oggetti):
             if not o.schematico:
                 misura(sup, o, i, pareti, altezza, vis)
+                o.nome = nome_da_forma(o, sup.vertici[sup.oggetto == i], pareti)
+        for o in oggetti:
+            o.nome = o.nome.rstrip(" 0123456789")
+        numera(oggetti)
     avanzamento(92, "Preparo i disegni")
     ril = Rilievo(
         contorno=[(float(x), float(y)) for x, y in contorno], altezza=float(altezza), soffitto_rilevato=soffitto, pareti=pareti,

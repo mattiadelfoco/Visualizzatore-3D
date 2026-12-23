@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from scipy import ndimage
+from scipy.spatial import cKDTree
 
 from .superfici import Superficie
 
@@ -45,14 +46,16 @@ class Curva:
     oggetto: int = -1
 
     def archi(self):
-        """(centro, raggio, apertura in gradi) dei tratti curvi."""
+        """(centro, raggio, apertura in gradi, punto di mezzo) dei tratti curvi."""
         v = self.vertici
         n = len(v) if self.chiusa else len(v) - 1
         for i in range(n):
             a, b, k = v[i, :2], v[(i + 1) % len(v), :2], v[i, 2]
             if abs(k) > 1e-4:
                 c, r = _centro(a, b, k)
-                yield c, r, float(np.degrees(4 * np.arctan(abs(k))))
+                corda = b - a
+                mezzo = (a + b) / 2 + np.array([corda[1], -corda[0]]) / 2 * k
+                yield c, r, float(np.degrees(4 * np.arctan(abs(k)))), mezzo
 
     def punti(self, passo=0.003):
         """La stessa linea come spezzata fitta."""
@@ -354,19 +357,20 @@ def linee_vista(sup: Superficie, vista: Vista, limiti, vis: Visibilita, px=0.002
             est = est.clip(0, np.array(et.shape) - 1)
             ze = np.where(nel, m.prof[tuple(est.T)], np.inf)
             a, b = m.coordinate(an[:, 0] + r0, an[:, 1] + c0)
-            ea, eb = m.coordinate(an[:, 0] + nor[:, 0] * fuori_px + r0, an[:, 1] + nor[:, 1] * fuori_px + c0)
             pieno = np.isfinite(ze)
             # Il bordo è vero se subito fuori lo scanner ha visto il vuoto o un'altra superficie;
             # se lì non ha visto, è solo il limite della zona rilevata e non si disegna.
-            la, lb = m.coordinate(an[:, 0] + nor[:, 0] * 7.5 + r0, an[:, 1] + nor[:, 1] * 7.5 + c0)
             ded = m.ded[tuple(dentro.T)]
-            vicini, lontani = vista.punto(ea, eb, z), vista.punto(la, lb, z)
+            prove = [vista.punto(*m.coordinate(an[:, 0] + nor[:, 0] * k + r0, an[:, 1] + nor[:, 1] * k + c0), z)
+                     for k in (fuori_px, 0.014 / px, 0.023 / px)]  # fmt: skip
             if ogg in sup.assi and ded.any():  # le parti dedotte si controllano dal lato visto
                 ex, ey, c = sup.assi[ogg]
                 e = np.array([ex, ey, 0.0])
-                for q in (vicini, lontani):
+                for q in prove:
                     q[ded] += e * (2 * (c - q[ded] @ e))[:, None]
-            stato = np.where((vis.stato(vicini) == 0) | (vis.stato(lontani) == 0), -1, 1)
+            stato = np.where(np.sum([vis.stato(q) == 0 for q in prove], axis=0) >= 2, -1, 1)
+            # Se la superficie lì sta girando dietro, è comunque il profilo vero di un corpo curvo.
+            stato[np.abs(m.norm[tuple(dentro.T)][:, 2]) < 0.42] = 1
             stato[pieno & (ze < z + salto / 2)] = -1  # lo copre un'altra falda: la linea è sua
             stato[ded & (stato == 1)] = 0
             if salta is not None:
@@ -378,10 +382,28 @@ def linee_vista(sup: Superficie, vista: Vista, limiti, vis: Visibilita, px=0.002
                 p = np.c_[a[tratto], b[tratto]]
                 if len(p) < 6 or np.hypot(*np.diff(p, axis=0).T).sum() < (0.024 if val == 1 else 0.04):
                     continue
+                if not intero and _frastagliato(p):
+                    continue
                 curve.append(adatta(p, intero, "profilo" if val == 1 else "dedotta", ogg, tol))
     if spigoli:
         curve += _spigoli(m, et, sup.passo, tol, salta)
     return [c for c in curve if c is not None and not _scarabocchio(c)], m
+
+
+def _frastagliato(p, finestra=0.04) -> bool:
+    """Bordo che ondeggia di millimetri in pochi centimetri: è il limite dell'ombra."""
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    if s[-1] < 0.05 or s[-1] > 0.5:
+        return False
+    t = np.linspace(0, s[-1], max(12, int(s[-1] / 0.002)))
+    q = np.c_[np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1])]
+    q = ndimage.gaussian_filter1d(q, 1.5, axis=0, mode="nearest")
+    d = np.diff(q, axis=0)
+    giri = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
+    giri = ndimage.gaussian_filter1d(giri, 2.0, mode="nearest")
+    # Quanto gira in tutto la linea rispetto a quanto gira davvero da un capo all'altro.
+    tutto, netto = np.abs(np.diff(giri)).sum(), np.ptp(ndimage.gaussian_filter1d(giri, finestra / 0.004, mode="nearest"))
+    return bool(tutto > np.radians(150) and tutto > 2.5 * netto + np.radians(40) * s[-1] / 0.1)
 
 
 def _scarabocchio(c: Curva) -> bool:
@@ -553,28 +575,44 @@ def _unisci_rami(rami):
 
 def _ricuci(rami, distanza):
     """Unisce i tratti interrotti che proseguono nella stessa direzione."""
-    rami = list(rami)
-    while True:
-        migliore = None
-        for i in range(len(rami)):
-            for j in range(i + 1, len(rami)):
-                for li in (0, -1):
-                    for lj in (0, -1):
-                        s = (rami[j][lj] - rami[i][li]).astype(float)
-                        d = np.hypot(*s)
-                        if d > distanza:
-                            continue
-                        di, dj = _uscita(rami[i], li, 12), _uscita(rami[j], lj, 12)
-                        if -(di @ dj) < 0.90 or (d > 4 and -(di @ s) / d < 0.93):
-                            continue
-                        if migliore is None or d < migliore[0]:
-                            migliore = (d, i, li, j, lj)
-        if migliore is None:
-            return rami
-        _, i, li, j, lj = migliore
-        a = rami[i][::-1] if li == 0 else rami[i]
-        b = rami[j] if lj == 0 else rami[j][::-1]
-        rami = [r for k, r in enumerate(rami) if k not in (i, j)] + [np.vstack([a, b])]
+    if len(rami) < 2:
+        return rami
+    capi = np.array([r[lato] for r in rami for lato in (0, -1)], float)
+    dire = np.array([_uscita(r, lato, 12) for r in rami for lato in (0, -1)])
+    coppie = cKDTree(capi).query_pairs(distanza, output_type="ndarray")
+    a, b = coppie.T
+    s = capi[b] - capi[a]
+    d = np.hypot(*s.T)
+    segue = np.einsum("ij,ij->i", dire[a], dire[b]) < -0.90
+    in_linea = (d <= 4) | (-np.einsum("ij,ij->i", dire[a], s) > 0.93 * d)
+    ok = segue & in_linea & (a // 2 != b // 2)
+    legame, gruppo = {}, list(range(len(rami)))
+
+    def capo(i):
+        while gruppo[i] != i:
+            i = gruppo[i]
+        return i
+
+    for k in np.flatnonzero(ok)[np.argsort(d[ok])]:
+        x, y = int(a[k]), int(b[k])
+        if x in legame or y in legame or capo(x // 2) == capo(y // 2):
+            continue
+        legame[x], legame[y] = y, x
+        gruppo[capo(x // 2)] = capo(y // 2)
+    fuori, fatti = [], set()
+    for inizio in range(2 * len(rami)):
+        if inizio in legame or inizio // 2 in fatti:
+            continue
+        pezzi, x = [], inizio
+        while True:  # si entra dal capo x e si esce dall'altro
+            fatti.add(x // 2)
+            pezzi.append(rami[x // 2] if x % 2 == 0 else rami[x // 2][::-1])
+            altro = x ^ 1
+            if altro not in legame:
+                break
+            x = legame[altro]
+        fuori.append(np.vstack(pezzi))
+    return fuori
 
 
 def _uscita(r, lato, n=8):
@@ -621,7 +659,7 @@ def adatta(p, chiusa=False, tipo="profilo", oggetto=-1, tol=0.0016) -> Curva | N
         if j > i:
             pezzi += _dividi(q, i, j, tol)
     pezzi = _fondi(q, pezzi, tol)
-    v = _raddrizza(_vertici(q, pezzi, chiusa), chiusa)
+    v = _raddrizza(_senza_tacche(_vertici(q, pezzi, chiusa), chiusa), chiusa)
     return Curva(v, chiusa, tipo, oggetto)
 
 
@@ -683,7 +721,7 @@ def _angoli(q, chiusa, braccio=6, minimo=32.0):
     largo = 3 * braccio
     pl, dl = q[k] - q[(k - largo) % n if chiusa else np.maximum(k - largo, 0)], q[(k + largo) % n if chiusa else np.minimum(k + largo, n - 1)] - q[k]
     angl = np.abs(np.degrees(np.arctan2(pl[:, 0] * dl[:, 1] - pl[:, 1] * dl[:, 0], np.einsum("ij,ij->i", pl, dl))))
-    voto = np.where((ang > minimo) & (ang > 0.62 * angl), ang, 0)
+    voto = np.where((ang > minimo) & (ang > 0.62 * angl) & (angl > 14), ang, 0)
     trovati = []
     for i in np.argsort(-voto):
         if voto[i] == 0:
@@ -752,7 +790,7 @@ def _tratto(q, i, j, tol):
     c = x.mean(0)
     e = np.linalg.svd(x - c, full_matrices=False)[2][0]
     d = (x - c) @ np.array([-e[1], e[0]])
-    if _va_bene(d, tol):
+    if _va_bene(d, tol) or _dritta(d, lung, tol):
         return 0.0
     k, d = _bulge(q, i, j)
     if abs(k) < 1e-6 or abs(k) > 2.5 or not _va_bene(d, tol):
@@ -761,6 +799,14 @@ def _tratto(q, i, j, tol):
     corda = np.hypot(*(x[-1] - x[0]))
     arco = 4 * np.arctan(abs(k)) * corda * (1 + k * k) / (4 * abs(k))
     return k if abs(arco - (j - i) * np.hypot(*np.diff(x, axis=0).T).mean()) < 0.12 * arco + 0.002 else None
+
+
+def _dritta(d, lung, tol):
+    """Un bordo lungo si disegna dritto se ondeggia soltanto, senza piegare davvero."""
+    if lung < 0.25 or np.abs(d).max() > 4.5 * tol or np.sqrt(np.mean(d * d)) > 1.7 * tol:
+        return False
+    finestra = max(7, int(len(d) * 0.12 / lung))
+    return bool(np.abs(ndimage.uniform_filter1d(d, finestra, mode="nearest")).max() < 1.3 * tol)
 
 
 def _va_bene(d, tol):
@@ -794,6 +840,43 @@ def _cerchio_intero(q, tol):
     if r > 0 and _va_bene(np.hypot(*(q - s[:2]).T) - r, tol + 0.003 * r):
         return float(s[0]), float(s[1]), float(r)
     return None
+
+
+def _senza_tacche(v, chiusa, alta=0.006, larga=0.06):
+    """Due tratti dritti allineati, interrotti da un dentino di pochi millimetri, sono un tratto solo."""
+    if chiusa:  # si parte dal tratto dritto più lungo, così la giuntura non cade su un dentino
+        lung = np.hypot(*(np.roll(v[:, :2], -1, axis=0) - v[:, :2]).T) * (v[:, 2] == 0)
+        v = np.roll(v, -int(np.argmax(lung)), axis=0)
+        v = np.vstack([v, [*v[0, :2], 0.0]])
+    fuori, i, n = [], 0, len(v) - 1
+    while i < n:
+        a, b = v[i, :2], v[i + 1, :2]
+        lung = np.hypot(*(b - a))
+        meglio = None
+        if v[i, 2] == 0 and lung > 0.03:
+            d = (b - a) / lung
+            nor = np.array([-d[1], d[0]])
+            salto = 0.0
+            for j in range(i + 1, n):
+                x = v[j + 1, :2] - v[j, :2]
+                lx = np.hypot(*x)
+                if abs((v[j, :2] - a) @ nor) > alta:
+                    break
+                if v[j, 2] == 0 and lx > 0.03 and salto > 0 and x @ d > 0.998 * lx and abs((v[j, :2] - a) @ nor) < 0.0025:
+                    meglio, salto = j, 0.0
+                else:
+                    salto += lx
+                    if salto > larga:
+                        break
+        if meglio is None:
+            fuori.append(v[i])
+            i += 1
+        else:
+            fuori.append([*a, 0.0])
+            i = meglio + 1
+    if not chiusa:
+        fuori.append(v[-1])
+    return np.array(fuori)
 
 
 def _raddrizza(v, chiusa):

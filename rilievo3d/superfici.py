@@ -31,6 +31,13 @@ class Superficie:
     dedotto: np.ndarray | None = None  # vertici non misurati, completati per simmetria
     assi: dict = field(default_factory=dict)  # oggetto -> (direzione x, y, posizione) della simmetria
 
+    def parte(self, vertici: np.ndarray) -> "Superficie":
+        """Solo i triangoli i cui vertici sono tutti nella maschera."""
+        ogg = self.oggetto if self.oggetto is not None else np.full(len(self.vertici), -1)
+        ded = self.dedotto if self.dedotto is not None else np.zeros(len(self.vertici), bool)
+        v, f, n, o, d = _compatta(self.vertici, self.triangoli[vertici[self.triangoli].all(1)], self.normali, ogg, ded)
+        return Superficie(v, f, n, o, self.passo, d, self.assi)
+
     def salva(self, percorso) -> None:
         np.savez_compressed(
             percorso, v=self.vertici.astype(np.float32), f=self.triangoli.astype(np.int32), n=(self.normali * 127).round().astype(np.int8),
@@ -431,49 +438,70 @@ def _taglia_scalare(v, f, n, g):
 # --- Completamento per simmetria ---------------------------------------------------------
 
 
-def simmetria(v, nn, direzione, vis, passo) -> float | None:
+def simmetria(v, nn, dal_bordo, direzione, vis, passo) -> float | None:
     """Posizione dell'asse di simmetria lungo la parete, se i punti misurati la confermano.
 
     Ogni punto ribaltato deve cadere su un altro punto misurato oppure in una zona che lo
     scanner non ha visto. Se cade dove si è visto il vuoto, la simmetria è smentita.
     """
     rng = np.random.default_rng(0)
-    k = rng.choice(len(v), min(2500, len(v)), replace=False)
-    q, albero = v[k], cKDTree(v)
+    k = rng.choice(len(v), min(3000, len(v)), replace=False)
+    q, nq, albero = v[k], nn[k], cKDTree(v)
     e = np.array([*direzione, 0.0])
     u = v @ e
     lo, hi = np.percentile(u, [0.5, 99.5])
     if hi - lo < 0.12:
         return None
 
-    def voto(c, tol):
-        m = q + e * (2 * (c - q @ e))[:, None]
-        d, _ = albero.query(m, distance_upper_bound=tol, workers=-1)
-        return np.isfinite(d), m
+    def ribalta(p, c):
+        return p + e * (2 * (c - p @ e))[:, None]
+
+    def bilancio(c, tol, quanti=None):
+        m = ribalta(q[:quanti], c)
+        si = np.isfinite(albero.query(m, distance_upper_bound=tol, workers=-1)[0])
+        # Smentito solo se si è visto il vuoto anche poco sotto la superficie ribaltata: sugli
+        # orli arrotondati il raggio passa a filo e il punto esatto non dice nulla.
+        dentro = m - (nq[:quanti] - 2 * (nq[:quanti] @ e)[:, None] * e) * 0.006
+        return si, ~si & (vis.stato(dentro, 0.014) == 1)
+
+    mezzo = float(np.percentile(u, 0.1) + np.percentile(u, 99.9)) / 2
 
     prove = np.arange((lo + hi) / 2 - 0.35 * (hi - lo), (lo + hi) / 2 + 0.35 * (hi - lo), 0.005)
-    conta = [voto(c, 0.010)[0].mean() for c in prove]
-    c = prove[int(np.argmax(conta))]
-    for _ in range(12):  # affina con lo scarto medio lungo la normale
-        m = q + e * (2 * (c - q @ e))[:, None]
-        d, i = albero.query(m, distance_upper_bound=0.012, workers=-1)
-        ok = np.isfinite(d)
-        if ok.sum() < 200:
-            return None
-        ne = nn[i[ok]] @ e
-        r = np.einsum("ij,ij->i", v[i[ok]] - m[ok], nn[i[ok]])
-        passo_c = float((r * ne).sum() / max((ne * ne).sum(), 1e-9)) / 2
-        c += passo_c
-        if abs(passo_c) < 1e-5:
-            break
-    # Fra le posizioni vicine vince quella con meno smentite: i bordi contano più delle facce.
-    def bilancio(x):
-        si, m = voto(x, max(0.005, 1.3 * passo))
-        return si, ~si & (vis.stato(m, 0.014) == 1)
+    c = prove[int(np.argmax([si.mean() - 3 * no.mean() for si, no in (bilancio(c, 0.008, 1200) for c in prove)]))]
+    vicine = c + np.arange(-0.008, 0.0081, 0.002)
+    tol = max(0.005, 1.3 * passo)
+    voti = np.array([si.mean() - 3 * no.mean() for si, no in (bilancio(c, tol) for c in vicine)])
+    # Fra posizioni equivalenti si preferisce quella a metà dell'ingombro.
+    pari = vicine[voti > voti.max() - 0.012]
+    c = float(np.clip(mezzo, pari.min(), pari.max()))
 
-    vicine = c + np.arange(-0.012, 0.0121, 0.002)
-    c = float(vicine[int(np.argmax([si.mean() - 3 * no.mean() for si, no in map(bilancio, vicine)]))])
-    trovati, smentiti = bilancio(c)
+    # Rifinitura sulle superfici che guardano di lato. Chi cade sul margine della zona vista
+    # non conta: lì la superficie finisce per colpa dell'ombra e l'asse verrebbe spostato.
+    lati = np.flatnonzero((np.abs(nn @ e) > 0.35) & (dal_bordo > 0.004))
+    if len(lati) > 200:
+        p = v[lati if len(lati) < 12_000 else rng.choice(lati, 12_000, replace=False)]
+        prima = c
+        for giro in range(15):
+            m = ribalta(p, c)
+            d, i = albero.query(m, distance_upper_bound=0.012 if giro < 6 else 0.007, workers=-1)
+            ok = np.isfinite(d)
+            ok[ok] = dal_bordo[i[ok]] > 0.007
+            if ok.sum() < 150:
+                break
+            n = nn[i[ok]]
+            ne = n @ e
+            r = np.einsum("ij,ij->i", v[i[ok]] - m[ok], n)
+            w = (np.abs(ne) > 0.3) / (1 + (r / 0.002) ** 2)
+            # Servono tutti e due i lati, altrimenti non c'è nulla da mettere a confronto.
+            if w.sum() < 50 or min(w[ne > 0].sum(), w[ne < 0].sum()) < 0.12 * w.sum():
+                break
+            passo_c = float((w * r * ne).sum() / (w * ne * ne).sum()) / 2
+            c += passo_c
+            if abs(passo_c) < 1e-5:
+                break
+        if abs(c - prima) > 0.010:
+            c = prima
+    trovati, smentiti = bilancio(c, tol)
     # I bordi e i dettagli piccoli (la leva di un rubinetto) non sono mai perfetti.
     if trovati.mean() < 0.30 or smentiti.sum() > 0.09 * (trovati.sum() + smentiti.sum()):
         return None
@@ -486,6 +514,7 @@ def completa(sup: Superficie, oggetti, pareti: list[Parete], altezza, vis) -> li
     fatto = [False] * len(oggetti)
     vv, ff, nn, oo = [sup.vertici], [sup.triangoli], [sup.normali], [sup.oggetto]
     tot = len(sup.vertici)
+    tolti = np.zeros(tot, bool)
     for i, o in enumerate(oggetti):
         suoi = sup.oggetto == i
         if suoi.sum() < 1500 or o.nome.startswith(("Lastra", "Trave")):
@@ -494,13 +523,25 @@ def completa(sup: Superficie, oggetti, pareti: list[Parete], altezza, vis) -> li
         if d is None:
             d = np.array([np.cos(np.radians(o.rotazione)), np.sin(np.radians(o.rotazione))])
         v, n = sup.vertici[suoi], sup.normali[suoi]
-        c = simmetria(v, n, d, vis, sup.passo)
+        indice = np.full(len(sup.vertici), -1)
+        indice[suoi] = np.arange(suoi.sum())
+        mie = indice[sup.triangoli]
+        dal_bordo = _dal_bordo(v, mie[(mie >= 0).all(1)])
+        c = simmetria(v, n, dal_bordo, d, vis, sup.passo)
         if c is None:
             continue
         e = np.array([*d, 0.0])
         m = v + e * (2 * (c - v @ e))[:, None]
         mn = n - 2 * (n @ e)[:, None] * e
-        dist, _ = cKDTree(sup.vertici).query(m, distance_upper_bound=1.6 * sup.passo, workers=-1)
+        # Ai margini dell'ombra il bordo è frastagliato: se dall'altra parte la stessa zona
+        # è rilevata bene, si toglie il margine e si usa quella.
+        vicino, quale = cKDTree(m).query(v, distance_upper_bound=1.6 * sup.passo, workers=-1)
+        doppio = np.isfinite(vicino)
+        meglio = np.zeros(len(v), bool)
+        meglio[doppio] = dal_bordo[quale[doppio]] > dal_bordo[doppio] + 0.006
+        togli = meglio & (dal_bordo < 0.010) & (distanza_involucro(v, altezza, pareti) > 0.02)
+        tolti[np.flatnonzero(suoi)[togli]] = True
+        dist, _ = cKDTree(sup.vertici[~tolti]).query(m, distance_upper_bound=1.6 * sup.passo, workers=-1)
         serve = ~np.isfinite(dist) & (vis.stato(m, 0.012) != 1) & (distanza_involucro(m, altezza, pareti) > 0.003)
         nuovo = np.full(len(sup.vertici), -1)
         nuovo[suoi] = np.arange(suoi.sum())
@@ -521,8 +562,20 @@ def completa(sup: Superficie, oggetti, pareti: list[Parete], altezza, vis) -> li
         fatto[i] = True
         sup.assi[i] = (float(d[0]), float(d[1]), c)
     sup.dedotto = np.r_[np.zeros(len(sup.vertici), bool), np.ones(tot - len(sup.vertici), bool)]
+    ff[0] = ff[0][~tolti[ff[0]].any(1)]
     sup.vertici, sup.triangoli, sup.normali, sup.oggetto = np.vstack(vv), np.vstack(ff), np.vstack(nn), np.concatenate(oo)
+    sup.vertici, sup.triangoli, sup.normali, sup.oggetto, sup.dedotto = _compatta(sup.vertici, sup.triangoli, sup.normali, sup.oggetto, sup.dedotto)
     return fatto
+
+
+def _dal_bordo(v, f):
+    """Distanza di ogni vertice dal margine del reticolo."""
+    lati = np.sort(np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+    unici, quanti = np.unique(lati, axis=0, return_counts=True)
+    margine = np.unique(unici[quanti == 1])
+    if len(margine) == 0:
+        return np.full(len(v), 1.0)
+    return cKDTree(v[margine]).query(v, workers=-1)[0]
 
 
 def _togli_piccoli(v, f, n, minimo):
@@ -546,12 +599,18 @@ def assegna(sup: Superficie, oggetti) -> None:
     ok = np.isfinite(d)
     sup.oggetto[ok] = di[k[ok]]
     # Un pezzo connesso che è quasi tutto di un oggetto gli appartiene per intero.
+    # I piatti doccia no: ci poggiano sopra vetri e profili che non ne fanno parte.
+    for i, o in enumerate(oggetti):
+        if o.nome.startswith(("Piatto doccia", "Pedana")):
+            sup.oggetto[(sup.oggetto == i) & (sup.vertici[:, 2] > o.z1 + 0.02)] = -1
     et = _componenti(sup.vertici, sup.triangoli)
     n = et.max() + 1
     voti = np.zeros((n, len(oggetti) + 1))
     np.add.at(voti, (et, sup.oggetto + 1), 1)
     capo = voti[:, 1:].argmax(1)
     forte = voti[np.arange(n), capo + 1] > 0.6 * voti.sum(1)
+    basso = np.array([o.nome.startswith(("Piatto doccia", "Pedana")) for o in oggetti])
+    forte &= ~basso[capo]
     sup.oggetto = np.where(forte[et], capo[et], sup.oggetto)
 
 

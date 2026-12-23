@@ -108,16 +108,57 @@ def trova_oggetti(p, poligono: Polygon, altezza, pareti: list[Parete], raggi, ru
             if ogg is not None:
                 ogg.campione = pq if len(pq) < 6000 else pq[rng.choice(len(pq), 6000, replace=False)]
                 oggetti.append(ogg)
-    oggetti = _senza_doppioni(oggetti)
+    oggetti = _ricomponi(_senza_doppioni(oggetti), pareti)
     if dubbi is not None:
         oggetti += _vetri(dubbi, poligono, pareti, rumore)
     oggetti.sort(key=lambda o: -o.volume)
-    conta: dict[str, int] = {}
     for i, o in enumerate(oggetti, 1):
         o.codice = f"O{i}"
+    numera(oggetti)
+    return oggetti
+
+
+def numera(oggetti: list[Oggetto]) -> None:
+    """Distingue gli oggetti con lo stesso nome: Lavabo, Lavabo 2..."""
+    conta: dict[str, int] = {}
+    for o in oggetti:
         conta[o.nome] = conta.get(o.nome, 0) + 1
         if conta[o.nome] > 1:
             o.nome = f"{o.nome} {conta[o.nome]}"
+
+
+def _ricomponi(oggetti: list[Oggetto], pareti: list[Parete]) -> list[Oggetto]:
+    """Riunisce piede e corpo separati dalla propria ombra: il vaso e la sua base, il lavabo e la colonna."""
+    dire = {w.codice: (np.array(w.a), w.direzione, w.normale_interna) for w in pareti}
+    fatto = True
+    while fatto:
+        fatto = False
+        for sopra in oggetti:
+            if sopra.parete not in dire or sopra.area_pianta > 0.75 or sopra.schematico:
+                continue
+            a, e, n = dire[sopra.parete]
+            u, v = (np.array(sopra.centro) - a) @ e, (np.array(sopra.centro) - a) @ n
+            for sotto in oggetti:
+                if sotto is sopra or sotto.schematico or not -0.05 < sopra.z0 - sotto.z1 < 0.28:
+                    continue
+                # Ingombro del pezzo basso nel riferimento del pezzo alto.
+                c = np.vstack([p.contorno for p in sotto.prismi]) - a
+                us, vs = c @ e, c @ n
+                largo = np.ptp(us)
+                if abs((us.min() + us.max()) / 2 - u) < 0.09 and largo < 0.8 * sopra.larghezza and vs.max() < v + sopra.profondita / 2 + 0.03 and vs.min() > -0.02:
+                    sopra.prismi += sotto.prismi
+                    sopra.z0, sopra.z1 = min(sopra.z0, sotto.z0), max(sopra.z1, sotto.z1)
+                    sopra.volume += sotto.volume
+                    sopra.n_punti += sotto.n_punti
+                    sopra.incerte = [x for x in sopra.incerte if x != "quota inferiore"] + [x for x in sotto.incerte if x == "quota inferiore"]
+                    if sopra.campione is not None and sotto.campione is not None:
+                        sopra.campione = np.vstack([sopra.campione, sotto.campione])
+                    sopra.nome = _nome_probabile(sopra)
+                    oggetti = [o for o in oggetti if o is not sotto]
+                    fatto = True
+                    break
+            if fatto:
+                break
     return oggetti
 
 
@@ -787,6 +828,8 @@ def _nome_probabile(o: Oggetto) -> str:
     vuoto = o.volume < 0.45 * o.area_pianta * h
     if muro and p < 0.20 and l > 0.3 and h > 0.45 and o.z0 > 0.04:
         return "Termosifone"
+    if muro and l < 0.40 and 0.2 < p < 0.65 and o.z1 > 1.7 and h > 0.75 and o.z0 > 0.5:
+        return "Colonna doccia"
     if o.z0 > 1.2:
         return "Pensile"
     if 1.3 < a < 2.0 and 0.6 < b < 1.0 and 0.42 < h < 0.70 and scavato:
@@ -812,3 +855,28 @@ def _nome_probabile(o: Oggetto) -> str:
     if 0.6 < h <= 1.4 and b > 0.25 and a > 0.4:
         return "Mobile basso"
     return "Oggetto"
+
+
+def nome_da_forma(o: Oggetto, v: np.ndarray, pareti: list[Parete]) -> str:
+    """Nome riconosciuto dalla superficie rilevata (v = punti dell'oggetto)."""
+    w = next((w for w in pareti if w.codice == o.parete), None)
+    l, p = o.larghezza, o.profondita
+    if o.nome.startswith(("Piatto doccia", "Pedana", "Lastra", "Trave", "Vasca")) or w is None or len(v) < 500:
+        return o.nome
+    u, d = (v[:, :2] - w.a) @ w.direzione, (v[:, :2] - w.a) @ w.normale_interna
+
+    def largo(z0, z1, dmin=0.0):
+        k = (v[:, 2] > z0) & (v[:, 2] < z1) & (d > dmin)
+        return np.ptp(np.percentile(u[k], [1, 99])) if k.sum() > 40 else 0.0
+
+    # Sanitari: seduta larga 30-45 cm a 34-50 cm da terra, che sporge almeno 40 cm.
+    seduta = largo(0.33, 0.50, 0.15)
+    if 0.27 < seduta < 0.47 and 0.27 < l < 0.50 and 0.42 < p < 0.80 and 0.34 < o.z1 < 1.05:
+        alti = v[:, 2] > 0.475
+        sopra = largo(0.475, 9.0)
+        punta = (d[alti].max() if alti.any() else 0.0) > 0.12
+        return "Bidet" if 0.0 < sopra < 0.13 and o.z1 < 0.68 and punta else "WC"
+    piano = o.altezza_piano or 0.0
+    if 0.35 < l < 2.2 and 0.28 < p < 0.68 and 0.70 < piano < 1.0 and o.z1 < 1.35 and (o.z0 > 0.08 or o.z1 > piano + 0.05):
+        return "Lavabo"
+    return _nome_probabile(o)

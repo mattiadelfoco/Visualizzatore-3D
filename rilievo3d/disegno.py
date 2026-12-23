@@ -10,20 +10,24 @@ import ezdxf
 import numpy as np
 from ezdxf.enums import TextEntityAlignment as Al
 from ezdxf.math.triangulation import mapbox_earcut_2d
-from shapely.geometry import LineString, Point, Polygon, box
+from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
 from shapely.ops import linemerge, unary_union
 
+from .linee import Curva
 from .modello import Oggetto, Prisma, Rilievo
 from .verifica import misure_di_verifica
+from .viste import linee_pianta, linee_sezione, superficie_attiva, viste_oggetto
 
 LAYER = {  # nome: (colore ACI, spessore in centesimi di mm, tipo linea)
     "MURI": (7, 50, "CONTINUOUS"),
     "MURI_PROIEZIONE": (8, 18, "CONTINUOUS"),
     "PORTE_FINESTRE": (4, 25, "CONTINUOUS"),
     "SPECCHI_VETRI": (140, 18, "CONTINUOUS"),
-    "OGGETTI_SEZIONE": (3, 35, "CONTINUOUS"),
-    "OGGETTI": (3, 18, "CONTINUOUS"),
-    "OGGETTI_SOPRA": (3, 13, "DASHED"),
+    "OGGETTI_SEZIONE": (5, 40, "CONTINUOUS"),
+    "OGGETTI": (7, 25, "CONTINUOUS"),
+    "OGGETTI_SPIGOLI": (8, 13, "CONTINUOUS"),
+    "OGGETTI_DEDOTTI": (30, 13, "DASHED"),
+    "OGGETTI_SOPRA": (8, 13, "DASHED"),
     "CAMPITURE": (8, 9, "CONTINUOUS"),
     "QUOTE": (1, 13, "CONTINUOUS"),
     "QUOTE_OGGETTI": (30, 13, "CONTINUOUS"),
@@ -74,11 +78,11 @@ def tagli(r: Rilievo, o: OpzioniDisegno) -> list[Taglio]:
 class Foglio:
     """Disegna in millimetri a partire da coordinate in metri, con uno spostamento."""
 
-    def __init__(self, doc, r: Rilievo, origine=(0.0, 0.0)):
+    def __init__(self, doc, r: Rilievo, origine=(0.0, 0.0), testo: float | None = None):
         self.doc, self.msp = doc, doc.modelspace()
         self.ox, self.oy = origine
         lato = max(np.ptp(np.array(r.contorno), axis=0).max(), r.altezza)
-        self.ht = float(np.clip(lato * 17, 42, 110))  # altezza dei testi di quota, mm
+        self.ht = testo or float(np.clip(lato * 17, 42, 110))  # altezza dei testi di quota, mm
         self.stile = f"RILIEVO_{round(self.ht)}"
         if self.stile not in doc.dimstyles:
             doc.dimstyles.new(self.stile, dxfattribs=dict(
@@ -92,6 +96,23 @@ class Foglio:
     def linea(self, a, b, layer):
         if np.hypot(a[0] - b[0], a[1] - b[1]) > 5e-4:
             self.msp.add_line(self.p(a), self.p(b), {"layer": layer})
+
+    def curva(self, c: Curva, layer=None):
+        """Polilinea con archi veri, non spezzettati."""
+        layer = layer or {"spigolo": "OGGETTI_SPIGOLI", "dedotta": "OGGETTI_DEDOTTI", "sezione": "OGGETTI_SEZIONE"}.get(c.tipo, "OGGETTI")
+        v = c.vertici
+        if c.chiusa and len(v) == 2 and abs(v[0, 2]) == abs(v[1, 2]) == 1:
+            centro = (v[0, :2] + v[1, :2]) / 2
+            self.msp.add_circle(self.p(centro), float(np.hypot(*(v[1, :2] - v[0, :2]))) * 500, {"layer": layer})
+            return
+        self.msp.add_lwpolyline([(*self.p(x), x[2]) for x in v], format="xyb", close=c.chiusa, dxfattribs={"layer": layer})
+
+    def raggio(self, centro, r, angolo, layer="QUOTE_OGGETTI"):
+        """Quota del raggio, con il numero fuori dalla sagoma."""
+        a = np.radians(angolo)
+        fuori = np.array(centro) + np.array([np.cos(a), np.sin(a)]) * (r + 2.4 * self.ht / 1000)
+        self.msp.add_radius_dim(self.p(centro), radius=r * 1000, angle=angolo, location=self.p(fuori), dimstyle=self.stile,
+                                override={"dimtih": 1, "dimtoh": 1, "dimblk": "", "dimtad": 0, **_colori(layer)}, dxfattribs={"layer": layer}).render()  # fmt: skip
 
     def poli(self, punti, layer, chiusa=True):
         self.msp.add_lwpolyline([self.p(q) for q in punti], close=chiusa, dxfattribs={"layer": layer})
@@ -127,7 +148,12 @@ class Foglio:
         ang = np.degrees(np.arctan2(b[1] - a[1], b[0] - a[0]))
         if ang > 91 or ang <= -89:  # testo sempre leggibile da sotto o da destra
             a, b, dist = b, a, -dist
-        self.msp.add_aligned_dim(self.p(a), self.p(b), distance=dist * 1000, dimstyle=self.stile, text="~<>" if incerta else "<>", dxfattribs={"layer": layer}).render()  # fmt: skip
+        self.msp.add_aligned_dim(self.p(a), self.p(b), distance=dist * 1000, dimstyle=self.stile, text="~<>" if incerta else "<>", override=_colori(layer), dxfattribs={"layer": layer}).render()  # fmt: skip
+
+
+def _colori(layer):
+    c = LAYER[layer][0]
+    return {"dimclrd": c, "dimclre": c, "dimclrt": c}
 
 
 def nuovo_documento():
@@ -153,7 +179,8 @@ def _poligono(p: Prisma) -> Polygon:
 # --- Pianta ---------------------------------------------------------------------------------
 
 
-def disegna_pianta(f: Foglio, r: Rilievo, o: OpzioniDisegno, h: float, punti=None, titolo="PIANTA"):
+def disegna_pianta(f: Foglio, e, o: OpzioniDisegno, h: float, punti=None, titolo="PIANTA"):
+    r = e.rilievo
     stanza = Polygon(r.contorno)
     s = f.ht / 1000
     for w in r.pareti:
@@ -195,47 +222,37 @@ def disegna_pianta(f: Foglio, r: Rilievo, o: OpzioniDisegno, h: float, punti=Non
         f.geometria(muro, "MURI")
         f.campitura(muro)
 
-    # Oggetti: dal più alto al più basso, nascondendo ciò che sta sotto.
-    pezzi = sorted(((p, x) for x in _visibili(r) for p in x.prismi), key=lambda t: -t[0].z1)
-    coperto = Polygon()
-    for p, x in pezzi:
-        g = _poligono(p)
-        if g.is_empty:
-            continue
-        vetro = "vetro" in x.nome.lower()
-        if p.z0 >= h:
-            f.geometria(g, "OGGETTI_SOPRA")
-            continue
-        if p.z1 > h:
-            f.geometria(g, "SPECCHI_VETRI" if vetro else "OGGETTI_SEZIONE")
-            if not vetro:
-                f.campitura(g)
-        elif p.cerchio and not coperto.intersects(g):
-            cx, cy, raggio = p.cerchio
-            f.msp.add_circle(f.p((cx, cy)), raggio * 1000, {"layer": "OGGETTI"})
-        else:
-            b = g.boundary.difference(coperto.buffer(-5e-4))
-            f.geometria(linemerge(b) if b.geom_type == "MultiLineString" else b, "OGGETTI")
-        if not vetro:
-            coperto = coperto.union(g)
+    lin = linee_pianta(e, h)
+    for c in lin.sopra:
+        f.curva(c, "OGGETTI_SOPRA")
+    for c in lin.vista + lin.sezione:
+        f.curva(c)
     for x in _visibili(r):
-        rilievo_oggetto = x.z1 - x.z0
-        if x.profondita < 0.05 and rilievo_oggetto > 0.5:
+        if x.schematico or e.superficie is None:
+            _schematico_in_pianta(f, x, h)
+    etichette = []
+    for i, x in enumerate(r.oggetti):
+        if x.escluso or (x.profondita < 0.05 and x.altezza > 0.5):
             continue
         rot = x.rotazione if abs(x.rotazione) <= 45 else x.rotazione - 90 * np.sign(x.rotazione)
+        c = np.array(x.centro)
+        while any(np.hypot(*(c - q)) < 3.4 * s for q in etichette):
+            c = c + (0, 1.2 * s)
+        etichette.append(c)
         if min(x.larghezza, x.profondita) > 5 * s:
-            f.testo(x.codice, np.add(x.centro, (0, s * 0.8)), 1.0, rot=rot)
-            f.testo(x.nome, np.add(x.centro, (0, -s * 0.6)), 0.7, rot=rot)
+            f.testo(x.codice, c + (0, s * 0.8), 1.0, rot=rot)
+            f.testo(x.nome, c + (0, -s * 0.6), 0.7, rot=rot)
         else:
-            f.testo(x.codice, x.centro, 0.8, rot=rot)
-        _quota_ingombro(f, x, stanza, s)
+            f.testo(x.codice, c, 0.8, rot=rot)
+        if not x.nome.startswith("Lastra"):
+            _quota_ingombro(f, x, stanza, s)
 
     _quote_pareti(f, r, h, s)
-    for m in misure_di_verifica(r):
+    for posto, m in zip((0.3, 0.72), (m for m in misure_di_verifica(r) if m.p0)):
         if m.p0:
             f.linea(m.p0, m.p1, "VERIFICA_LASER")
             d = np.subtract(m.p1, m.p0)
-            f.testo(f"{m.codice} = {m.valore * 1000:.0f}", np.array(m.p0) + d * 0.5 + np.array([-d[1], d[0]]) / np.hypot(*d) * s * 0.9,
+            f.testo(f"{m.codice} = {m.valore * 1000:.0f}", np.array(m.p0) + d * posto + np.array([-d[1], d[0]]) / np.hypot(*d) * s * 0.9,
                     0.8, layer="VERIFICA_LASER", rot=90 if abs(d[1]) > abs(d[0]) else 0)  # fmt: skip
     for x, y, _ in r.stazioni:
         f.msp.add_circle(f.p((x, y)), 40, {"layer": "LINEE_SEZIONE"})
@@ -248,6 +265,15 @@ def disegna_pianta(f: Foglio, r: Rilievo, o: OpzioniDisegno, h: float, punti=Non
     f.testo(titolo, ((x0 + x1) / 2, y0 - 13 * s), 2.0)
     f.testo(f"Taglio a {h * 1000:.0f} mm da terra - area {r.area:.2f} m² - perimetro {r.perimetro * 1000:.0f} mm - altezza {r.altezza * 1000:.0f} mm",
             ((x0 + x1) / 2, y0 - 15.6 * s), 1.0)  # fmt: skip
+
+
+def _schematico_in_pianta(f: Foglio, x: Oggetto, h: float):
+    for p in x.prismi:
+        g = _poligono(p)
+        if p.z0 >= h:
+            f.geometria(g, "OGGETTI_SOPRA")
+        else:
+            f.geometria(g, "SPECCHI_VETRI" if x.nome.startswith("Lastra") else "OGGETTI_SEZIONE" if p.z1 > h else "OGGETTI")
 
 
 def _quota_ingombro(f: Foglio, x: Oggetto, stanza, s):
@@ -274,7 +300,8 @@ def _quote_pareti(f: Foglio, r: Rilievo, h, s):
         a, d = np.array(w.a), w.direzione
         aperture = [x for x in w.aperture if x.tipo != "specchio"]
         lontano = 6.4 if aperture else 4.2
-        f.quota(w.a, w.b, -lontano * s if w.lunghezza > 6 * s else -2.5 * s)
+        corta = 3.6 if abs(w.direzione[0]) > 0.7 else 1.8  # le pareti corte di un angolo non si pestano
+        f.quota(w.a, w.b, -lontano * s if w.lunghezza > 9 * s else -corta * s)
         if aperture:
             tacche = [0.0]
             for x in sorted(aperture, key=lambda x: x.u0):
@@ -290,7 +317,7 @@ def _quote_pareti(f: Foglio, r: Rilievo, h, s):
 
 def _segni_sezione(f: Foglio, r: Rilievo, o: OpzioniDisegno, s):
     x0, y0, x1, y1 = Polygon(r.contorno).bounds
-    m = 8.6 * s
+    m = 10.2 * s
     for t in tagli(r, o):
         d, v = t.destra, np.array(t.verso, float)
         # Ogni coppia di sezioni condivide la linea: ciascuna usa un tratto di frecce.
@@ -332,8 +359,10 @@ def _punti(f: Foglio, q, massimo=1500):
 # --- Sezioni frontali ----------------------------------------------------------------------
 
 
-def disegna_sezione(f: Foglio, r: Rilievo, t: Taglio, punti=None):
+def disegna_sezione(f: Foglio, e, t: Taglio, punti=None):
     """Sezione verticale con in vista ciò che sta oltre il piano di taglio."""
+    r = e.rilievo
+    lin = linee_sezione(e, t)
     stanza = Polygon(r.contorno)
     s, h = f.ht / 1000, r.altezza
     lontano = np.array(t.destra) * 100
@@ -359,6 +388,8 @@ def disegna_sezione(f: Foglio, r: Rilievo, t: Taglio, punti=None):
     linea = LineString([np.array(t.punto) - lontano, np.array(t.punto) + lontano])
     sezionati = []
     for o in _visibili(r):
+        if not (o.schematico or e.superficie is None):
+            continue
         for p in o.prismi:
             g = _poligono(p)
             sez = g.intersection(linea)
@@ -373,8 +404,12 @@ def disegna_sezione(f: Foglio, r: Rilievo, t: Taglio, punti=None):
                     vista.append((float(max(dd.min(), 0)), "oggetto", (o, p), box(ss.min(), p.z0, ss.max(), p.z1)))
     vista.sort(key=lambda v: v[0])
 
-    coperto = unary_union([g for o, g in sezionati if "vetro" not in o.nome.lower()]) if sezionati else Polygon()
+    coperto = unary_union([lin.coperto, *(g for o, g in sezionati if "vetro" not in o.nome.lower())])
     visti: dict[str, tuple[Oggetto, list]] = {}
+    for i, area in lin.visibile.items():
+        o, (x0, z0, x1, z1) = r.oggetti[i], lin.limiti[i]
+        if area > 0.22 * (x1 - x0) * (z1 - z0) and (x1 - x0) * (z1 - z0) > 0.004:
+            visti[o.codice] = (o, [box(x0, z0, x1, z1)])
     for o, g in sezionati:
         visti.setdefault(o.codice, (o, []))[1].append(g)
     for _, tipo, x, g in vista:
@@ -401,6 +436,10 @@ def disegna_sezione(f: Foglio, r: Rilievo, t: Taglio, punti=None):
             if not vetro:
                 coperto = coperto.union(g)
 
+    for c in lin.vista:
+        f.curva(c)
+    for c in lin.sezione:
+        f.curva(c)
     for o, g in sezionati:
         vetro = "vetro" in o.nome.lower()
         f.geometria(g, "SPECCHI_VETRI" if vetro else "OGGETTI_SEZIONE")
@@ -550,34 +589,154 @@ def disegna_tabelle(f: Foglio, r: Rilievo, titolo: str) -> None:
 # --- Documenti ---------------------------------------------------------------------------------
 
 
-def tavola_2d(r: Rilievo, o: OpzioniDisegno, punti=None):
+def tavola_2d(e, o: OpzioniDisegno, punti=None):
     """Tutti i disegni 2D in un unico spazio modello, in scala 1:1."""
+    r = e.rilievo
     doc = nuovo_documento()
     x0, y0, x1, y1 = Polygon(r.contorno).bounds
     s = Foglio(doc, r).ht
     passo_x = (x1 - x0) * 1000 + 30 * s
     for i, h in enumerate(o.quote_pianta):
-        disegna_pianta(Foglio(doc, r, (i * passo_x, 0)), r, o, h, punti, "PIANTA" if len(o.quote_pianta) == 1 else f"PIANTA A {h * 1000:.0f} mm")
+        disegna_pianta(Foglio(doc, r, (i * passo_x, 0)), e, o, h, punti, "PIANTA" if len(o.quote_pianta) == 1 else f"PIANTA A {h * 1000:.0f} mm")
     x = 0.0
     base = y0 * 1000 - 32 * s - r.altezza * 1000
     for t in tagli(r, o):
         ss, _ = t.proietta(r.contorno)
-        disegna_sezione(Foglio(doc, r, (x - ss.min() * 1000, base)), r, t, punti)
+        disegna_sezione(Foglio(doc, r, (x - ss.min() * 1000, base)), e, t, punti)
         x += np.ptp(ss) * 1000 + 16 * s
     disegna_tabelle(Foglio(doc, r, (max(len(o.quote_pianta) * passo_x, 0), y1 * 1000)), r, o.titolo)
+    disegna_dettagli(Foglio(doc, r, (0, base - 16 * s)), e)
     return doc
 
 
-def viste_singole(r: Rilievo, o: OpzioniDisegno, punti=None):
+def viste_singole(e, o: OpzioniDisegno, punti=None):
     """(nome, documento) per l'anteprima di ogni disegno."""
+    r = e.rilievo
     for h in o.quote_pianta:
         doc = nuovo_documento()
-        disegna_pianta(Foglio(doc, r), r, o, h, punti)
+        disegna_pianta(Foglio(doc, r), e, o, h, punti)
         yield f"Pianta {h * 1000:.0f}", doc
     for t in tagli(r, o):
         doc = nuovo_documento()
-        disegna_sezione(Foglio(doc, r), r, t, punti)
+        disegna_sezione(Foglio(doc, r), e, t, punti)
         yield f"Sezione {t.nome}", doc
+    for i, x in enumerate(r.oggetti):
+        if _ha_dettaglio(e, x, i):
+            doc = nuovo_documento()
+            disegna_dettaglio(Foglio(doc, r, testo=_testo_dettaglio(x)), e, i)
+            yield f"{x.codice} {x.nome}", doc
+
+
+# --- Dettaglio degli oggetti -----------------------------------------------------------------------
+
+
+def _ha_dettaglio(e, x: Oggetto, i: int) -> bool:
+    return e.superficie is not None and not x.escluso and not x.schematico and int((e.superficie.oggetto == i).sum()) > 1500
+
+
+def _testo_dettaglio(o: Oggetto) -> float:
+    return float(np.clip(max(o.larghezza, o.profondita, o.altezza) * 30, 16, 40))
+
+
+def disegna_dettagli(f: Foglio, e, larghezza=9.0) -> None:
+    """Una scheda per oggetto: fronte, fianco e pianta quotati, affiancate in righe."""
+    r = e.rilievo
+    quali = [i for i, x in enumerate(r.oggetti) if _ha_dettaglio(e, x, i)]
+    if not quali:
+        return
+    f.testo("DETTAGLIO DEGLI OGGETTI", (0, 0), 2.0, Al.MIDDLE_LEFT)
+    x, y, riga = 0.0, -4 * f.ht / 1000, 0.0
+    for i in quali:
+        o = r.oggetti[i]
+        s = _testo_dettaglio(o) / 1000
+        l, a = o.larghezza + o.profondita + 24 * s, o.altezza + o.profondita + 24 * s
+        if x > 0 and x + l > larghezza:
+            x, y, riga = 0.0, y - riga, 0.0
+        g = Foglio(f.doc, r, (f.ox + (x + o.larghezza / 2 + 8 * s) * 1000, f.oy + (y - o.altezza - 5 * s) * 1000), _testo_dettaglio(o))
+        disegna_dettaglio(g, e, i)
+        x, riga = x + l, max(riga, a)
+
+
+def disegna_dettaglio(f: Foglio, e, i: int) -> None:
+    """Fronte in alto, pianta sotto, fianco a destra. Origine: parete e base dell'oggetto."""
+    r, o = e.rilievo, e.rilievo.oggetti[i]
+    s = f.ht / 1000
+    viste = viste_oggetto(e, i)
+    if not viste:
+        return
+    l, p, z0, z1 = o.larghezza / 2, o.profondita, o.z0, o.z1
+    stima = {k: k in o.incerte for k in ("larghezza", "profondità", "quota inferiore")}
+    mm = (f.ox, f.oy)
+    # Fronte: b = quota da terra, riportata alla base dell'oggetto.
+    g = Foglio(f.doc, r, (mm[0], mm[1] - z0 * 1000), f.ht)
+    lin, _ = viste["fronte"]
+    for c in lin.vista:
+        g.curva(c)
+    g.linea((-l - 2 * s, z0), (l + 2 * s, z0), "QUOTE_OGGETTI")
+    g.quota((-l, z0), (-l, z1), 2.2 * s, "QUOTE_OGGETTI", stima["quota inferiore"])
+    if o.altezza_piano and z0 + 0.03 < o.altezza_piano < z1 - 0.02:
+        g.quota((l, z0), (l, o.altezza_piano), -2.0 * s, "QUOTE_OGGETTI", stima["quota inferiore"])
+    f.testo(f"{o.codice}  {o.nome.upper()}", (0, z1 - z0 + 3.2 * s), 1.5)
+    nota = f"da terra {z0 * 1000:.0f} mm" if z0 > 0.005 else "a pavimento"
+    w = next((w for w in r.pareti if w.codice == o.parete), None)
+    if w is not None:
+        u = (np.array(o.centro) - w.a) @ w.direzione
+        nota += f" - parete {w.codice}: {max(w.lunghezza - u - l, 0) * 1000:.0f} mm dallo spigolo sinistro, {max(u - l, 0) * 1000:.0f} dal destro"
+    f.testo(nota, (0, z1 - z0 + 1.4 * s), 0.8)
+    # Pianta sotto il fronte, con la parete in alto.
+    giu = -5.0 * s
+    g = Foglio(f.doc, r, (mm[0], mm[1] + giu * 1000), f.ht)
+    lin, _ = viste["pianta"]
+    for c in lin.vista:
+        g.curva(c)
+    if w is not None:
+        g.linea((-l - 2.5 * s, 0), (l + 2.5 * s, 0), "MURI")
+    g.quota((-l, -p), (l, -p), -2.6 * s, "QUOTE_OGGETTI", stima["larghezza"])
+    g.quota((-l, -p), (-l, 0), 2.2 * s, "QUOTE_OGGETTI", stima["profondità"])
+    _raggi(g, lin.vista)
+    # Fianco a destra del fronte: a = distanza dalla parete.
+    nome = "fianco" if "fianco" in viste else "fianco destro"
+    lin, _ = viste[nome]
+    segno = 1 if nome == "fianco" else -1
+    destra = l + 5.5 * s + (0 if segno == 1 else p)
+    g = Foglio(f.doc, r, (mm[0] + destra * 1000, mm[1] - z0 * 1000), f.ht)
+    for c in lin.vista:
+        g.curva(c)
+    if w is not None:
+        g.linea((0, z0 - 1.5 * s), (0, z1 + 1.5 * s), "MURI")
+    a, b = sorted((0, segno * p))
+    g.linea((a - 1.5 * s, z0), (b + 1.5 * s, z0), "QUOTE_OGGETTI")
+    g.quota((a, z0), (b, z0), -2.6 * s, "QUOTE_OGGETTI", stima["profondità"])
+    f.testo("fronte", (0, -1.2 * s), 0.7)
+    f.testo("pianta", (0, giu - p - 4.4 * s), 0.7)
+    f.testo(nome, (destra + segno * p / 2, -4.4 * s), 0.7)
+
+
+def _raggi(f: Foglio, curve, massimo=4) -> None:
+    """Quota i raggi più significativi del profilo in pianta."""
+    archi = []
+    for c in curve:
+        if c.tipo == "spigolo":
+            continue
+        for centro, raggio, ampiezza, mezzo in c.archi():
+            if 0.015 < raggio < 0.6 and ampiezza > 25 and raggio * np.radians(ampiezza) > 0.04:
+                archi.append((raggio * np.radians(ampiezza), centro, raggio, mezzo))
+    if not archi:
+        return
+    # Solo il contorno esterno: dentro la sagoma i numeri coprirebbero il disegno.
+    sagoma = MultiPoint(np.vstack([c.punti() for c in curve])).convex_hull
+    archi.sort(key=lambda x: -x[0])
+    fatti = []
+    for _, centro, raggio, mezzo in archi:
+        verso = (mezzo - centro) / raggio
+        if sagoma.contains(Point(mezzo + verso * 0.012)) or any(np.hypot(*(mezzo - q)) < 3.0 * f.ht / 1000 for q in fatti):
+            continue
+        if any(abs(mezzo[0] + q[0]) < 0.03 and abs(mezzo[1] - q[1]) < 0.03 for q in fatti):
+            continue  # il gemello simmetrico
+        f.raggio(centro, raggio, float(np.degrees(np.arctan2(verso[1], verso[0]))))
+        fatti.append(mezzo)
+        if len(fatti) >= massimo:
+            break
 
 
 def svg(doc) -> str:
@@ -595,12 +754,13 @@ def svg(doc) -> str:
     return fondo.get_string(pagina, settings=layout.Settings(fit_page=True))
 
 
-def modello_3d(r: Rilievo):
-    """Pareti, pavimento e oggetti come facce 3D; ogni oggetto è un blocco."""
+def modello_3d(e, facce=70_000):
+    """Pareti e pavimento come piani; gli oggetti con la superficie rilevata, un blocco ciascuno."""
+    r = e.rilievo
     doc = ezdxf.new("R2000", setup=["linetypes"])
     doc.units = 4
     doc.header["$MEASUREMENT"] = 1
-    for nome, colore in (("3D_PARETI", 9), ("3D_PAVIMENTO", 8), ("3D_SOFFITTO", 254), ("3D_PORTE_FINESTRE", 4), ("3D_SPECCHI_VETRI", 140), ("3D_OGGETTI", 3)):
+    for nome, colore in (("3D_PARETI", 9), ("3D_PAVIMENTO", 8), ("3D_SOFFITTO", 254), ("3D_PORTE_FINESTRE", 4), ("3D_SPECCHI_VETRI", 140), ("3D_OGGETTI", 3), ("3D_DEDOTTI", 30), ("3D_DETTAGLI", 9)):
         doc.layers.add(nome, color=colore)
     doc.layers.get("3D_SOFFITTO").off()  # spento, per vedere l'interno
     msp = doc.modelspace()
@@ -650,27 +810,76 @@ def modello_3d(r: Rilievo):
         for x in w.aperture:
             if x.tipo == "specchio":
                 rett(x.u0, x.u1, x.z0, x.z1, "3D_SPECCHI_VETRI", -max(x.profondita or 0, 0.004))
-    for o in _visibili(r):
-        nome = f"{o.codice}_{o.nome}".replace(" ", "_").upper()
+    sup = superficie_attiva(e)
+    quota = 1.0 if sup is None else min(1.0, facce / max(len(sup.triangoli), 1))
+
+    def nome_blocco(testo):
+        testo = testo.replace(" ", "_").upper()
         for c in '<>/\\":;?*|,=`':
-            nome = nome.replace(c, "_")
-        blocco = doc.blocks.new(nome)
-        layer = "3D_SPECCHI_VETRI" if "vetro" in o.nome.lower() else "3D_OGGETTI"
-        for p in o.prismi:
-            g = _poligono(p)
-            for parte in getattr(g, "geoms", [g]):
-                orizzontale(blocco, parte, p.z0, layer)
-                orizzontale(blocco, parte, p.z1, layer)
-                for an in (parte.exterior, *parte.interiors):
-                    for v0, v1 in zip(an.coords, an.coords[1:]):
-                        faccia(blocco, [(*v0, p.z0), (*v1, p.z0), (*v1, p.z1), (*v0, p.z1)], layer)
-        msp.add_blockref(nome, (0, 0), dxfattribs={"layer": layer})
+            testo = testo.replace(c, "_")
+        return testo
+
+    for i, o in enumerate(r.oggetti):
+        if o.escluso:
+            continue
+        blocco = doc.blocks.new(nome_blocco(f"{o.codice}_{o.nome}"))
+        layer = "3D_SPECCHI_VETRI" if o.nome.startswith("Lastra") else "3D_OGGETTI"
+        if sup is None or o.schematico:
+            for p in o.prismi:
+                g = _poligono(p)
+                for parte in getattr(g, "geoms", [g]):
+                    orizzontale(blocco, parte, p.z0, layer)
+                    orizzontale(blocco, parte, p.z1, layer)
+                    for an in (parte.exterior, *parte.interiors):
+                        for v0, v1 in zip(an.coords, an.coords[1:]):
+                            faccia(blocco, [(*v0, p.z0), (*v1, p.z0), (*v1, p.z1), (*v0, p.z1)], layer)
+        else:
+            ded = sup.dedotto if sup.dedotto is not None else np.zeros(len(sup.vertici), bool)
+            _reticolo(blocco, sup.parte((sup.oggetto == i) & ~ded), quota, layer)
+            _reticolo(blocco, sup.parte((sup.oggetto == i) & ded), quota, "3D_DEDOTTI")
+        msp.add_blockref(blocco.name, (0, 0), dxfattribs={"layer": layer})
+    if sup is not None:
+        blocco = doc.blocks.new("DETTAGLI")
+        _reticolo(blocco, sup.parte(sup.oggetto < 0), quota, "3D_DETTAGLI")
+        msp.add_blockref("DETTAGLI", (0, 0), dxfattribs={"layer": "3D_DETTAGLI"})
     doc.set_modelspace_vport(height=max(np.ptp(np.array(r.contorno), axis=0).max(), 3) * 1600, center=(0, 0))
     vp = doc.viewports.get("*Active")[0]
     vp.dxf.direction = (-1, -1.3, 1.2)
     vp.dxf.target = (*(np.mean(r.contorno, axis=0) * 1000), r.altezza * 400)
     vp.dxf.center = (0, 0)
     return doc
+
+
+def alleggerisci(v, f, quota):
+    """Riduce i triangoli lasciandoli dove la forma cambia."""
+    if len(f) < 200 or quota > 0.95:
+        return v, f
+    import fast_simplification
+
+    v, f = fast_simplification.simplify(v.astype(np.float32), f.astype(np.int32), target_reduction=float(1 - quota))
+    return v.astype(float), f.astype(int)
+
+
+def _reticolo(spazio, sup, quota, layer, piega=28.0) -> None:
+    """Triangoli come facce 3D; si vedono solo i lati dove la superficie fa una piega."""
+    if len(sup.triangoli) == 0:
+        return
+    v, f = alleggerisci(sup.vertici, sup.triangoli, quota)
+    n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    area = np.linalg.norm(n, axis=1)
+    f, n = f[area > 1e-10], n[area > 1e-10] / area[area > 1e-10, None]
+    lati = np.sort(np.stack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]], 1).reshape(-1, 2), axis=1)
+    _, inv, quanti = np.unique(lati, axis=0, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    somma = np.zeros((len(quanti), 3))
+    np.add.at(somma, inv, np.repeat(n, 3, axis=0))
+    liscio = (quanti == 2) & (np.linalg.norm(somma, axis=1) > 2 * np.cos(np.radians(piega / 2)))
+    nascosto = liscio[inv].reshape(-1, 3)
+    bit = nascosto @ np.array([1, 2, 0]) + np.where(nascosto[:, 2], 4, 0)  # il quarto lato è nullo
+    mm = np.round(v * 1000, 2)
+    for t, b in zip(f, bit):
+        a, c, d = (tuple(map(float, mm[k])) for k in t)
+        spazio.add_3dface([a, c, d, d], dxfattribs={"layer": layer, "invisible_edges": int(b) | (8 if b & 4 else 0)})
 
 
 def salva_dxf(doc, percorso: Path) -> None:
