@@ -99,13 +99,16 @@ def trova_oggetti(p, poligono: Polygon, altezza, pareti: list[Parete], raggi, ru
         q = q[vicini < 0.05]
     if len(q) > 50:
         g = Griglia(poligono, altezza, raggi, 0.03 if poligono.area < 15 else 0.04)
+        rng = np.random.default_rng(0)
         for pq in _unisci_travi(_gruppi(q, g), altezza - margine):
             ampiezza = np.sort(np.percentile(pq, 99, axis=0) - np.percentile(pq, 1, axis=0))
             if len(pq) < 40 or ampiezza[2] < 0.10 or ampiezza[1] < 0.05 or _solo_parete(pq, pareti, margine):
                 continue
             ogg = _ricostruisci(pq, g, altezza, pareti, raggi, margine, pedane, rumore)
             if ogg is not None:
+                ogg.campione = pq if len(pq) < 6000 else pq[rng.choice(len(pq), 6000, replace=False)]
                 oggetti.append(ogg)
+    oggetti = _senza_doppioni(oggetti)
     if dubbi is not None:
         oggetti += _vetri(dubbi, poligono, pareti, rumore)
     oggetti.sort(key=lambda o: -o.volume)
@@ -154,6 +157,24 @@ def _unisci_travi(gruppi, soffitto):
         else:
             travi.append((lo, hi, [q]))
     return altri + [np.vstack(t[2]) for t in travi]
+
+
+def _senza_doppioni(oggetti: list[Oggetto]) -> list[Oggetto]:
+    """Toglie il fondo delle vasche letto come pedana e le schegge staccate dalle travi."""
+    piante = [unary_union([Polygon(p.contorno).buffer(0) for p in o.prismi]) for o in oggetti]
+    tenuti = []
+    for i, o in enumerate(oggetti):
+        doppio = False
+        for j, x in enumerate(oggetti):
+            if i == j or x.nome == "Lastra di vetro":
+                continue
+            if o.z1 < 0.13 and x.z0 < 0.05 and x.z1 > 0.3 and piante[i].intersection(piante[j]).area > 0.6 * piante[i].area:
+                doppio = True
+            if o.nome == x.nome == "Trave" and abs(o.z0 - x.z0) < 0.04 and piante[i].area < 0.15 * piante[j].area:
+                doppio |= piante[i].distance(piante[j]) < 0.10
+        if not doppio:
+            tenuti.append(o)
+    return tenuti
 
 
 def _solo_parete(q, pareti, margine):
@@ -208,6 +229,10 @@ def _pedana(forma: Polygon, quota: float, pareti) -> Oggetto:
     prisma = Prisma([(float(x), float(y)) for x, y in forma.exterior.coords[:-1]], 0.0, quota)
     o = _oggetto([prisma], forma, 0, None, pareti, [])
     o.nome = "Piatto doccia" if 0.4 < forma.area < 2.0 else "Pedana"
+    xx, yy = np.meshgrid(*(np.arange(a, b, 0.03) for a, b in zip(forma.bounds[:2], forma.bounds[2:])))
+    q = np.c_[xx.ravel(), yy.ravel()]
+    q = q[contains_xy(forma, q[:, 0], q[:, 1])]
+    o.campione = np.vstack([np.c_[q, np.full(len(q), z)] for z in (quota, quota / 2)])
     return o
 
 
@@ -276,10 +301,12 @@ def _oggetto(prismi, rett: Polygon, n_punti, piano, pareti, incerte) -> Oggetto:
         vicini = np.argsort(d)[:2]
         if d[vicini].max() < 0.13 and np.ptp(d[vicini]) < 0.03 and t.max() > 0.02 and t.min() < w.lunghezza - 0.02:
             lungo = float(np.ptp(t))
-            if addossato is None or lungo > addossato[1]:
-                addossato = (w, lungo, float(d.max()))
+            # In un angolo prevale la parete a contatto, poi quella con il lato più lungo.
+            voto = (d[vicini].max() < 0.03, lungo)
+            if addossato is None or voto > addossato[3]:
+                addossato = (w, lungo, float(d.max()), voto)
     if addossato:
-        w, largo, prof = addossato
+        w, largo, prof, _ = addossato
         ang = float(np.degrees(np.arctan2(w.direzione[1], w.direzione[0])))
         nome_parete = w.codice
     else:
@@ -671,6 +698,8 @@ def _lati_sui_punti(r, xy, nn=None):
                     if np.percentile(segno * s[ok], 97) - segno * m < 0.008 + 2.5 * np.std(s[faccia & (np.abs(s - m) < 0.02)]):
                         limiti.append(float(np.median(vicini)))
                         continue
+                piatti = ok & (np.abs(nn[:, 2]) > 0.8)
+                ok = piatti if piatti.sum() > 25 else ok
             limiti.append(segno * float(np.percentile(segno * s[ok], 97)))
     a0, a1, b0, b1 = limiti
     if a1 - a0 < 0.01 or b1 - b0 < 0.01:

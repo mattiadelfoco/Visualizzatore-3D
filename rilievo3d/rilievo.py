@@ -12,12 +12,14 @@ from scipy.spatial import cKDTree
 from shapely.geometry import Polygon
 
 from .geometria import direzione_dominante, mat4, normali, riduci, rot_z, scarta_riflessi
+from .linee import Visibilita
 from .modello import Apertura, ErroreRilievo, Oggetto, Parete, Prisma, Rilievo, Scansione
 from .oggetti import trova_oggetti
 from .registrazione import unisci
 from .stanza import (
     contorno_stanza, gradino_rivestimento, pareti_da_contorno, quota_soffitto, rumore_pareti, trova_aperture,
 )  # fmt: skip
+from .superfici import Superficie, assegna, completa, misura, superficie_stanza
 
 
 @dataclass
@@ -35,7 +37,7 @@ def correggi_distanza(s: Scansione, correzione: float) -> Scansione:
     return Scansione(s.nome, s.origine + d * (1 + correzione / np.maximum(r, 0.05)), s.origine, s.colori)
 
 
-def _prepara(s: Scansione, correzione: float, massimo=1_200_000) -> Scansione:
+def _prepara(s: Scansione, correzione: float, massimo=6_000_000) -> Scansione:
     s = correggi_distanza(s, correzione)
     if len(s.punti) > massimo:
         k = np.sort(np.random.default_rng(0).choice(len(s.punti), massimo, replace=False))
@@ -46,10 +48,29 @@ def _prepara(s: Scansione, correzione: float, massimo=1_200_000) -> Scansione:
     return Scansione(s.nome, s.punti[ok], s.origine, None if s.colori is None else s.colori[ok], s.punti[~ok])
 
 
+def _leggera(s: Scansione, massimo=900_000) -> Scansione:
+    """Per riconoscere pareti e oggetti bastano meno punti; le superfici usano tutto."""
+    if len(s.punti) <= massimo:
+        return s
+    k = np.sort(np.random.default_rng(0).choice(len(s.punti), massimo, replace=False))
+    return Scansione(s.nome, s.punti[k], s.origine, None, s.scartati)
+
+
+@dataclass
+class Esito:
+    """Tutto ciò che serve per disegnare: misure, superficie rilevata e zone viste."""
+
+    rilievo: Rilievo
+    superficie: Superficie | None
+    visibilita: Visibilita
+    scansioni: list[Scansione] = field(default_factory=list)
+    curve: dict = field(default_factory=dict)  # linee già calcolate, per vista
+
+
 def elabora(
     scansioni: list[Scansione], opzioni: Opzioni | None = None, avanzamento: Callable[[int, str], None] = lambda p, t: None
-) -> tuple[Rilievo, list[Scansione]]:
-    """Restituisce il rilievo e le scansioni nelle coordinate della stanza."""
+) -> Esito:
+    """Rilievo completo, nelle coordinate della stanza."""
     opz = opzioni or Opzioni()
     if not scansioni:
         raise ErroreRilievo("Nessuna scansione da elaborare.")
@@ -66,6 +87,7 @@ def elabora(
             avvisi.append(f"«{n['scansione']}»: posizione ambigua, la stanza è molto simmetrica. Controlla la pianta.")
 
     avanzamento(25, "Cerco pavimento, soffitto e pareti")
+    intere, scansioni = scansioni, [_leggera(s) for s in scansioni]
     grezzi = np.vstack([s.punti for s in scansioni])
     p, _ = riduci(grezzi, 0.025)
     nn, planarita = normali(p)
@@ -74,6 +96,7 @@ def elabora(
     r = mat4(rot_z(-direzione_dominante(nn)))
     p, nn = p @ r[:3, :3].T, nn @ r[:3, :3].T
     scansioni = [s.trasformata(r) for s in scansioni]
+    intere = [s.trasformata(r) for s in intere]
     altezza, soffitto = quota_soffitto(p, nn)
     if not soffitto:
         avvisi.append("Il soffitto non è stato ripreso: l'altezza della stanza è solo una stima.")
@@ -96,11 +119,12 @@ def elabora(
     k = int(np.argmin(np.round(contorno.sum(1), 2)))
     contorno = np.roll(contorno, -k, axis=0)
     scansioni = [s.trasformata(t) for s in scansioni]
+    intere = [s.trasformata(t) for s in intere]
     p, nn = p @ t[:3, :3].T + t[:3, 3], nn @ t[:3, :3].T
     raggi = [(s.origine, s.punti) for s in scansioni if s.origine is not None]
     grezzi = np.vstack([s.punti for s in scansioni])
 
-    avanzamento(45, "Cerco porte, finestre e specchi")
+    avanzamento(35, "Cerco porte, finestre e specchi")
     poligono = Polygon(contorno)
     pareti = pareti_da_contorno(contorno, p, nn)
     rumore = rumore_pareti(pareti, grezzi)
@@ -119,7 +143,7 @@ def elabora(
         if w.copertura < 0.4:
             avvisi.append(f"Parete {w.codice}: vista solo al {w.copertura:.0%}, misura da verificare.")
 
-    avanzamento(65, "Riconosco gli oggetti e gli aggetti")
+    avanzamento(45, "Riconosco gli oggetti e gli aggetti")
     if len(grezzi) > 2_000_000:
         grezzi = grezzi[np.random.default_rng(0).choice(len(grezzi), 2_000_000, replace=False)]
     dubbi = [s.scartati for s in scansioni if s.scartati is not None and len(s.scartati)]
@@ -129,20 +153,33 @@ def elabora(
             f"Rumore dello scanner elevato (±{rumore * 1000:.0f} mm sul singolo punto): "
             "verifica le misure con il metro laser prima di usarle in cantiere."
         )
-    avanzamento(90, "Preparo i disegni")
+    avanzamento(58, "Ricostruisco la superficie vera, punto per punto")
+    vis = Visibilita(intere)
+    sup = superficie_stanza(intere, contorno, altezza, pareti, rumore)
+    if sup is not None:
+        avanzamento(85, "Misuro forme, curve e sporgenze")
+        assegna(sup, oggetti)
+        completa(sup, oggetti, pareti, altezza, vis)
+        for i, o in enumerate(oggetti):
+            if not o.schematico:
+                misura(sup, o, i, pareti, altezza, vis)
+    avanzamento(92, "Preparo i disegni")
     ril = Rilievo(
         contorno=[(float(x), float(y)) for x, y in contorno], altezza=float(altezza), soffitto_rilevato=soffitto, pareti=pareti,
         oggetti=oggetti, stazioni=[tuple(float(v) for v in o) for o, _ in raggi], area=float(poligono.area),
         perimetro=float(poligono.length), rumore=rumore, avvisi=avvisi, allineamento=note,
     )  # fmt: skip
-    return ril, scansioni
+    return Esito(ril, sup, vis, [_leggera(s, 600_000) for s in intere])
 
 
 # --- Salvataggio -----------------------------------------------------------------------
 
 
 def salva_json(r: Rilievo, percorso: Path) -> None:
-    percorso.write_text(json.dumps(asdict(r), ensure_ascii=False, indent=1), encoding="utf-8")
+    d = asdict(r)
+    for o in d["oggetti"]:
+        o.pop("campione", None)
+    percorso.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def carica_json(percorso: Path) -> Rilievo:

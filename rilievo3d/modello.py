@@ -102,10 +102,17 @@ class Oggetto:
     incerte: list[str] = field(default_factory=list)  # misure non viste per intero
     prismi: list[Prisma] = field(default_factory=list)
     escluso: bool = False
+    asse: float | None = None  # posizione lungo la parete dell'asse di simmetria, se verificato
+    campione: np.ndarray | None = field(default=None, repr=False, compare=False)  # punti misurati, non salvati
 
     @property
     def altezza(self) -> float:
         return self.z1 - self.z0
+
+    @property
+    def schematico(self) -> bool:
+        """Disegnato da poche misure: vetri (il laser li attraversa) e travi (piane)."""
+        return self.nome.startswith(("Lastra", "Trave"))
 
 
 @dataclass

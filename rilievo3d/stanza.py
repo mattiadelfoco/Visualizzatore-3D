@@ -465,6 +465,9 @@ def _ribalta(oltre, prof, n, sporgenza):
 
 def _specchio(oltre, prof, a, n, interni):
     """Sporgenza dello specchio dalla parete, o None se dietro c'è spazio vero."""
+    # Uno specchio mostra la stanza intera; il vano di una finestra è profondo pochi decimetri.
+    if np.median(prof) < 0.45:
+        return None
     if len(oltre) > 4000:
         k = np.random.default_rng(0).choice(len(oltre), 4000, replace=False)
         oltre, prof = oltre[k], prof[k]
