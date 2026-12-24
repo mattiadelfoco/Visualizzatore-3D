@@ -100,7 +100,7 @@ def _vaso(l, y0, y1, z0, z1, sospeso, aperto=False, scarico=True, **forma) -> li
     if not aperto:
         return [loft("ceramica", anelli)]
     dentro = _catino(l, y0 + f["piano"], y1 - f["fronte"], f)
-    anelli += bordo(lambda d: _allargato(dentro(0), 0.006 - d), z1, 0.006, 1, 3)[::-1]
+    anelli += bordo(lambda d: _allargato(dentro(0), d), z1, 0.006, 1, 3)[::-1]
     for t in np.linspace(0.08, 1, 11):
         anelli.append(a_quota(dentro(t), z1 - 0.006 - f["catino"] * np.sin(t * np.pi / 2) ** 0.9))
     fondo = anelli[-1].mean(0)
@@ -138,7 +138,7 @@ def _sedile(l, y0, y1, z, coperchio="chiuso", **forma) -> list[Pezzo]:
     if coperchio == "alzato":
         dentro = _catino(l, y0 + 0.062, y1 - f["fronte"] - 0.012, {**f, "bordo": f["bordo"] + 0.014})(0)
         anello = bordo(s(0.0), z + 0.002, 0.003, -1, 3) + bordo(s(0.0), z + 0.022, 0.008, 1, 4)
-        anello += bordo(lambda d: _allargato(dentro, 0.007 - d), z + 0.022, 0.007, 1, 3)[::-1] + [a_quota(dentro, z + 0.002)]
+        anello += bordo(lambda d: _allargato(dentro, d), z + 0.022, 0.007, 1, 3)[::-1] + [a_quota(dentro, z + 0.002)]
         # Coperchio appoggiato indietro, quasi verticale.
         lung = y1 - y0 - 0.012
         a = np.radians(96)
@@ -222,7 +222,7 @@ def placca(l, p, z0, z1) -> list[Pezzo]:
 def _catino_rett(x0, x1, y0, y1, z, prof, r=0.045, passi=10):
     """Anelli della vasca interna, dal bordo al fondo."""
     c = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
-    fuori = bordo(lambda d: rett(x0 - 0.005 + d, x1 + 0.005 - d, y0 - 0.005 + d, y1 + 0.005 - d, r + 0.005 - d, 8), z, 0.005, 1, 3)[::-1]
+    fuori = bordo(lambda d: rett(x0 - d, x1 + d, y0 - d, y1 + d, r + d, 8), z, 0.005, 1, 3)[::-1]
     base = rett(x0, x1, y0, y1, r, 8)
     for t in np.linspace(0.06, 1, passi):
         k = 1 - 0.10 * t - 0.24 * t**7
@@ -359,7 +359,7 @@ def lavabo_sospeso(l, p, z0, z1, **forma) -> list[Pezzo]:
     w = l - 2 * f["bordo"]
     base = di(w, y0, y1, min(0.07, w * 0.3), min(w * f["tondo"], (y1 - y0) * 0.80), min(f["punta"], 3.2), m=40)
     c = np.array([0, y0 + (y1 - y0) * 0.5])
-    anelli += bordo(lambda d: _allargato(base, 0.006 - d), z1, 0.006, 1, 3)[::-1]
+    anelli += bordo(lambda d: _allargato(base, d), z1, 0.006, 1, 3)[::-1]
     # Lo spessore della ceramica: il catino non esce mai dal guscio di sotto.
     fuori = s(1.0)
     giro = np.argsort(np.arctan2(fuori[:, 1], fuori[:, 0]))
@@ -404,7 +404,7 @@ def vasca_incasso(l, p, z0, z1, gruppo="parete", **forma) -> list[Pezzo]:
     sez = bordo(s, z1 - bordo_basso, 0.003, -1, 2) + bordo(s, z1, 0.007, 1, 4)
     n = len(sez)
     x0, x1, y0, y1 = -l / 2 + f["testa"], l / 2 - f["testa"], b, p - b
-    sez += bordo(lambda d: rett(x0 - 0.009 + d, x1 + 0.009 - d, y0 - 0.009 + d, y1 + 0.009 - d, rg + 0.009 - d, 8), z1, 0.009, 1, 4)[::-1]
+    sez += bordo(lambda d: rett(x0 - d, x1 + d, y0 - d, y1 + d, rg + d, 8), z1, 0.009, 1, 4)[::-1]
     prof = min(f["catino"], z1 - 0.06)
     for t in np.linspace(0.05, 1, 14):
         k = 0.5 * (1 - np.cos(np.pi * min(t, 1)))

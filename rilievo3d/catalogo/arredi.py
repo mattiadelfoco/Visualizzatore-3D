@@ -42,7 +42,7 @@ def base_cucina(l, p, z0, z1, lavello=False, piano_cottura=False, forno=False) -
         lw = min(0.52, w - 0.08)
         x0, x1, y0, y1 = c - lw / 2, c + lw / 2, 0.105, min(0.505, p - 0.07)
         pezzi += _piano_forato(l, p, zt, z1, x0, x1, y0, y1)
-        anelli = bordo(lambda d: rett(x0 - 0.003 + d, x1 + 0.003 - d, y0 - 0.003 + d, y1 + 0.003 - d, 0.022 - d, 7), z1 - 0.001, 0.003, 1, 2)[::-1]
+        anelli = bordo(lambda d: rett(x0 - d, x1 + d, y0 - d, y1 + d, 0.019 + d, 7), z1 - 0.001, 0.003, 1, 2)[::-1]
         for t in np.linspace(0, 1, 6):
             d = 0.004 + 0.012 * t**4
             anelli.append(a_quota(rett(x0 + d, x1 - d, y0 + d, y1 - d, 0.022, 7), z1 - 0.004 - 0.19 * t))

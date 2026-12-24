@@ -13,7 +13,7 @@ from .modello import Rilievo
 
 LAYER = {  # nome: (colore ACI, spessore in centesimi di mm, tipo linea)
     "MURI": (7, 50, "CONTINUOUS"),
-    "MURI_RIEMPIMENTO": (253, 9, "CONTINUOUS"),
+    "MURI_RIEMPIMENTO": (254, 9, "CONTINUOUS"),
     "MURI_PROIEZIONE": (8, 18, "CONTINUOUS"),
     "PORTE_FINESTRE": (4, 25, "CONTINUOUS"),
     "SPECCHI_VETRI": (140, 13, "CONTINUOUS"),
@@ -149,6 +149,19 @@ class Foglio:
     def poli(self, punti, layer, chiusa=True):
         self.msp.add_lwpolyline([self.p(q) for q in punti], close=chiusa, dxfattribs={"layer": layer})
 
+    def tagliato(self, g, layer="OGGETTI_SEZIONE"):
+        """Area tagliata: campitura e contorno con archi veri."""
+        from .proiezione import compatta
+
+        for x in getattr(g, "geoms", [g]):
+            if x.geom_type != "Polygon" or x.area < 2e-6:
+                continue
+            self.campitura(x)
+            for anello in (x.exterior, *x.interiors):
+                c = compatta(np.asarray(anello.coords)[:-1], True)
+                if c is not None:
+                    self.curva(c, layer)
+
     def geometria(self, g, layer):
         """Linee e contorni shapely come polilinee."""
         if g.is_empty:
@@ -188,7 +201,7 @@ class Foglio:
         m = (a + b) / 2 + n * dist + su * 0.78 * self.s
         largo = 0.68 * self.s * len(numero)
         k = np.abs(d / lung)
-        lx, ly = (k[0] * largo + k[1] * self.s) / 2, (k[1] * largo + k[0] * self.s) / 2
+        lx, ly = (k[0] * largo + k[1] * self.s) / 2 + 0.2 * self.s, (k[1] * largo + k[0] * self.s) / 2 + 0.2 * self.s
         return m[0] - lx, m[1] - ly, m[0] + lx, m[1] + ly
 
     def quota(self, a, b, dist, layer="QUOTE", incerta=False, sfalsa=0.0):
@@ -205,7 +218,7 @@ class Foglio:
         if sfalsa:
             a_, b_ = np.asarray(a, float), np.asarray(b, float)
             n = np.array([-(b_ - a_)[1], (b_ - a_)[0]]) / lung
-            q = (a_ + b_) / 2 + n * (dist + (sfalsa + 0.78 * (1 if sfalsa > 0 else 1)) * self.s)
+            q = (a_ + b_) / 2 + n * (dist + (sfalsa + 0.78) * self.s)
             dim.set_location(self.p(q))
             self.posti.occupa(q[0] - 0.34 * self.s * len(numero), q[1] - 0.5 * self.s, q[0] + 0.34 * self.s * len(numero), q[1] + 0.5 * self.s)
         else:
@@ -220,7 +233,7 @@ class Foglio:
         for i, (u0, u1) in enumerate(zip(tacche, tacche[1:])):
             stretto = (u1 - u0) < 0.72 * self.s * len(f"{(u1 - u0) * 1000:.0f}")
             verso = 1.25 if not prima else 2.4
-            self.quota(punto(u0), punto(u1), dist, layer, i in incerte, sfalsa=np.sign(dist) * 0 + verso if stretto else 0.0)
+            self.quota(punto(u0), punto(u1), dist, layer, i in incerte, sfalsa=verso if stretto else 0.0)
             prima = stretto and not prima
 
     def quota_dove_c_e_posto(self, a, b, distanze, layer="QUOTE_OGGETTI", incerta=False):

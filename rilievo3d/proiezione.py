@@ -88,7 +88,7 @@ def proietta(corpi: list[Corpo], vista: Vista, px=0.0015, spigoli=True, tol=0.00
         c0, r0 = (np.floor((l[:2] - (a0, b0)) / px)).astype(int) - 2
         c1, r1 = (np.ceil((l[2:] - (a0, b0)) / px)).astype(int) + 3
         c0, r0, c1, r1 = max(c0, 0), max(r0, 0), min(c1, nc), min(r1, nr)
-        prof, _ = rasterizza(q, f[davanti], a0 + c0 * px, b0 + r0 * px, r1 - r0, c1 - c0, px)
+        prof, _ = rasterizza(q, f[davanti], a0 + c0 * px, b0 + r0 * px, r1 - r0, c1 - c0, px, indici=False)
         prof = prof.reshape(r1 - r0, c1 - c0)
         mappe.append((r0, c0, prof))
         if p.parte not in TRASPARENTI:
@@ -239,7 +239,7 @@ def _contorni(q, f):
     t = t[area > 1e-11]
     if not len(t):
         return
-    ombra = shapely.union_all(shapely.polygons(t), grid_size=1e-6)
+    ombra = shapely.union_all(shapely.polygons(t.round(7)))
     ombra = ombra.buffer(3e-5, join_style="mitre").buffer(-3e-5, join_style="mitre")
     for g in getattr(ombra, "geoms", [ombra]):
         if g.geom_type != "Polygon" or g.is_empty:

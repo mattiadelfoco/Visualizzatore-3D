@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -20,7 +22,7 @@ from .scena3d import MURO, guscio, pezzi_elemento, vani
 from .verifica import misure_di_verifica
 from .viste import linee_pianta, linee_sezione, viste_oggetto
 
-QUALITA = 0.7  # suddivisione delle curve dei modelli nei disegni 2D
+QUALITA = 1.0  # suddivisione delle curve dei modelli nei disegni 2D
 
 
 @dataclass
@@ -121,7 +123,7 @@ def _in_sezione(e, o: OpzioniDisegno, t: Taglio) -> dict[str, Tratti]:
         for codice, base, pezzi in guscio(r, o.spessore_muri):
             if base is not None:
                 corpi.append(Corpo("muro " + codice, [p.mosso((base.x, base.y, 0), base.rotazione) for p in pezzi]))
-        fuori = proietta(corpi, t.vista)
+        fuori = proietta(corpi, t.vista, px=0.002)
         if _usa_rilievo(e, o):
             lin = linee_sezione(e, t)
             for x in r.visibili:
@@ -137,10 +139,7 @@ def _impronta(r: Rilievo) -> int:
 
 
 def _disegna_tratti(f: Foglio, t: Tratti, tagliato="OGGETTI_SEZIONE", profilo="OGGETTI", spigolo="OGGETTI_SPIGOLI"):
-    for g in getattr(t.tagliato, "geoms", [t.tagliato]):
-        if not g.is_empty and g.area > 2e-6:
-            f.campitura(g)
-            f.geometria(g, tagliato)
+    f.tagliato(t.tagliato, tagliato)
     if not t.vetro_tagliato.is_empty:
         f.geometria(t.vetro_tagliato, "SPECCHI_VETRI")
     for c in t.vetri:
@@ -309,7 +308,10 @@ def _quote_pareti(f: Foglio, r: Rilievo, o: OpzioniDisegno, s, muro):
         if pezzi:
             f.catena(_tacche([(u0, u1) for u0, u1, _ in pezzi], w.lunghezza), punto, -dist, "QUOTE_OGGETTI")
             dist += 2.3 * s
-        f.quota(punto(0), punto(w.lunghezza), -dist)
+        if vani_ or pezzi or w.lunghezza > 0.8:
+            f.quota(punto(0), punto(w.lunghezza), -dist)
+        else:  # i lati corti di una rientranza si pesterebbero: si cerca un posto libero, anche all'interno
+            f.quota_dove_c_e_posto(a, a + d * w.lunghezza, [-dist - muro, 1.1 * s, 2.2 * s, 3.3 * s, -dist - muro - 2.3 * s], "QUOTE")
         if w.lunghezza > 0.5:
             ang = np.degrees(np.arctan2(d[1], d[0]))
             f.testo(w.codice, a + d * w.lunghezza / 2 + fuori * muro / 2, 0.75, rot=(ang + 90) % 180 - 90)
@@ -340,9 +342,13 @@ def _quote_sporgenze(f: Foglio, r: Rilievo, stanza, s):
 def _codici_in_pianta(f: Foglio, r: Rilievo, stanza):
     c = np.array(stanza.centroid.coords[0])
     for x in r.visibili:
+        if x.modello == "placca":
+            continue
         if _famiglia(x) == "serramenti":
             fuori = -0.24
             posti = [x.nel_mondo(np.array([[k * x.l, y]]))[0] for y in (0.10, 0.16, fuori) for k in (0, 0.25, -0.25)]
+        elif x.p < 0.06:
+            posti = [x.nel_mondo(np.array([[kx * x.l, x.p + k * f.s]]))[0] for k in (1.0, 2.0, 3.0) for kx in (0, 0.25, -0.25, 0.45, -0.45)]
         else:
             posti = [x.nel_mondo(np.array([[kx * x.l, ky * x.p]]))[0] for ky in (0.5, 0.62, 0.35, 0.8, 0.2) for kx in (0, 0.2, -0.2, 0.36, -0.36)]
             posti += [x.nel_mondo(np.array([[kx * x.l, x.p + 1.2 * f.s]]))[0] for kx in (0, 0.3, -0.3)]
@@ -465,7 +471,7 @@ def _quote_sezione(f: Foglio, r: Rilievo, t: Taglio, visti, tratti, s, muro):
     f.quota((a - muro, 0), (a - muro, h), 2.0 * s)
     coppie = []
     for x, d in visti:
-        if x.modello in ("placca",):
+        if x.modello == "placca" or (x.p < 0.05 and not _frontale(x, t)):  # di taglio non c'è nulla da quotare
             continue
         su = t.proietta(x.nel_mondo(np.array([[-x.l / 2, 0], [x.l / 2, 0], [x.l / 2, x.p], [-x.l / 2, x.p]])))[0]
         x0, x1 = float(su.min()), float(su.max())
@@ -501,7 +507,11 @@ def _quote_sezione(f: Foglio, r: Rilievo, t: Taglio, visti, tratti, s, muro):
             u = min(prove)[2]
             for z0, z1 in alti:
                 f.quota((u, z0), (u, z1), 0.0, layer, "z0" in x.stimate)
-        posti = [((x0 + x1) / 2 + kx * (x1 - x0), x.z0 + kz * (x.z1 - x.z0)) for kz in (0.5, 0.65, 0.35, 0.8, 0.2) for kx in (0, 0.22, -0.22, 0.38, -0.38)]
+        l = d.limiti or d.tagliato.bounds
+        if di_taglio:
+            k = d.tagliato.bounds
+            l = min(l[0], k[0]), min(l[1], k[1]), max(l[2], k[2]), max(l[3], k[3])
+        posti = [((l[0] + l[2]) / 2 + kx * (l[2] - l[0]), l[1] + kz * (l[3] - l[1])) for kz in (0.5, 0.65, 0.35, 0.8, 0.2) for kx in (0, 0.22, -0.22, 0.38, -0.38)]
         f.codice(x.codice, posti)
     dist = 1.9 * s
     if coppie:
@@ -555,7 +565,7 @@ def ingombro_scheda(x: Elemento, s) -> tuple[float, float]:
 
 
 def _testo_scheda(x: Elemento) -> float:
-    return float(np.clip(max(x.l, x.p, (x.z1 - x.z0) * 0.8) * 34, 18, 46))
+    return float(np.clip(max(x.l, x.p, (x.z1 - x.z0) * 0.8) * 34, 22, 34))
 
 
 def disegna_scheda(f: Foglio, e, x: Elemento, o: OpzioniDisegno) -> None:
@@ -597,13 +607,13 @@ def disegna_scheda(f: Foglio, e, x: Elemento, o: OpzioniDisegno) -> None:
     # Pianta: la parete è in alto, come guardando il fronte dall'alto.
     t = viste["pianta"]
     lim = _limiti(t)
-    giu = min(-z0, 0.0) - 4.6 * s
+    giu = basso - z0 - 5.0 * s
     g = f.spostato(0, giu + min(lim[1], 0))
     capovolta = Tratti(*([_mezzo_giro(c) for c in k] for k in (t.profili, t.spigoli, t.vetri)))
     _disegna_tratti(g, capovolta)
     g.linea((-l - 1.5 * s, 0), (l + 1.5 * s, 0), "MURI")
     if not serr:
-        g.quota((l, -p), (l, 0), -1.4 * s, "QUOTE_OGGETTI", "p" in x.stimate)
+        g.quota((l, -p), (l, 0), -2.2 * s, "QUOTE_OGGETTI", "p" in x.stimate)
         _raggi(g, capovolta.profili)
     # Scritte.
     y = cima + 1.2 * s
@@ -674,6 +684,7 @@ def disegna_abaco(f: Foglio, e, o: OpzioniDisegno, larghezza) -> float:
         return 0.0
     f.testo("ABACO DEGLI ELEMENTI", (0, 0), 2.0, Al.MIDDLE_LEFT)
     schede = [(x, _testo_scheda(x) / 1000) for x in pezzi]
+    schede.sort(key=lambda y: (_famiglia(y[0]) == "serramenti" or y[0].p < 0.05, -round(y[0].z1 - y[0].z0, 1)))  # prima i sanitari, per altezza
     righe, qui, l = [], [], 0.0
     for x, s in schede:
         a, _ = ingombro_scheda(x, s)
@@ -746,7 +757,7 @@ def tabelle(r: Rilievo, titolo: str) -> list[tuple[str, list[int], list[list[str
         fuori.append(("PORTE, FINESTRE, SPECCHI (mm)", [6, 19, 8, 8, 9, 9, 11, 9], aperture))
     if len(elementi) > 1:
         fuori.append(("ELEMENTI (mm)", [6, 26, 8, 8, 8, 9, 9, 7, 13, 34], elementi))
-    fuori.append(("VERIFICA CON METRO LASER (mm)", [6, 46, 9, 9, 9], verifica))
+    fuori.append(("VERIFICA CON METRO LASER (mm)", [6, 58, 9, 9, 9], verifica))
     return fuori
 
 
@@ -777,9 +788,23 @@ def disegna_tabelle(f: Foglio, r: Rilievo, titolo: str) -> tuple[float, float]:
 # --- Documenti ---------------------------------------------------------------------------------
 
 
+def prepara(e, o: OpzioniDisegno) -> None:
+    """Calcola in parallelo le proiezioni che servono a tutti i disegni."""
+    r, muro = e.rilievo, max(o.spessore_muri, 0.02)
+    for x in r.visibili:
+        pezzi_elemento(x, muro, QUALITA)
+    lavori = [lambda t=t: _in_sezione(e, o, t) for t in tagli(r, o)]
+    lavori += [lambda h=h: _in_pianta(e, o, h) for h in o.quote_pianta]
+    lavori += [lambda x=x: viste_elemento(e, x, muro) for x in nell_abaco(r)]
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as gruppo:
+        for f in [gruppo.submit(k) for k in lavori]:
+            f.result()
+
+
 def tavola_2d(e, o: OpzioniDisegno, punti=None):
     """Tutti i disegni 2D in un unico spazio modello, in scala 1:1."""
     r = e.rilievo
+    prepara(e, o)
     doc = nuovo_documento()
     x0, y0, x1, y1 = Polygon(r.contorno).bounds
     base = Foglio(doc, r)

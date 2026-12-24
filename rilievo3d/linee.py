@@ -145,7 +145,7 @@ class Mappa:
         return self.a0 + (np.asarray(colonna) + 0.5) * self.px, self.b0 + (np.asarray(riga) + 0.5) * self.px
 
 
-def rasterizza(q, f, a0, b0, nr, nc, px):
+def rasterizza(q, f, a0, b0, nr, nc, px, indici=True):
     """Per ogni punto della griglia, profondità e indice del triangolo più vicino a chi guarda."""
     prof = np.full(nr * nc, np.inf)
     quale = np.full(nr * nc, -1)
@@ -171,6 +171,9 @@ def rasterizza(q, f, a0, b0, nr, nc, px):
             t, c, r = t[buono], c[buono], r[buono]
             zz = l0[buono] * z[t, 0] + l1[buono] * z[t, 1] + l2[buono] * z[t, 2]
             cella = r * nc + c
+            if not indici:
+                np.minimum.at(prof, cella, zz)
+                continue
             ordine = np.lexsort((zz, cella))
             cc, primo = np.unique(cella[ordine], return_index=True)
             primo = ordine[primo]
