@@ -48,43 +48,73 @@ def piletta(x, y, z, r=0.032) -> list[Pezzo]:
 # --- WC e bidet --------------------------------------------------------------------------------
 
 
-def _vaso(l, y0, y1, z0, z1, sospeso, aperto=False, spalla=0.0) -> list[Pezzo]:
-    """Corpo in ceramica dal basso al bordo; se aperto ha il catino (bidet)."""
+# Parametri di forma: (minimo, abituale, massimo). L'abbinamento li regola sui punti misurati.
+FORMA_VASO = {
+    "tondo": (0.35, 0.60, 1.20),  # lunghezza della parte curva davanti, in larghezze
+    "punta": (1.7, 2.15, 3.8),  # 2 = ellisse, oltre = più squadrato
+    "base_l": (0.28, 0.62, 1.0),  # larghezza e lunghezza in basso rispetto al bordo
+    "base_p": (0.38, 0.56, 1.0),
+    "curva": (0.7, 2.6, 5.0),  # 1 = fianchi dritti, oltre = panciuti
+    "piede": (0.7, 1.0, 2.6),  # oltre 1 il fianco parte dritto da terra e si allarga dopo
+}
+# Rubinetto: distanza dal muro, altezza e sporgenza della bocca.
+FORMA_RUBINETTO = {"rubinetto": (0.040, 0.066, 0.125), "rub_h": (0.09, 0.140, 0.26), "rub_s": (0.07, 0.112, 0.20)}
+FORMA_CATINO = {
+    "piano": (0.08, 0.135, 0.24),  # ripiano dietro, dove sta il rubinetto
+    "bordo": (0.018, 0.033, 0.080),  # larghezza del bordo di lato e davanti
+    "fronte": (0.018, 0.034, 0.095),
+    "catino": (0.07, 0.135, 0.24),  # profondità
+    "conca": (0.15, 0.52, 0.85),  # quanto si stringe verso il fondo
+    "fondo": (1.0, 2.4, 4.0),  # come si stringe: 1 = a imbuto, 4 = pareti dritte
+}
+FORMA_TERRA = {**FORMA_VASO, "base_l": (0.28, 0.74, 1.0), "base_p": (0.45, 0.78, 1.0), "curva": (0.7, 1.7, 5.0)}
+FORMA_BIDET = {**FORMA_VASO, **FORMA_CATINO, **FORMA_RUBINETTO}
+FORMA_BIDET_TERRA = {**FORMA_TERRA, **FORMA_CATINO, **FORMA_RUBINETTO}
+
+
+def _tipici(forma, dati):
+    return {k: float(dati.get(k, v[1])) for k, v in forma.items()}
+
+
+def _vaso(l, y0, y1, z0, z1, sospeso, aperto=False, scarico=True, **forma) -> list[Pezzo]:
+    """Corpo in ceramica dal basso al bordo; se aperto ha il catino (bidet, WC senza coperchio)."""
+    f = _tipici({**(FORMA_VASO if sospeso else FORMA_TERRA), **FORMA_CATINO}, forma)
     lung = y1 - y0
     h = z1 - z0
     r_basso = 0.030 if sospeso else 0.006
 
     def sez(t, d=0.0):
         """Anello all'altezza t (0-1), rientrato di d."""
-        g = _morbido(t, 2.6 if sospeso else 1.7)
-        davanti = y0 + lung * ((0.56 + 0.44 * g) if sospeso else (0.78 + 0.22 * g))
-        w = l * ((0.62 + 0.38 * _morbido(t, 2.0)) if sospeso else (0.74 + 0.26 * _morbido(t, 1.6)))
-        return di(w - 2 * d, y0 + (d if y0 > 0 else 0), davanti - d, 0.028, min(w * 0.60, (davanti - y0) * 0.72), 2.15)
+        g = _morbido(t ** f["piede"], f["curva"])
+        davanti = y0 + lung * (f["base_p"] + (1 - f["base_p"]) * g)
+        w = l * (f["base_l"] + (1 - f["base_l"]) * g)
+        return di(w - 2 * d, y0 + (d if y0 > 0 else 0), davanti - d, 0.028, min(w * f["tondo"], (davanti - y0) * 0.94), f["punta"])
 
     quote = np.linspace(0, 1, 15)
     anelli = bordo(lambda d: sez(r_basso / h * 0.3, d), z0, r_basso, -1, 5)
     anelli += [a_quota(sez(t), z0 + h * t) for t in quote if h * t > r_basso * 1.05 and h * (1 - t) > 0.012]
-    cima = bordo(lambda d: sez(1.0, d), z1, 0.007, 1, 4)
-    anelli += cima
-    spigolo = len(anelli) - len(cima) // 2 - 1
+    anelli += bordo(lambda d: sez(1.0, d), z1, 0.007, 1, 4)
     if not aperto:
         return [loft("ceramica", anelli)]
-    # Catino: bordo piano, poi parete curva fino allo scarico.
-    piano = 0.135  # spazio dietro per il rubinetto
+    dentro = _catino(l, y0 + f["piano"], y1 - f["fronte"], f)
+    anelli += bordo(lambda d: _allargato(dentro(0), 0.006 - d), z1, 0.006, 1, 3)[::-1]
+    for t in np.linspace(0.08, 1, 11):
+        anelli.append(a_quota(dentro(t), z1 - 0.006 - f["catino"] * np.sin(t * np.pi / 2) ** 0.9))
+    fondo = anelli[-1].mean(0)
+    return [loft("ceramica", anelli, piega=48), *(piletta(0, fondo[1], fondo[2] - 0.001, 0.030) if scarico else [])]
+
+
+def _catino(l, y0, y1, f):
+    """Anelli dell'interno: dal bordo (t=0) al fondo (t=1)."""
+    w = l - 2 * f["bordo"]
+    c = (y0 + y1) / 2
 
     def dentro(t):
-        k = 1 - 0.52 * t**2.4
-        c = y0 + piano + (lung - piano - 0.034) * 0.50
-        q = di(l - 0.066, y0 + piano, y1 - 0.034, 0.07, (l - 0.066) * 0.56, 2.1)
+        k = 1 - f["conca"] * t ** f["fondo"]
+        q = di(w, y0, y1, min(0.09, w * 0.3), min(w * max(f["tondo"], 0.5), (y1 - y0) * 0.72), min(f["punta"], 2.6))
         return (q - [0, c]) * k + [0, c]
 
-    prof = 0.135
-    anelli += bordo(lambda d: _allargato(dentro(0), 0.006 - d), z1, 0.006, 1, 3)[::-1]
-    inizio = len(anelli) - 2
-    for t in np.linspace(0.08, 1, 11):
-        anelli.append(a_quota(dentro(t), z1 - 0.006 - prof * np.sin(t * np.pi / 2) ** 0.9))
-    fondo = anelli[-1].mean(0)
-    return [loft("ceramica", anelli, piega=48), *piletta(0, fondo[1] + 0.0, fondo[2] - 0.001, 0.030)]
+    return dentro
 
 
 def _allargato(q, d):
@@ -94,11 +124,26 @@ def _allargato(q, d):
     return q + np.c_[t[:, 1], -t[:, 0]] * d
 
 
-def _sedile(l, y0, y1, z) -> list[Pezzo]:
-    """Sedile e coperchio chiusi, avvolgenti."""
-    def s(m):
-        return lambda d: di(l - 2 * m - 2 * d, y0 + m + d, y1 - m - d, 0.030, min(l * 0.60, (y1 - y0) * 0.75), 2.15)
+def _sedile(l, y0, y1, z, coperchio="chiuso", **forma) -> list[Pezzo]:
+    """Sedile e coperchio avvolgenti; col coperchio alzato resta l'anello e si vede il catino."""
+    f = _tipici({**FORMA_VASO, **FORMA_CATINO}, forma)
 
+    def s(m, a=y0, b=y1, w=l):
+        return lambda d: di(w - 2 * m - 2 * d, a + m + d, b - m - d, 0.030, min((w - 2 * m) * f["tondo"], (b - a) * 0.90), f["punta"])
+
+    cerniere = [cilindro("rubinetteria", (x - 0.018, y0 - 0.004, z + 0.014), (x + 0.018, y0 - 0.004, z + 0.014), 0.009) for x in (-0.078, 0.078)]
+    if coperchio == "alzato":
+        dentro = _catino(l, y0 + 0.062, y1 - f["fronte"] - 0.012, {**f, "bordo": f["bordo"] + 0.014})(0)
+        anello = bordo(s(0.0), z + 0.002, 0.003, -1, 3) + bordo(s(0.0), z + 0.022, 0.008, 1, 4)
+        anello += bordo(lambda d: _allargato(dentro, 0.007 - d), z + 0.022, 0.007, 1, 3)[::-1] + [a_quota(dentro, z + 0.002)]
+        # Coperchio appoggiato indietro, quasi verticale.
+        lung = y1 - y0 - 0.012
+        a = np.radians(96)
+        piano = s(0.0, 0.0, lung)(0.0)
+        faccia = np.c_[piano[:, 0], y0 + 0.012 + piano[:, 1] * np.cos(a), z + 0.034 + piano[:, 1] * np.sin(a)]
+        spesso = np.array([0, np.sin(a), -np.cos(a)]) * 0.017
+        faccia[:, 1] -= min(0.0, (faccia[:, 1] - 0.017).min() - 0.003)  # mai dentro il muro
+        return [loft("sedile", anello, piega=50), loft("sedile", [faccia - spesso / 2, faccia + spesso / 2], piega=50), *cerniere]
     basso = bordo(s(0.003), z + 0.002, 0.003, -1, 3) + bordo(s(0.003), z + 0.017, 0.003, 1, 3)
     alto = bordo(s(0.0), z + 0.0195, 0.003, -1, 3) + bordo(s(0.0), z + SEDILE - 0.003, 0.010, 1, 6)
     ult = alto[-1]
@@ -107,53 +152,55 @@ def _sedile(l, y0, y1, z) -> list[Pezzo]:
         q = c + (ult - c) * [t, t, 1]
         q[:, 2] += 0.003 * (1 - t**2)
         alto.append(q)
-    return [
-        loft("sedile", basso),
-        loft("sedile", alto, piega=50),
-        *(cilindro("rubinetteria", (x - 0.018, y0 - 0.004, z + 0.014), (x + 0.018, y0 - 0.004, z + 0.014), 0.009) for x in (-0.078, 0.078)),
-    ]
+    return [loft("sedile", basso), loft("sedile", alto, piega=50), *cerniere]
 
 
-def wc_sospeso(l, p, z0, z1) -> list[Pezzo]:
+def _wc(l, p, z0, z1, sospeso, coperchio, forma):
+    """z1 è la quota della seduta col coperchio chiuso, anche se è disegnato alzato."""
     z = z1 - SEDILE
-    return [*_vaso(l, 0, p - 0.004, z0, z, True), *_sedile(l - 0.004, 0.058, p, z)]
+    return [*_vaso(l, 0, p - 0.004, z0, z, sospeso, coperchio == "alzato", False, **forma), *_sedile(l - 0.004, 0.058, p, z, coperchio, **forma)]
 
 
-def wc_terra(l, p, z0, z1) -> list[Pezzo]:
-    z = z1 - SEDILE
-    return [*_vaso(l, 0, p - 0.004, z0, z, False), *_sedile(l - 0.004, 0.058, p, z)]
+def wc_sospeso(l, p, z0, z1, coperchio="chiuso", **forma) -> list[Pezzo]:
+    return _wc(l, p, z0, z1, True, coperchio, forma)
 
 
-def wc_monoblocco(l, p, z0, z1, seduta=0.43) -> list[Pezzo]:
+def wc_terra(l, p, z0, z1, coperchio="chiuso", **forma) -> list[Pezzo]:
+    return _wc(l, p, z0, z1, False, coperchio, forma)
+
+
+def wc_monoblocco(l, p, z0, z1, seduta=0.43, coperchio="chiuso", cassetta=0.165, **forma) -> list[Pezzo]:
     """WC con cassetta appoggiata; z1 è la cima della cassetta."""
     z = min(seduta, z1 - 0.2) - SEDILE
-    pc = min(0.165, p * 0.3)
+    pc = min(cassetta, p * 0.36)
     w = min(l * 0.99, 0.40)
 
     def c(d):
         return di(w - 2 * d, 0.004 + d, pc - d, 0.012, 0.030, 3.2, m=20)
 
-    def coperchio(d):
+    def tetto(d):
         return di(w + 0.010 - 2 * d, 0.002 + d, pc + 0.005 - d, 0.012, 0.032, 3.2, m=20)
 
     corpo = bordo(c, z - 0.001, 0.004, -1, 3) + bordo(c, z1 - 0.032, 0.003, 1, 3)
-    tappo = bordo(coperchio, z1 - 0.030, 0.003, -1, 3) + bordo(coperchio, z1 - 0.004, 0.010, 1, 5)
+    tappo = bordo(tetto, z1 - 0.030, 0.003, -1, 3) + bordo(tetto, z1 - 0.004, 0.010, 1, 5)
+    if coperchio == "alzato":
+        forma = {**forma, "piano": max(forma.get("piano", 0.0), pc + 0.10)}
     return [
-        *_vaso(l, 0, p - 0.004, z0, z, False),
-        *_sedile(l - 0.004, pc + 0.022, p, z),
+        *_vaso(l, 0, p - 0.004, z0, z, False, coperchio == "alzato", False, **forma),
+        *_sedile(l - 0.004, pc + 0.022, p, z, coperchio, **forma),
         loft("ceramica", corpo),
         loft("ceramica", tappo),
         cilindro("rubinetteria", (0, pc * 0.5, z1 - 0.005), (0, pc * 0.5, z1), 0.021, 0.0015, 36),
     ]
 
 
-def bidet_sospeso(l, p, z0, z1) -> list[Pezzo]:
+def bidet_sospeso(l, p, z0, z1, rubinetto=0.068, rub_h=0.125, rub_s=0.105, **forma) -> list[Pezzo]:
     """z1 è il bordo della ceramica; il rubinetto sta sopra."""
-    return [*_vaso(l, 0, p, z0, z1, True, aperto=True), *miscelatore(0.068, z1, 0.125, 0.105)]
+    return [*_vaso(l, 0, p, z0, z1, True, aperto=True, **forma), *miscelatore(rubinetto, z1, rub_h, rub_s)]
 
 
-def bidet_terra(l, p, z0, z1) -> list[Pezzo]:
-    return [*_vaso(l, 0, p, z0, z1, False, aperto=True), *miscelatore(0.068, z1, 0.125, 0.105)]
+def bidet_terra(l, p, z0, z1, rubinetto=0.068, rub_h=0.125, rub_s=0.105, **forma) -> list[Pezzo]:
+    return [*_vaso(l, 0, p, z0, z1, False, aperto=True, **forma), *miscelatore(rubinetto, z1, rub_h, rub_s)]
 
 
 def placca(l, p, z0, z1) -> list[Pezzo]:
@@ -250,43 +297,69 @@ def mobile_lavabo(l, p, z0, z1, cassetti=2) -> list[Pezzo]:
     return pezzi
 
 
-def mobile_ciotola(l, p, z0, z1, ciotola=0.13) -> list[Pezzo]:
+FORMA_CIOTOLA = {"ciotola": (0.08, 0.13, 0.20), "ciotola_l": (0.28, 0.42, 0.65), "ciotola_p": (0.26, 0.40, 0.48), "ciotola_y": (0.02, 0.035, 0.12), "rubinetto": (0.040, 0.052, 0.10), "becco": (0.05, 0.17, 0.26)}
+
+
+def mobile_ciotola(l, p, z0, z1, **forma) -> list[Pezzo]:
     """Mobile con piano e lavabo da appoggio; z1 è il piano del mobile."""
+    f = _tipici(FORMA_CIOTOLA, forma)
+    ciotola, ry = f["ciotola"], f["rubinetto"]
     top = 0.040
     doppio = l >= 1.35
-    d = min(0.42, p - 0.09)
+    d = f["ciotola_l"]
+    dy = min(f["ciotola_p"], p - 0.05)
     pezzi = [*_mobile(l - 0.004, p - 0.002, z0, z1 - top, 2 if z1 - z0 > 0.38 else 1, 2 if doppio else 1), scatola("piano", -l / 2, l / 2, 0, p, z1 - top, z1, 0.003, 0.0015)]
     for x in ((-l / 4, l / 4) if doppio else (0.0,)):
-        y1 = p - 0.035
-        c = (x, y1 - d / 2)
+        c = (x, p - f["ciotola_y"] - dy / 2)
         fuori = [(0.60, 0.0), (0.66, 0.002), (0.72, 0.010), (0.83, 0.035), (0.92, 0.070), (0.975, 0.105), (0.99, 0.95 * ciotola), (0.994, ciotola - 0.001)]
         prof = [(d / 2 * k, z) for k, z in fuori] + [(d / 2 - 0.006, ciotola)]
         dentro = [(d / 2 - 0.0095, ciotola - 0.002), (d / 2 * 0.93, ciotola * 0.75), (d / 2 * 0.86, ciotola * 0.50), (d / 2 * 0.74, ciotola * 0.27), (d / 2 * 0.55, 0.018), (d / 2 * 0.30, 0.013), (0.03, 0.011)]
-        pezzi.append(tornito("ceramica", prof + dentro, (*c, z1), n=64, linee=(0, 8), piega=55))
+        vaso = tornito("ceramica", prof + dentro, (*c, z1), n=64, linee=(0, 8), piega=55)
+        vaso.v[:, 1] = c[1] + (vaso.v[:, 1] - c[1]) * dy / d  # da tonda a ovale
+        pezzi.append(vaso)
         pezzi += piletta(*c, z1 + 0.011)
-        pezzi += miscelatore_alto(0.052, z1, ciotola + 0.17, max(0.10, c[1] - 0.052 - 0.03), x)
+        pezzi += miscelatore_alto(ry, z1, ciotola + f["becco"], max(0.10, c[1] - ry - 0.03), x)
     return pezzi
 
 
-def lavabo_sospeso(l, p, z0, z1) -> list[Pezzo]:
+FORMA_LAVABO = {
+    "tondo": (0.15, 0.36, 0.95),
+    "punta": (1.8, 2.7, 6.0),
+    "sotto": (0.07, 0.15, 0.30),  # altezza del corpo in ceramica
+    "base_l": (0.30, 0.52, 0.97),
+    "curva": (0.7, 2.4, 5.0),
+    "piano": (0.05, 0.125, 0.20),
+    "bordo": (0.020, 0.050, 0.120),
+    "fronte": (0.018, 0.045, 0.100),
+    "catino": (0.05, 0.115, 0.19),
+    "conca": (0.15, 0.62, 0.88),
+    "fondo": (1.0, 2.6, 5.0),
+    **FORMA_RUBINETTO,
+}
+
+
+def lavabo_sospeso(l, p, z0, z1, **forma) -> list[Pezzo]:
     """Lavabo in ceramica con semicolonna."""
-    h = 0.150
+    f = _tipici(FORMA_LAVABO, forma)
+    h = f["sotto"]
+
+    def davanti(w, y):
+        return min(w * f["tondo"], y * 0.94)
 
     def s(t):
-        k = _morbido(t, 2.4)
-        return di(l * (0.52 + 0.48 * k), 0, p * (0.52 + 0.48 * k), 0.02, min(l * 0.36, p * 0.5), 2.7, m=40)
+        k = f["base_l"] + (1 - f["base_l"]) * _morbido(t, f["curva"])
+        return di(l * k, 0, p * k, 0.02, davanti(l * k, p * k), f["punta"], m=40)
 
     anelli = [a_quota(s(t), z1 - h + h * t) for t in np.linspace(0, 0.94, 11)]
-    cima = bordo(lambda d: di(l - 2 * d, 0, p - d, 0.02, min(l * 0.36, p * 0.5), 2.7, m=40), z1, 0.007, 1, 4)
-    n0 = len(anelli) + 2
-    anelli += cima
-    base = di(l - 0.10, 0.125, p - 0.045, 0.06, min(l * 0.34, p * 0.40), 2.5, m=40)
-    c = np.array([0, 0.125 + (p - 0.17) * 0.48])
+    anelli += bordo(lambda d: di(l - 2 * d, 0, p - d, 0.02, davanti(l, p), f["punta"], m=40), z1, 0.007, 1, 4)
+    y0, y1 = f["piano"], p - f["fronte"]
+    w = l - 2 * f["bordo"]
+    base = di(w, y0, y1, min(0.07, w * 0.3), min(w * f["tondo"], (y1 - y0) * 0.80), min(f["punta"], 3.2), m=40)
+    c = np.array([0, y0 + (y1 - y0) * 0.5])
     anelli += bordo(lambda d: _allargato(base, 0.006 - d), z1, 0.006, 1, 3)[::-1]
-    n1 = len(anelli) - 2
     for t in np.linspace(0.08, 1, 11):
-        anelli.append(a_quota((base - c) * (1 - 0.62 * t**2.6) + c, z1 - 0.006 - 0.115 * np.sin(t * np.pi / 2) ** 0.85))
-    pezzi = [loft("ceramica", anelli, piega=50), *piletta(*c, anelli[-1][0, 2] - 0.001), *miscelatore(0.062, z1)]
+        anelli.append(a_quota((base - c) * (1 - f["conca"] * t ** f["fondo"]) + c, z1 - 0.006 - f["catino"] * np.sin(t * np.pi / 2) ** 0.85))
+    pezzi = [loft("ceramica", anelli, piega=50), *piletta(*c, anelli[-1][0, 2] - 0.001), *miscelatore(f["rubinetto"], z1, f["rub_h"], f["rub_s"])]
     if z0 < z1 - h - 0.06:  # semicolonna o colonna
         w = min(0.20, l * 0.36)
         q = [a_quota(di(w * (0.86 + 0.14 * t), 0, 0.215 * (0.80 + 0.20 * t), 0.015, w * 0.5), z) for t, z in zip(np.linspace(0, 1, 6), np.linspace(z0 + 0.012, z1 - h + 0.03, 6))]
@@ -297,9 +370,21 @@ def lavabo_sospeso(l, p, z0, z1) -> list[Pezzo]:
 # --- Vasche e docce --------------------------------------------------------------------------
 
 
-def vasca_incasso(l, p, z0, z1) -> list[Pezzo]:
+FORMA_VASCA = {
+    "bordo": (0.035, 0.062, 0.130),  # davanti e dietro
+    "testa": (0.035, 0.072, 0.160),  # ai due capi
+    "raggio": (0.04, 0.105, 0.24),
+    "catino": (0.28, 0.42, 0.55),
+    "schiena_sx": (0.02, 0.26, 0.42),  # inclinazione dei due capi, in metri dal bordo al fondo
+    "schiena_dx": (0.02, 0.075, 0.42),
+    "fianchi": (0.01, 0.060, 0.14),
+}
+
+
+def vasca_incasso(l, p, z0, z1, gruppo="parete", **forma) -> list[Pezzo]:
     """Vasca rettangolare pannellata."""
-    b = 0.062  # bordo
+    f = _tipici(FORMA_VASCA, forma)
+    b, rg = f["bordo"], f["raggio"]
 
     def s(d):
         return rett(-l / 2 + d, l / 2 - d, d * 0.0, p - d, (0.012, 0.012, 0.004, 0.004), 8)
@@ -307,29 +392,30 @@ def vasca_incasso(l, p, z0, z1) -> list[Pezzo]:
     bordo_basso = 0.045
     sez = bordo(s, z1 - bordo_basso, 0.003, -1, 2) + bordo(s, z1, 0.007, 1, 4)
     n = len(sez)
-    x0, x1, y0, y1 = -l / 2 + b + 0.02, l / 2 - b, b, p - b
-    sez += bordo(lambda d: rett(x0 - 0.009 + d, x1 + 0.009 - d, y0 - 0.009 + d, y1 + 0.009 - d, 0.105 - d, 8), z1, 0.009, 1, 4)[::-1]
-    prof = min(0.42, z1 - 0.10)
-    for t in np.linspace(0.05, 1, 14):  # schienale inclinato da un lato
+    x0, x1, y0, y1 = -l / 2 + f["testa"], l / 2 - f["testa"], b, p - b
+    sez += bordo(lambda d: rett(x0 - 0.009 + d, x1 + 0.009 - d, y0 - 0.009 + d, y1 + 0.009 - d, rg + 0.009 - d, 8), z1, 0.009, 1, 4)[::-1]
+    prof = min(f["catino"], z1 - 0.06)
+    for t in np.linspace(0.05, 1, 14):
         k = 0.5 * (1 - np.cos(np.pi * min(t, 1)))
         piega = max(0, (t - 0.80) / 0.20)
         cala = z1 - 0.009 - prof * (t if t < 0.80 else 0.80 + 0.20 * np.sin(piega * np.pi / 2))
         e = 0.055 * (1 - np.cos(piega * np.pi / 2))
-        sez.append(a_quota(rett(x0 + 0.26 * k + e, x1 - 0.075 * t - e, y0 + 0.060 * t + e, y1 - 0.060 * t - e, 0.105, 8), cala))
+        sx, dx = (f[n] * (k if f[n] > 0.12 else t) for n in ("schiena_sx", "schiena_dx"))  # uno schienale è curvo, un capo ripido è dritto
+        sez.append(a_quota(rett(x0 + sx + e, x1 - dx - e, y0 + f["fianchi"] * t + e, y1 - f["fianchi"] * t - e, rg, 8), cala))
     m = len(sez) - 1
     corpo = loft("ceramica", sez, piega=50, sotto=False)
-    xs = x1 - 0.075 - 0.055 - 0.13
+    xs = x1 - f["schiena_dx"] - 0.055 - 0.13 if f["schiena_dx"] <= f["schiena_sx"] else x0 + f["schiena_sx"] + 0.185
     pannelli = [
         pannello("pannello", -l / 2 + 0.004, l / 2 - 0.004, p - 0.022, p - 0.008, z0, z1 - bordo_basso, 0, 0.001),
         scatola("pannello", -l / 2 + 0.008, -l / 2 + 0.022, 0.0, p - 0.022, z0, z1 - bordo_basso, 0.001, 0.001),
         scatola("pannello", l / 2 - 0.022, l / 2 - 0.008, 0.0, p - 0.022, z0, z1 - bordo_basso, 0.001, 0.001),
     ]
-    gruppo = [
+    scarico = [
         *piletta(xs, p / 2, sez[m][0, 2] - 0.0005, 0.035),
         tornito("rubinetteria", [(0.034, 0), (0.034, 0.004), (0.028, 0.008), (0.010, 0.010)], (x1 - 0.016, p / 2, z1 - 0.115), (-1, 0, 0.12)),
-        *bocca_vasca(xs * 0.0 + l * 0.0, z1 + 0.11),
+        *(bocca_vasca(0.0, z1 + 0.11) if gruppo == "parete" else []),
     ]
-    return [corpo, *pannelli, *gruppo]
+    return [corpo, *pannelli, *scarico]
 
 
 def bocca_vasca(x, z) -> list[Pezzo]:
@@ -361,8 +447,8 @@ def vasca_libera(l, p, z0, z1) -> list[Pezzo]:
     return [loft("ceramica", fuori, piega=55), *piletta(0, p / 2, z1 - 0.004 - prof - 0.0005, 0.035)]
 
 
-def piatto_doccia(l, p, z0, z1) -> list[Pezzo]:
-    """Piatto rettangolare con bordo e pendenza verso la piletta."""
+def piatto_doccia(l, p, z0, z1, incavo=0.010) -> list[Pezzo]:
+    """Piatto rettangolare con bordo e pendenza verso la piletta; z1 è il bordo."""
     h = max(z1 - z0, 0.012)
 
     def s(d):
@@ -371,7 +457,7 @@ def piatto_doccia(l, p, z0, z1) -> list[Pezzo]:
     b = 0.035
     sez = bordo(s, z0, 0.002, -1, 2) + bordo(s, z1, 0.004, 1, 3)
     n = len(sez)
-    giu = min(0.012, h * 0.45)
+    giu = max(min(incavo, h * 0.45), 0.001)
     sez += [a_quota(rett(-l / 2 + b, l / 2 - b, b, p - b, 0.03, 5), z1), a_quota(rett(-l / 2 + b + 0.018, l / 2 - b - 0.018, b + 0.018, p - b - 0.018, 0.045, 5), z1 - giu * 0.55)]
     lungo = l >= p
     c = np.array([0, p * 0.5])

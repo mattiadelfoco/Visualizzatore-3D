@@ -79,6 +79,7 @@ class Modello:
     opzioni: dict = field(default_factory=dict)  # nome -> valori ammessi (il primo è quello di partenza)
     finiture: dict = field(default_factory=dict)  # parti con un materiale diverso dal solito
     file: str | None = None  # per i modelli aggiunti dall'utente
+    forma: dict = field(default_factory=dict)  # nome -> (minimo, abituale, massimo): regolati sui punti misurati
 
 
 def _passi(a, b, passo):
@@ -89,18 +90,18 @@ _B, _C, _A, _S = bagno, arredi, arredi, serramenti
 _50 = _passi(0.5, 2.0, 0.05)
 _100 = _passi(0.6, 2.4, 0.10)
 _ELENCO = [
-    Modello("wc_sospeso", "WC sospeso", "Sanitari", _B.wc_sospeso, (0.32, 0.36, 0.42), (0.44, 0.53, 0.62), 0.08, 0.43),
-    Modello("wc_terra", "WC a terra", "Sanitari", _B.wc_terra, (0.32, 0.36, 0.42), (0.44, 0.54, 0.62), 0.0, 0.43),
-    Modello("wc_monoblocco", "WC con cassetta", "Sanitari", _B.wc_monoblocco, (0.32, 0.37, 0.45), (0.56, 0.66, 0.76), 0.0, 0.82, opzioni={"seduta": (0.42, 0.46, 0.44, 0.40, 0.38)}),
-    Modello("bidet_sospeso", "Bidet sospeso", "Sanitari", _B.bidet_sospeso, (0.32, 0.36, 0.42), (0.44, 0.53, 0.62), 0.08, 0.40),
-    Modello("bidet_terra", "Bidet a terra", "Sanitari", _B.bidet_terra, (0.32, 0.36, 0.42), (0.44, 0.54, 0.62), 0.0, 0.40),
+    Modello("wc_sospeso", "WC sospeso", "Sanitari", _B.wc_sospeso, (0.32, 0.36, 0.42), (0.44, 0.53, 0.72), 0.08, 0.43, opzioni={"coperchio": ("chiuso", "alzato")}, forma={**_B.FORMA_VASO, **_B.FORMA_CATINO}),
+    Modello("wc_terra", "WC a terra", "Sanitari", _B.wc_terra, (0.32, 0.36, 0.42), (0.44, 0.54, 0.72), 0.0, 0.43, opzioni={"coperchio": ("chiuso", "alzato")}, forma={**_B.FORMA_TERRA, **_B.FORMA_CATINO}),
+    Modello("wc_monoblocco", "WC con cassetta", "Sanitari", _B.wc_monoblocco, (0.32, 0.37, 0.45), (0.56, 0.66, 0.76), 0.0, 0.82, opzioni={"coperchio": ("chiuso", "alzato")}, forma={**_B.FORMA_TERRA, **_B.FORMA_CATINO, "seduta": (0.37, 0.43, 0.50), "cassetta": (0.11, 0.165, 0.24)}),
+    Modello("bidet_sospeso", "Bidet sospeso", "Sanitari", _B.bidet_sospeso, (0.32, 0.36, 0.42), (0.44, 0.53, 0.62), 0.08, 0.40, forma=_B.FORMA_BIDET),
+    Modello("bidet_terra", "Bidet a terra", "Sanitari", _B.bidet_terra, (0.32, 0.36, 0.42), (0.44, 0.54, 0.62), 0.0, 0.40, forma=_B.FORMA_BIDET_TERRA),
     Modello("placca", "Placca di scarico", "Sanitari", _B.placca, (0.18, 0.245, 0.30), (0.008, 0.012, 0.03), 0.93, 1.095),
     Modello("mobile_lavabo", "Mobile con lavabo integrato", "Lavabi", _B.mobile_lavabo, (0.45, 0.80, 1.80), (0.35, 0.46, 0.60), 0.33, 0.85, serie_l=_50, opzioni={"cassetti": (2, 1, 3)}),
-    Modello("mobile_ciotola", "Mobile con lavabo da appoggio", "Lavabi", _B.mobile_ciotola, (0.60, 1.00, 2.00), (0.40, 0.50, 0.60), 0.40, 0.80, serie_l=_50, finiture={"ante": "rovere"}, opzioni={"ciotola": (0.13, 0.11, 0.15)}),
-    Modello("lavabo_sospeso", "Lavabo in ceramica", "Lavabi", _B.lavabo_sospeso, (0.38, 0.60, 0.80), (0.30, 0.48, 0.60), 0.38, 0.85),
-    Modello("vasca_incasso", "Vasca pannellata", "Vasche e docce", _B.vasca_incasso, (1.20, 1.70, 1.90), (0.65, 0.70, 0.95), 0.0, 0.57, serie_l=_100, serie_p=_passi(0.65, 0.95, 0.05)),
+    Modello("mobile_ciotola", "Mobile con lavabo da appoggio", "Lavabi", _B.mobile_ciotola, (0.60, 1.00, 2.00), (0.40, 0.50, 0.60), 0.40, 0.80, serie_l=_50, finiture={"ante": "rovere"}, forma=_B.FORMA_CIOTOLA),
+    Modello("lavabo_sospeso", "Lavabo in ceramica", "Lavabi", _B.lavabo_sospeso, (0.38, 0.60, 0.80), (0.30, 0.48, 0.60), 0.38, 0.85, forma=_B.FORMA_LAVABO),
+    Modello("vasca_incasso", "Vasca pannellata", "Vasche e docce", _B.vasca_incasso, (1.20, 1.70, 1.90), (0.65, 0.70, 0.95), 0.0, 0.57, serie_l=_100, serie_p=_passi(0.65, 0.95, 0.05), opzioni={"gruppo": ("parete", "nessuno")}, forma=_B.FORMA_VASCA),
     Modello("vasca_libera", "Vasca da centro stanza", "Vasche e docce", _B.vasca_libera, (1.40, 1.70, 1.90), (0.65, 0.80, 0.95), 0.0, 0.58, parete=False),
-    Modello("piatto_doccia", "Piatto doccia", "Vasche e docce", _B.piatto_doccia, (0.65, 0.90, 2.00), (0.65, 0.80, 1.20), 0.0, 0.035, serie_l=_50, serie_p=_50),
+    Modello("piatto_doccia", "Piatto doccia", "Vasche e docce", _B.piatto_doccia, (0.65, 0.90, 2.00), (0.65, 0.80, 1.20), 0.0, 0.035, serie_l=_50, serie_p=_50, forma={"incavo": (0.001, 0.010, 0.030)}),
     Modello("piatto_angolare", "Piatto doccia semicircolare", "Vasche e docce", _B.piatto_angolare, (0.75, 0.90, 1.00), (0.70, 0.90, 1.00), 0.0, 0.04, serie_l=(0.8, 0.9, 1.0), serie_p=(0.7, 0.8, 0.9, 1.0)),
     Modello("lastra", "Parete doccia in vetro", "Vasche e docce", _B.lastra, (0.25, 0.90, 1.80), (0.02, 0.022, 0.04), 0.035, 2.0, parete=False),
     Modello("box_doccia", "Cabina doccia", "Vasche e docce", _B.box_doccia, (0.65, 0.90, 2.00), (0.65, 0.80, 1.20), 0.035, 2.0,
@@ -164,10 +165,20 @@ def _geometria(nome, l, p, z0, z1, opzioni, qualita) -> tuple[Pezzo, ...]:
         return tuple(m.crea(l, p, z0, z1, **dict(opzioni)))
 
 
+def crea(nome: str, l, p, z0, z1, opzioni: dict, qualita=1.0) -> tuple[Pezzo, ...]:
+    """Come geometria, ma senza arrotondare né ricordare: serve mentre si regola una forma."""
+    m = modello(nome)
+    with finezza(qualita):
+        return tuple(m.crea(l, p, z0, z1, **{k: v for k, v in opzioni.items() if k in m.opzioni or k in m.forma}))
+
+
 def geometria(nome: str, l, p, z0, z1, opzioni: dict | None = None, qualita=1.0) -> tuple[Pezzo, ...]:
     """Pezzi del modello alle misure date, nel suo riferimento (vedi forme)."""
     m = modello(nome)
     buone = {k: v for k, v in (opzioni or {}).items() if k in m.opzioni or k == "muro" and m.ambiente == "serramenti"}
+    for k, v in (opzioni or {}).items():
+        if k in m.forma:
+            buone[k] = round(float(np.clip(v, m.forma[k][0], m.forma[k][2])), 4)
     return _geometria(m.id, round(l, 4), round(p, 4), round(z0, 4), round(z1, 4), tuple(sorted(buone.items())), qualita)
 
 

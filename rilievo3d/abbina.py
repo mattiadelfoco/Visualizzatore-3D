@@ -178,6 +178,104 @@ def _combacia(ctx: Contesto, rif: Riferimento, q, prova: Prova, liberi=("u", "l"
     return Prova(prova.modello, x["u"], x["l"], x["p"], x["z0"], x["z1"], prova.opzioni, lontani + 1.6 * falso)
 
 
+def _diradati(q, passo=0.009):
+    """Un punto per ogni cubetto: le zone vicine allo scanner non devono comandare da sole."""
+    k = np.floor(q / passo).astype(np.int64)
+    _, i = np.unique(k[:, 0] * 73_856_093 ^ k[:, 1] * 19_349_663 ^ k[:, 2] * 83_492_791, return_index=True)
+    return q[i]
+
+
+# Quanto le misure possono allontanarsi dal valore di partenza (deviazione tipica, metri).
+GIOCO = {"u": 0.006, "l": 0.007, "p": 0.007, "z0": 0.030, "z1": 0.008}
+
+
+def _adatta(ctx: Contesto, rif: Riferimento, x: Prova, misure=("u", "l", "p", "z1"), forma=None, giri=9) -> Prova:
+    """Modella l'elemento sulla scansione: regola insieme le misure e i parametri di forma del catalogo.
+
+    La superficie viene fatta passare per i punti. Dove lo scanner non ha visto nulla ogni parametro
+    resta vicino al suo valore abituale, quindi le parti nascoste sono plausibili ma non misurate.
+    """
+    m = catalogo.modello(x.modello)
+    nomi = [k for k in m.forma if forma is None or k in forma]
+    v = {k: getattr(x, k) for k in ("u", "l", "p", "z0", "z1")}
+    v.update({k: float(x.opzioni.get(k, m.forma[k][1])) for k in nomi})
+    partenza = {**{k: v[k] for k in misure}, **{k: m.forma[k][1] for k in nomi}}
+    liberi = [*misure, *nomi]
+    largo = np.array([GIOCO[k] if k in GIOCO else (m.forma[k][2] - m.forma[k][0]) / 3 for k in liberi])
+    limiti = {k: (m.forma[k][0], m.forma[k][2]) for k in nomi} | {"l": (m.l[0], m.l[2]), "p": (m.p[0], m.p[2])}
+    # Fin dove arrivano rubinetti, ciotole e coperchi sopra la quota nominale.
+    cima = 0.42 if x.modello == "mobile_ciotola" else 0.24 if "rub_h" in m.forma else 0.05 if x.modello == "wc_monoblocco" else 0.55 if x.opzioni.get("coperchio") == "alzato" else 0.10
+    q = ctx.zona(rif, x.u - x.l / 2 - 0.05, x.u + x.l / 2 + 0.05, 0.012, x.p + 0.06, 0.015, x.z1 + cima, 60_000)
+    q = _diradati(q)
+    if len(q) < 150:
+        return x
+    if len(q) > 14_000:
+        q = q[np.random.default_rng(0).choice(len(q), 14_000, replace=False)]
+    occhi = rif.locali(ctx.occhi) if len(ctx.occhi) else np.zeros((0, 3))
+    fisse = {k: o for k, o in x.opzioni.items() if k not in nomi}
+
+    def reticolo(w):
+        pezzi = catalogo.crea(x.modello, w["l"], w["p"], w["z0"], w["z1"], {**fisse, **{k: w[k] for k in nomi}}, 0.4)
+        n, f = 0, []
+        for y in pezzi:
+            f.append(y.f + n)
+            n += len(y.v)
+        vert = np.vstack([y.v for y in pezzi])
+        return vert + [w["u"], 0, 0], np.vstack(f)
+
+    rng = np.random.default_rng(2)
+    scala = 0.012
+    for giro in range(giri):
+        vert, facce = reticolo(v)
+        a, b, c = (vert[facce[:, k]] for k in range(3))
+        nn = np.cross(b - a, c - a)
+        area = np.linalg.norm(nn, axis=1)
+        k = rng.choice(len(facce), 14_000, p=area / area.sum())
+        s, t = rng.random((2, len(k)))
+        giu = s + t > 1
+        s[giu], t[giu] = 1 - s[giu], 1 - t[giu]
+        peso = np.c_[1 - s - t, s, t]
+        sup, nor = np.einsum("ij,ijk->ik", peso, vert[facce[k]]), nn[k] / area[k, None]
+        if len(occhi):
+            visto = np.any([np.einsum("ij,ij->i", nor, o - sup) > 0.08 * np.linalg.norm(o - sup, axis=1) for o in occhi], axis=0)
+            k, peso, sup, nor = k[visto], peso[visto], sup[visto], nor[visto]
+        if len(sup) < 100:
+            return x
+        d, i = cKDTree(sup).query(q, distance_upper_bound=max(0.09 - 0.012 * giro, 0.03), workers=-1)
+        ok = np.isfinite(d)
+        if ok.sum() < 100:
+            return x
+        i, qk = i[ok], q[ok]
+        res = np.einsum("ij,ij->i", nor[i], qk - sup[i])
+        # Un punto lontano di lato (oltre il bordo della superficie) non dice nulla in quella direzione.
+        lato = np.sqrt(np.maximum(d[ok] ** 2 - res**2, 0))
+        w = 1 / (1 + (res / (2 * scala)) ** 2) ** 2 / (1 + (lato / 0.02) ** 2)
+        jac = np.zeros((len(res), len(liberi)))
+        for j, nome in enumerate(liberi):
+            dx = 0.002 if nome in GIOCO else 0.03 * (limiti[nome][1] - limiti[nome][0])
+            if nome in limiti and v[nome] + dx > limiti[nome][1]:
+                dx = -dx
+            if nome == "u":
+                jac[:, j] = nor[i, 0]
+                continue
+            nuovo, stesse = reticolo({**v, nome: v[nome] + dx})
+            if stesse.shape != facce.shape or len(nuovo) != len(vert):
+                continue  # cambia il reticolo: questo parametro aspetta il prossimo giro
+            mossa = np.einsum("ij,ijk->ik", peso[i], (nuovo - vert)[facce[k[i]]]) / dx
+            jac[:, j] = np.einsum("ij,ij->i", nor[i], mossa)
+        # I punti vicini si somigliano: tutti insieme valgono come 250 misure indipendenti.
+        forza = 250 / max(w.sum(), 250) / max(scala, 0.004) ** 2
+        h = (jac * w[:, None]).T @ jac * forza + np.diag(1 / largo**2)
+        g = (jac * w[:, None]).T @ res * forza + np.array([partenza[k] - v[k] for k in liberi]) / largo**2
+        passo = np.clip(np.linalg.solve(h, g), -0.9 * largo, 0.9 * largo)
+        for nome, dx in zip(liberi, passo):
+            v[nome] = float(np.clip(v[nome] + dx, *limiti.get(nome, (-1e9, 1e9))))
+        scala = float(np.clip(1.4826 * np.median(np.abs(res)), max(0.0025, 0.4 * ctx.r.rumore), 0.012))
+        if giro > 3 and np.abs(passo / largo).max() < 0.03:
+            break
+    return Prova(x.modello, v["u"], v["l"], v["p"], v["z0"], v["z1"], {**x.opzioni, **{k: round(v[k], 4) for k in nomi}}, x.voto)
+
+
 # --- Misure di commercio ----------------------------------------------------------------------
 
 
@@ -303,7 +401,7 @@ def _sanitario(ctx: Contesto, o: Oggetto) -> tuple[Riferimento, Prova] | None:
 
 def _vaso(ctx: Contesto, rif, u, l, p, z1) -> Prova | None:
     """WC o bidet: decidono il catino aperto o chiuso, il rubinetto, la cassetta e l'appoggio a terra."""
-    q = ctx.zona(rif, u - l / 2 - 0.05, u + l / 2 + 0.05, 0.012, p + 0.06, 0.03, min(z1 + 0.10, 1.10), 12000)
+    q = ctx.zona(rif, u - l / 2 - 0.05, u + l / 2 + 0.05, 0.012, p + 0.06, 0.03, max(min(z1 + 0.10, 1.10), 1.00), 16000)
     seduta = q[(q[:, 2] > 0.33) & (q[:, 2] < 0.52) & (q[:, 1] > 0.18)]
     quote = [z for z in _picchi(seduta[:, 2]) if 0.34 < z < 0.50]
     if len(q) < 60 or not quote:
@@ -325,7 +423,9 @@ def _vaso(ctx: Contesto, rif, u, l, p, z1) -> Prova | None:
     if len(davanti) > 60 and (davanti[:, 2] > z + 0.15).mean() > 0.25:
         return None  # un vaso si abbassa davanti: se è alto anche lì è un mobile o una lavatrice
     alto = q[(q[:, 2] > z + 0.20) & (x < l * 0.5)]
-    dietro = len(alto) > 60 and _denso(alto[:, 0]) is not None and np.ptp(_denso(alto[:, 0])) > 0.18
+    # Coperchio alzato o cassetta: qualcosa di largo che sale dalla seduta senza interruzioni.
+    basso = q[(q[:, 2] > z + 0.06) & (q[:, 2] < z + 0.20) & (x < l * 0.5) & (q[:, 1] > 0.02) & (q[:, 1] < 0.30)]
+    dietro = min(len(alto), len(basso)) > 60 and min(np.ptp(_denso(y[:, 0]) or (0, 0)) for y in (alto, basso)) > 0.18
     su = _sospeso(ctx, rif, u, l, p)
     z0 = 0.09 if su else 0.0  # il sotto non si vede mai: quota abituale
     if dietro:
@@ -333,15 +433,16 @@ def _vaso(ctx: Contesto, rif, u, l, p, z1) -> Prova | None:
         cima = float(np.percentile(alto[:, 2], 98.5))
         piatto = alto[alto[:, 2] > cima - 0.03]
         # La cassetta ha un piano sopra, profondo almeno una decina di centimetri; il coperchio alzato no.
-        if not su and spesso > 0.10 and p > 0.56 and len(piatto) > 25 and np.ptp(np.percentile(piatto[:, 1], [5, 95])) > 0.07:
+        if spesso > 0.10 and p > 0.56 and len(piatto) > 25 and np.ptp(np.percentile(piatto[:, 1], [5, 95])) > 0.07:
             seduta = min((0.38, 0.40, 0.42, 0.44, 0.46), key=lambda s: abs(s - (z + (0.015 if aperto else 0.0))))
-            return _combacia(ctx, rif, q, Prova("wc_monoblocco", u, l, p, 0.0, cima, {"seduta": seduta}), ("p", "z1"), giri=3, incerto=0.008)
-        # Coperchio alzato: il disegno lo mostra chiuso, quindi il bordo misurato va alzato del sedile.
+            y = Prova("wc_monoblocco", u, l, p, 0.0, cima, {"seduta": seduta, "cassetta": float(np.clip(np.percentile(alto[alto[:, 2] > cima - 0.012, 1], 90), 0.11, 0.24)), "coperchio": "alzato" if aperto else "chiuso"})
+            return _combacia(ctx, rif, q, y, ("p", "z1"), giri=3, incerto=0.008)
+        # Coperchio alzato: z1 è la quota della seduta chiusa, più alta dell'anello misurato.
         libero = Prova("bidet_sospeso" if su else "bidet_terra", u, l, min(p, 0.62), z0, z, {})
         voto = _combacia(ctx, rif, q[q[:, 2] < z + 0.03], libero, ("p",), giri=2, incerto=0.008).voto
-        return Prova("wc_sospeso" if su else "wc_terra", u, l, min(p, 0.62), z0, z + 0.018, {}, voto)
+        return Prova("wc_sospeso" if su else "wc_terra", u, l, min(p, 0.72), z0, z + 0.020, {"coperchio": "alzato"}, voto)
     tipo = "bidet" if aperto else "wc"
-    return _combacia(ctx, rif, q, Prova(f"{tipo}_{'sospeso' if su else 'terra'}", u, l, min(p, 0.62), z0, z, {}), ("u", "l", "p"), giri=3, incerto=0.006)
+    return _combacia(ctx, rif, q, Prova(f"{tipo}_{'sospeso' if su else 'terra'}", u, l, min(p, 0.62 if aperto else 0.72), z0, z, {}), ("u", "l", "p"), giri=3, incerto=0.006)
 
 
 def _lavabo(ctx: Contesto, o: Oggetto) -> Prova | None:
@@ -498,7 +599,17 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
                 l, p, u = _bordi_piatto(ctx, rif, u, l, p, o.z1)
                 x.u, x.l, x.p = u, l, p
             if vasca:
-                x = _combacia(ctx, rif, q, x, incerto=0.02)
+                sopra = ctx.zona(rif, u - l * 0.45, u + l * 0.45, 0.025, 0.24, o.z1 + 0.05, o.z1 + 0.45)
+                x.opzioni = {"gruppo": "parete" if len(sopra) > 60 else "nessuno"}  # il rubinetto si disegna solo se c'è
+                orlo = ctx.zona(rif, u - l / 2 - 0.05, u + l / 2 + 0.05, 0.012, p, o.z1 - 0.06, o.z1 + 0.02, 40_000)
+                ex = _denso(orlo[:, 0], quota=0.5, salto=4)
+                if ex is not None and abs(ex[1] - ex[0] - l) < 0.10:
+                    a = 0.0 if ex[0] < 0.04 else ex[0]
+                    b = rif.parete.lunghezza if rif.parete.lunghezza - ex[1] < 0.04 else ex[1]
+                    x.u, x.l = (a + b) / 2, b - a
+                x = _adatta(ctx, rif, _combacia(ctx, rif, q, x, incerto=0.02))
+            else:
+                _bordo_rialzato(rif, x, q)
         el = metti(rif, x, o)
         if piatto:
             docce.append((rif, x, el))
@@ -523,6 +634,7 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
             if min(l, p) < 0.56 and max(l, p) < 0.90 and min(l, p) > 0.27 and 0.33 < o.z1 < 1.08:
                 y = _sanitario(ctx, o)
                 if y is not None and y[1].voto < 1.6:
+                    y = (y[0], _adatta(ctx, *y, misure=("u", "l", "p", "z1") if y[1].z0 < 0.02 else ("u", "l", "p", "z0", "z1")))
                     metti(y[0], y[1], o, serie=False, stimate=["z0"] if y[1].z0 > 0.02 else [])
                     continue
             if 0.54 < l < 0.80 and 0.36 < p < 0.72 and 0.78 < o.z1 < 0.93 and o.z0 < 0.12:
@@ -534,16 +646,21 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
                 sopra = q[(np.abs(q[:, 0] - la.u) < 0.36 * la.l) & (q[:, 1] > 0.12 * la.p) & (q[:, 1] < 0.85 * la.p) & (q[:, 2] > o.z1 - 0.25)]
                 piano = len(sopra) > 100 and (np.abs(sopra[:, 2] - la.z1) < max(0.02, 2 * r.rumore)).mean() > 0.9
                 if lb is None or la.voto < lb.voto or (piano and la.voto < 0.9):
-                    metti(rif, la, o)
+                    metti(rif, _adatta(ctx, rif, la), o)
                     continue
             if 0.34 < l < 2.1 and 0.26 < p < 0.68 and 0.68 < o.z1 < 1.32:
                 x = _lavabo(ctx, o)
                 if x is not None and x.voto < 1.3:
-                    metti(rif, x, o)
+                    if x.modello == "lavabo_sospeso":
+                        x.z0 = _sotto_colonna(rif, ctx, x)
+                    else:
+                        _filo_piano(ctx, rif, x)
+                    metti(rif, _adatta(ctx, rif, x), o)
                     continue
         if muro and p < 0.17 and 0.30 < l and h > 0.40 and o.z0 > 0.04:
             alto = o.z1 > 1.25 or h > 1.0
             x = Prova("termoarredo" if alto else "radiatore", u, l, p, o.z0, o.z1, {})
+            _estremi(ctx, rif, x)
             metti(rif, x, o, serie=False)
             continue
         # Frammenti: cornici, maniglie, riflessi. Restano nell'elenco del rilievo ma non nel disegno.
@@ -580,6 +697,51 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
             x.nome, x.z1 = catalogo.modello(x.modello).nome, round(x.z1 + 0.018, 4)
         _placche(ctx, fuori)
     return fuori
+
+
+def _bordo_rialzato(rif, x: Prova, q):
+    """Il fondo del piatto sta di solito un centimetro sotto il bordo: z1 è il bordo, quello che si misura col metro."""
+    dx = np.minimum(q[:, 0] - (x.u - x.l / 2), x.u + x.l / 2 - q[:, 0])
+    dy = x.p - q[:, 1]
+    vicino = np.minimum(dx, dy)
+    orlo, fondo = q[(vicino > 0.004) & (vicino < 0.030) & (q[:, 2] < 0.13), 2], q[(vicino > 0.09) & (q[:, 1] > 0.09) & (q[:, 2] < 0.13), 2]
+    if len(orlo) < 60 or len(fondo) < 60:
+        return
+    basso, alto = float(np.median(fondo)), float(np.percentile(orlo, 70))
+    if 0.004 < alto - basso < 0.035:
+        x.z1, x.opzioni = alto, {"incavo": round(alto - basso, 4)}
+    else:
+        x.z1, x.opzioni = basso, {"incavo": 0.001}
+
+
+def _filo_piano(ctx: Contesto, rif, x: Prova):
+    """Sporgenza del piano di un mobile: dove si addensa il suo bordo davanti, maniglie escluse."""
+    q = ctx.zona(rif, x.u - x.l * 0.48, x.u + x.l * 0.48, x.p - 0.09, x.p + 0.05, x.z1 - 0.040, x.z1 + 0.004, 20_000)
+    if len(q) < 80:
+        return
+    b = np.arange(x.p - 0.09, x.p + 0.054, 0.004)
+    h = np.convolve(np.histogram(q[:, 1], b)[0], np.ones(3), "same")
+    k = int(h.argmax())
+    vicini = q[np.abs(q[:, 1] - (b[k] + 0.002)) < 0.008, 1]
+    if h[k] > 0.25 * len(q) and len(vicini) > 40:
+        x.p = float(np.median(vicini)) + 0.002
+
+
+def _sotto_colonna(rif, ctx: Contesto, x: Prova) -> float:
+    """Fin dove scende la semicolonna; 0 se è una colonna che arriva a terra."""
+    q = ctx.zona(rif, x.u - 0.12, x.u + 0.12, 0.05, 0.30, 0.03, x.z1 - 0.15, 8000)
+    d = _denso(q[:, 2], passo=0.01, quota=0.25)
+    return x.z0 if d is None else (0.0 if d[0] < 0.06 else float(d[0]))
+
+
+def _estremi(ctx: Contesto, rif, x: Prova):
+    """Larghezza e altezza lette dove i punti sono fitti, non fino all'ultimo punto sparso."""
+    q = ctx.zona(rif, x.u - x.l / 2 - 0.10, x.u + x.l / 2 + 0.10, 0.02, x.p + 0.04, max(x.z0 - 0.08, 0.02), x.z1 + 0.08, 30_000)
+    ex, ez = _denso(q[:, 0], quota=0.35), _denso(q[:, 2], quota=0.25, salto=8)
+    if ex is not None and abs(ex[1] - ex[0] - x.l) < 0.12:
+        x.u, x.l = (ex[0] + ex[1]) / 2, ex[1] - ex[0]
+    if ez is not None and abs(ez[1] - ez[0] - (x.z1 - x.z0)) < 0.15:
+        x.z0, x.z1 = ez
 
 
 def _bordi_piatto(ctx: Contesto, rif, u, l, p, z1):
