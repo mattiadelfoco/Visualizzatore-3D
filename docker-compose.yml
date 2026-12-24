@@ -1,4 +1,4 @@
-# Avvio: copiare .env.example in .env, compilarlo, poi "docker compose up -d --build".
+# Lo prepara e lo avvia installa.sh. A mano: copiare .env.example in .env, compilarlo, poi "docker compose up -d --build".
 services:
   idroore:
     build: .
@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     environment:
       HTTPS: "1"
+      CODICE_AVVIO: ${CODICE_AVVIO:?scrivi un codice nel file .env}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - dati:/dati

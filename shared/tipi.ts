@@ -15,7 +15,8 @@ export type TipoLavoro = keyof typeof TIPI_LAVORO;
 
 export const LUOGHI_PRANZO = { cantiere: 'In cantiere', ufficio: 'In ufficio', ristorante: 'Al ristorante' } as const;
 export type LuogoPranzo = keyof typeof LUOGHI_PRANZO;
-export interface Pranzo { utente_id: number; dove: LuogoPranzo | null }
+/** `pagato_da` è un testo libero e vale solo per il ristorante */
+export interface Pranzo { utente_id: number; dove: LuogoPranzo | null; pagato_da: string }
 
 /**
  * codice = sigla nel foglio ore; pagata = l'azienda paga il giorno (direttamente o tramite assicurazione);
@@ -146,7 +147,12 @@ export interface Intervento {
   id: number; data: string; ora: string | null; durata_min: number; cliente_id: number | null; cliente: string; cliente_testo: string; indirizzo: string; telefono: string;
   impianto_id: number | null; commessa_id: number | null; tipo_lavoro: TipoLavoro; descrizione: string; urgente: boolean; stato: 'pianificato' | 'fatto' | 'annullato';
   tecnici: number[]; bollettini: number[];
+  /** chi si trova sul posto */
+  contatto: string; foto: { id: number; utente_id: number }[]; creato_da: number | null; modifica: ModificaDestinazione | null;
 }
+export type Destinazione = Pick<Intervento, 'cliente_id' | 'cliente_testo' | 'indirizzo' | 'contatto' | 'telefono'>;
+/** Destinazione aggiunta o cambiata da un tecnico: vale subito, e l'ufficio la conferma o rimette quella di prima. */
+export interface ModificaDestinazione { da: number; quando: string; nuovo: boolean; nota: string; prima: (Destinazione & { cliente: string }) | null }
 export interface Picchetto { id: number; utente_id: number; dal: string; al: string; note: string }
 export interface Mezzo { id: number; targa: string; modello: string; utente_id: number | null; note: string; attivo: boolean }
 export interface Scadenza { id: number; utente_id: number | null; mezzo_id: number | null; targa?: string | null; tipo: string; descrizione: string; scade_il: string; fatta: boolean; note: string }
@@ -162,7 +168,7 @@ export interface Riga {
   /** ore previste rimaste senza lavoro né assenza (solo per i giorni passati) */
   scoperti: number; sovrapposti: number;
   inizio: string | null; fine: string | null; pause: number;
-  picchetto: boolean; pranzo: LuogoPranzo | null; bollettini: number[]; inAttesa: number;
+  picchetto: boolean; pranzo: LuogoPranzo | null; pagatoDa: string; bollettini: number[]; inAttesa: number;
 }
 /** Il CCL conta gli straordinari a settimane; una settimana appartiene al mese in cui finisce. */
 export interface Settimana { lunedi: string; numero: number; previsti: number; lavorati: number; accreditati: number; contatoreA: number; contatoreB: number; oltreMassimo: number; mancanti: number; conclusa: boolean }
@@ -184,6 +190,11 @@ export interface Saldo {
   contatoreB: { maturate: number; movimenti: number; residue: number };
 }
 
+/** Tutto quello che i tecnici hanno mandato e che l'ufficio non ha ancora confermato. */
+export interface DaConfermare {
+  bollettini: (BollettinoRiga & { indirizzo: string; note: string; pranzi: Pranzo[]; voci: VoceOre[]; foto: number[] })[];
+  destinazioni: Intervento[]; ore: VoceOre[];
+}
 export interface Report {
   dal: string; al: string; minuti: number; bollettini: number;
   perCliente: { id: number | null; nome: string; minuti: number; bollettini: number; costo?: number; materiali?: number; ricavo?: number | null }[];
@@ -194,14 +205,14 @@ export interface Report {
 export interface Cruscotto {
   oggi: string;
   persone: { utente: UtenteBreve; voci: VoceOre[]; assenza: TipoAssenza | null; picchetto: boolean; interventi: number; inAttesa: number; minuti: number; previsti: number }[];
-  daCompletare: number; daApprovare: number; conSegnalazioni: number; richiesteAssenza: number;
+  daCompletare: number; daApprovare: number; destinazioni: number; oreDaConfermare: number; richiesteAssenza: number;
   mancanti: { utente_id: number; data: string; minuti: number }[];
   manutenzioni: Impianto[]; scadenze: Scadenza[]; settimane: ({ utente_id: number } & Settimana)[];
 }
 export interface Oggi {
   oggi: string; minuti: number; previsti: number; voci: (VoceOre & { cliente: string })[]; daCompletare: BollettinoRiga[]; interventi: Intervento[];
   mancanti: { data: string; minuti: number }[]; picchetto: boolean; assenza: TipoAssenza | null; risposteAssenze: Assenza[]; scadenze: Scadenza[];
-  pranzo: LuogoPranzo | null; /** giorni lavorati a cavallo di mezzogiorno senza pranzo segnato */ pranziDaSegnare: string[];
+  pranzo: LuogoPranzo | null; pagatoDa: string; /** giorni lavorati a cavallo di mezzogiorno senza pranzo segnato */ pranziDaSegnare: string[];
   settimana: Settimana | null; mese: Totali; saldo: Saldo | null; meseDaConfermare: string | null;
 }
 

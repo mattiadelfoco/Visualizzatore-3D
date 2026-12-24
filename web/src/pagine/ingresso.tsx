@@ -24,11 +24,13 @@ export function Entra({ azienda, entrato }: { azienda: string; entrato: () => vo
   );
 }
 
-export function Configura({ fatto }: { fatto: () => void }) {
-  const [d, setD] = useState({ azienda: '', nome: '', cognome: '', username: '', password: '' });
+export function Configura({ fatto, serveCodice }: { fatto: () => void; serveCodice: boolean }) {
+  // Il link dato dall'installazione porta già il codice: /#codice=…
+  const [d, setD] = useState({ codice: /^#codice=([\w-]+)$/.exec(location.hash)?.[1] ?? '', azienda: '', nome: '', cognome: '', username: '', password: '' });
   const campo = (k: keyof typeof d, nome: string, p: object = {}, aiuto?: string) => <Campo nome={nome} aiuto={aiuto}>{(id) => <input id={id} required value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} {...p} />}</Campo>;
   return (
-    <Foglio titolo="Primo avvio" sotto="Crea l’accesso del titolare. Le altre persone le aggiungi dopo, da Personale." azione="Crea e inizia" invia={async () => { await chiama('POST', '/configura', d); fatto(); }}>
+    <Foglio titolo="Primo avvio" sotto="Crea l’accesso del titolare. Le altre persone le aggiungi dopo, da Personale." azione="Crea e inizia" invia={async () => { await chiama('POST', '/configura', d); if (location.hash) history.replaceState(null, '', '/'); fatto(); }}>
+      {serveCodice && campo('codice', 'Codice di avvio', { autoComplete: 'off', autoCapitalize: 'none' }, 'È scritto alla fine dell’installazione, sul server.')}
       {campo('azienda', 'Nome dell’azienda', { autoComplete: 'organization' })}{campo('nome', 'Nome', { autoComplete: 'given-name' })}{campo('cognome', 'Cognome', { autoComplete: 'family-name' })}
       {campo('username', 'Nome utente', { autoComplete: 'username', autoCapitalize: 'none' })}{campo('password', 'Password', { type: 'password', autoComplete: 'new-password', minLength: 8 }, 'Almeno 8 caratteri.')}
     </Foglio>

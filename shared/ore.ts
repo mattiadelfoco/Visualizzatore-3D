@@ -15,7 +15,7 @@ export interface DatiGiorno {
   /** orario personale, altrimenti vale quello aziendale */
   orario: number[] | null;
   picchetto?: boolean;
-  pranzo?: LuogoPranzo | null;
+  pranzo?: LuogoPranzo | null; pagatoDa?: string;
   /** bollettini di quel giorno non ancora confermati */
   inAttesa?: number;
   /** false se il rapporto di lavoro non copre quel giorno */
@@ -99,7 +99,7 @@ export function calcolaGiorno(g: DatiGiorno, imp: Impostazioni): Riga {
     festivi, notturni, serali, viaggio, scoperti: g.data < g.oggi ? scoperti : 0, sovrapposti,
     inizio: uniti.length ? daMinuti(uniti[0][0]) : null, fine: uniti.length ? daMinuti(Math.max(...uniti.map((t) => t[1]))) : null,
     pause: uniti.length ? pause + Math.max(...uniti.map((t) => t[1])) - uniti[0][0] - somma(uniti) : 0,
-    picchetto: !!g.picchetto, pranzo: g.pranzo ?? null, bollettini: [...new Set(g.voci.map((v) => v.bollettino_id).filter((x): x is number => x !== null))], inAttesa: g.inAttesa ?? 0,
+    picchetto: !!g.picchetto, pranzo: g.pranzo ?? null, pagatoDa: g.pranzo === 'ristorante' ? g.pagatoDa ?? '' : '', bollettini: [...new Set(g.voci.map((v) => v.bollettino_id).filter((x): x is number => x !== null))], inAttesa: g.inAttesa ?? 0,
   };
 }
 

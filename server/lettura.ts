@@ -25,6 +25,7 @@ export const SchemaLettura = z.object({
   tipo_lavoro: z.enum(Object.keys(TIPI_LAVORO) as [TipoLavoro, ...TipoLavoro[]]),
   descrizione: z.string().nullable().describe('lavoro eseguito'),
   pranzo: z.enum(Object.keys(LUOGHI_PRANZO) as [LuogoPranzo, ...LuogoPranzo[]]).nullable().describe('dove è stato fatto il pranzo, solo se il foglio dice il luogo; altrimenti null'),
+  pranzo_pagato_da: z.string().nullable().describe('chi ha pagato il pranzo al ristorante, solo se è scritto'),
   materiali: z.array(z.object({ descrizione: z.string(), quantita: z.number(), unita: z.string() })),
   firma_cliente: z.boolean().describe('true se c’è una firma nello spazio del cliente'),
   note: z.string().nullable(),
@@ -52,7 +53,7 @@ La foto è stata caricata da ${p.caricatoDa}. Persone che lavorano in azienda, u
 export interface Interpretazione {
   completa: boolean;
   data: string | null; numero_cartaceo: string; cliente_id: number | null; cliente_testo: string; indirizzo: string;
-  tipo_lavoro: TipoLavoro; descrizione: string; note: string; pranzo: LuogoPranzo | null; voci: VoceInput[]; materiali: Materiale[];
+  tipo_lavoro: TipoLavoro; descrizione: string; note: string; pranzo: LuogoPranzo | null; pagatoDa: string; voci: VoceInput[]; materiali: Materiale[];
   esito: EsitoLettura;
 }
 
@@ -116,7 +117,7 @@ export function interpreta(g: LetturaGrezza, ctx: { oggi: string; caricatoDa: nu
   return {
     completa: g.e_un_bollettino && !['data', 'ore', 'operai'].some((c) => incerti.has(c)),
     data, numero_cartaceo: g.numero?.trim() ?? '', cliente_testo, cliente_id: cliente_testo ? trovaCliente(cliente_testo, ctx.clienti) : null,
-    indirizzo: g.indirizzo?.trim() ?? '', tipo_lavoro: g.tipo_lavoro, descrizione: g.descrizione?.trim() ?? '', note: g.note?.trim() ?? '', pranzo: g.pranzo, voci,
+    indirizzo: g.indirizzo?.trim() ?? '', tipo_lavoro: g.tipo_lavoro, descrizione: g.descrizione?.trim() ?? '', note: g.note?.trim() ?? '', pranzo: g.pranzo, pagatoDa: (g.pranzo === 'ristorante' && g.pranzo_pagato_da?.trim()) || '', voci,
     materiali: g.materiali.filter((m) => m.descrizione.trim()).map((m) => ({ descrizione: m.descrizione.trim(), quantita: m.quantita > 0 ? m.quantita : 1, um: m.unita.trim() || 'pz', prezzo: null })),
     esito: { incerti: [...incerti], avvisi: g.e_un_bollettino ? avvisi : ['La foto non sembra un bollettino.', ...avvisi], nomiNonTrovati },
   };

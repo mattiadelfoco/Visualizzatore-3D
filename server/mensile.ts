@@ -19,9 +19,13 @@ export class Mensili {
   }
 
   /** Un pranzo per persona e per giorno, anche con più bollettini nello stesso giorno. */
-  segnaPranzo(utente: number, data: string, dove: LuogoPranzo | null) {
-    if (dove) this.db.run('INSERT INTO pranzi (utente_id, data, dove) VALUES (?,?,?) ON CONFLICT(utente_id, data) DO UPDATE SET dove = excluded.dove', utente, data, dove);
+  segnaPranzo(utente: number, data: string, dove: LuogoPranzo | null, pagatoDa = '') {
+    if (dove) this.db.run('INSERT INTO pranzi (utente_id, data, dove, pagato_da) VALUES (?,?,?,?) ON CONFLICT(utente_id, data) DO UPDATE SET dove = excluded.dove, pagato_da = excluded.pagato_da', utente, data, dove, dove === 'ristorante' ? pagatoDa : '');
     else this.db.run('DELETE FROM pranzi WHERE utente_id = ? AND data = ?', utente, data);
+  }
+
+  pranzo(utente: number, data: string): { dove: LuogoPranzo | null; pagato_da: string } {
+    return this.db.get<{ dove: LuogoPranzo; pagato_da: string }>('SELECT dove, pagato_da FROM pranzi WHERE utente_id = ? AND data = ?', utente, data) ?? { dove: null, pagato_da: '' };
   }
 
   /** Giorni dal–al, e le settimane che finiscono in quel periodo (anche se iniziano prima). */
@@ -31,7 +35,7 @@ export class Mensili {
     const voci = Map.groupBy(this.voci(aggiungiGiorni(inizio, -1), aggiungiGiorni(al, 1), utente), (v) => v.utente_id);
     const assenze = Map.groupBy(this.db.all<Assenza>("SELECT * FROM assenze WHERE stato = 'approvata' AND al >= ? AND dal <= ?", inizio, al), (a) => a.utente_id);
     const picchetto = Map.groupBy(this.db.all<{ utente_id: number; dal: string; al: string }>('SELECT * FROM picchetto WHERE al >= ? AND dal <= ?', inizio, al), (r) => r.utente_id);
-    const pranzi = new Map(this.db.all<{ utente_id: number; data: string; dove: LuogoPranzo }>('SELECT * FROM pranzi WHERE data BETWEEN ? AND ?', inizio, al).map((x) => [`${x.utente_id} ${x.data}`, x.dove]));
+    const pranzi = new Map(this.db.all<{ utente_id: number; data: string; dove: LuogoPranzo; pagato_da: string }>('SELECT * FROM pranzi WHERE data BETWEEN ? AND ?', inizio, al).map((x) => [`${x.utente_id} ${x.data}`, x]));
     const attesa = this.db.all<{ creato_da: number; data: string }>("SELECT creato_da, coalesce(data, substr(creato_il,1,10)) AS data FROM bollettini WHERE stato IN ('in_lettura','da_completare')");
     const utenti = this.db.all<RigaUtente>(`SELECT id, nome, cognome, colore, ruolo, attivo, matricola, orario, data_assunzione, data_cessazione, saldo_dal FROM utenti WHERE in_mensile = 1 ${utente ? 'AND id = ?' : ''} ORDER BY cognome, nome`, ...(utente ? [utente] : []));
 
@@ -44,7 +48,7 @@ export class Mensili {
           const vv = perGiorno.get(data) ?? [];
           return calcolaGiorno({
             data, oggi, voci: vv, orario, assenze: assenze.get(u.id) ?? [],
-            picchetto: picchetto.get(u.id)?.some((r) => r.dal <= data && r.al >= data), pranzo: pranzi.get(`${u.id} ${data}`) ?? null,
+            picchetto: picchetto.get(u.id)?.some((r) => r.dal <= data && r.al >= data), pranzo: pranzi.get(`${u.id} ${data}`)?.dove ?? null, pagatoDa: pranzi.get(`${u.id} ${data}`)?.pagato_da,
             inAttesa: attesa.filter((a) => a.creato_da === u.id && a.data === data).length,
             // Prima della data d'inizio dei saldi i giorni vuoti non sono ore mancanti: il programma non c'era ancora.
             inForza: (!u.data_assunzione || u.data_assunzione <= data) && (!u.data_cessazione || u.data_cessazione >= data) && (data >= u.saldo_dal || vv.length > 0),

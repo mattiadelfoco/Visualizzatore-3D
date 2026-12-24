@@ -75,7 +75,7 @@ async function avvia() {
   const oggi = servizi.oggi();
   const scoperto = (u: number) => { for (let g = aggiungiGiorni(oggi, -1), i = 0; i < 9; i++, g = aggiungiGiorni(g, -1)) if (giornoSettimana(g) < 5 && !festa(g) && !db.get('SELECT 1 FROM voci_ore WHERE utente_id = ? AND data = ?', u, g)) return g; return oggi; };
   const luca = scoperto(id('lbianchi')), a = (d: string) => `${+d.slice(8)}.${+d.slice(5, 7)}.${d.slice(2, 4)}`;
-  const base = { e_un_bollettino: true, ore_viaggio: null, note: null, incerti: [] as LetturaGrezza['incerti'] };
+  const base = { e_un_bollettino: true, ore_viaggio: null, note: null, pranzo_pagato_da: null as string | null, incerti: [] as LetturaGrezza['incerti'] };
   const fogli: { nome: string; foglio: Foglio; letto: LetturaGrezza }[] = [
     {
       nome: 'Giornata di Luca, che mancava',
@@ -84,8 +84,8 @@ async function avvia() {
     },
     {
       nome: 'Oggi in due, pranzo al ristorante',
-      foglio: { numero: '4183', data: a(oggi), cliente: 'Grotto dal Gino', luogo: 'Gordola', righe: [['Rossi', '10.30', '12.00'], ['Costa', '10.30', '12.00']], lavoro: 'Perdita scarico lavello cucina. Rifatto sifone e pulizia condotta', materiale: [['1', 'sifone inox'], ['3 m', 'tubo PE 50']], pranzo: 'ristorante', firma: 'G. Pini', gira: -1.1 },
-      letto: { ...base, numero: '4183', data: oggi, cliente: 'Grotto dal Gino', indirizzo: 'Gordola', operai: ['Rossi', 'Costa'].map((nome) => ({ nome, fasce: [{ inizio: '10:30', fine: '12:00' }], ore_totali: null })), tipo_lavoro: 'riparazione', descrizione: 'Perdita scarico lavello cucina. Rifatto sifone e pulizia condotta', pranzo: 'ristorante', materiali: [{ descrizione: 'Sifone inox', quantita: 1, unita: 'pz' }, { descrizione: 'Tubo PE 50', quantita: 3, unita: 'm' }], firma_cliente: true },
+      foglio: { numero: '4183', data: a(oggi), cliente: 'Grotto dal Gino', luogo: 'Gordola', righe: [['Rossi', '10.30', '12.00'], ['Costa', '10.30', '12.00']], lavoro: 'Perdita scarico lavello cucina. Rifatto sifone e pulizia condotta', materiale: [['1', 'sifone inox'], ['3 m', 'tubo PE 50']], pranzo: 'ristorante', pagatoDa: 'ditta', firma: 'G. Pini', gira: -1.1 },
+      letto: { ...base, numero: '4183', data: oggi, cliente: 'Grotto dal Gino', indirizzo: 'Gordola', operai: ['Rossi', 'Costa'].map((nome) => ({ nome, fasce: [{ inizio: '10:30', fine: '12:00' }], ore_totali: null })), tipo_lavoro: 'riparazione', descrizione: 'Perdita scarico lavello cucina. Rifatto sifone e pulizia condotta', pranzo: 'ristorante', pranzo_pagato_da: 'Ditta', materiali: [{ descrizione: 'Sifone inox', quantita: 1, unita: 'pz' }, { descrizione: 'Tubo PE 50', quantita: 3, unita: 'm' }], firma_cliente: true },
     },
     {
       nome: 'Orario illeggibile, chiede conferma',

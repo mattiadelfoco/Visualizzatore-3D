@@ -13,7 +13,7 @@ import { PaginaCruscotto, PaginaMensile, PaginaPiano } from './pagine/ufficio.ts
 import { Avvisi, Bottone, Caricamento, ContestoSessione, Link, useSessione, Vuoto, type Sessione } from './ui/base.tsx';
 import type { Cruscotto } from '../../shared/tipi.ts';
 
-type Entrata = { tipo: 'attesa' } | { tipo: 'errore'; testo: string } | { tipo: 'configura' } | { tipo: 'entra'; azienda: string } | { tipo: 'dentro' };
+type Entrata = { tipo: 'attesa' } | { tipo: 'errore'; testo: string } | { tipo: 'configura'; serveCodice: boolean } | { tipo: 'entra'; azienda: string } | { tipo: 'dentro' };
 
 export function App() {
   const { parti } = useRotta(), [e, setE] = useState<Entrata>({ tipo: 'attesa' }), dentroOra = useRef(false);
@@ -21,8 +21,8 @@ export function App() {
   const controlla = async () => {
     try { await chiama('GET', '/io'); setE({ tipo: 'dentro' }); rinfresca(); } catch (x) {
       if ((x as { stato?: number }).stato !== 401) { setE({ tipo: 'errore', testo: (x as Error).message }); return; }
-      const s = await chiama<{ daConfigurare: boolean; azienda: string }>('GET', '/stato').catch(() => ({ daConfigurare: false, azienda: '' }));
-      setE(s.daConfigurare ? { tipo: 'configura' } : { tipo: 'entra', azienda: s.azienda });
+      const s = await chiama<{ daConfigurare: boolean; serveCodice: boolean; azienda: string }>('GET', '/stato').catch(() => ({ daConfigurare: false, serveCodice: false, azienda: '' }));
+      setE(s.daConfigurare ? { tipo: 'configura', serveCodice: s.serveCodice } : { tipo: 'entra', azienda: s.azienda });
     }
   };
   useEffect(() => {
@@ -36,7 +36,7 @@ export function App() {
   if (parti[0] === 'invito' && parti[1]) dentro = <Invito token={parti[1]} fatto={() => void controlla()} />;
   else if (e.tipo === 'attesa') dentro = <Caricamento />;
   else if (e.tipo === 'errore') dentro = <main className="stretta"><Vuoto azione={<Bottone tono="primario" onClick={() => { setE({ tipo: 'attesa' }); void controlla(); }}>Riprova</Bottone>}>{e.testo}</Vuoto></main>;
-  else if (e.tipo === 'configura') dentro = <Configura fatto={() => void controlla()} />;
+  else if (e.tipo === 'configura') dentro = <Configura serveCodice={e.serveCodice} fatto={() => void controlla()} />;
   else if (e.tipo === 'entra') dentro = <Entra azienda={e.azienda} entrato={() => void controlla()} />;
   else dentro = <Dentro />;
   return <>{dentro}<Avvisi /></>;

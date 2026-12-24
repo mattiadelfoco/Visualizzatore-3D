@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { creaApi } from '../server/api.ts';
+import { apriDb } from '../server/node/sqlite.ts';
 import { bollettino, JPG, lettura, programma, voce } from './aiuto.ts';
 
 type P = Awaited<ReturnType<typeof programma>>;
@@ -76,6 +78,19 @@ describe('dalla foto al mensile', () => {
     await p.titolare('POST', `/bollettini/${r.dati.id}/annulla`);
     expect((await p.titolare('GET', '/interventi?dal=2026-12-21&al=2026-12-27')).dati[0].stato).toBe('pianificato');
     expect((await mese(mario.id)).totali.lavorati).toBe(0);
+  });
+});
+
+describe('primo avvio', () => {
+  it('con il codice di avvio, senza codice giusto nessuno diventa titolare', async () => {
+    const api = creaApi({ db: apriDb(':memory:'), file: { salva: async () => {}, leggi: async () => null }, lettore: { attivo: () => false, leggi: async () => { throw new Error(); } }, password: { cifra: async (x) => x, verifica: async () => true }, dopo: () => {}, adesso: () => new Date(), https: true, codiceAvvio: 'abcdef123456' });
+    const configura = async (codice?: string) => (await api.app.request('/configura', { method: 'POST', headers: { 'X-IdroOre': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ azienda: 'X', nome: 'X', cognome: 'X', username: 'capo', password: '12345678', codice }) })).status;
+    expect(await (await api.app.request('/stato')).json()).toMatchObject({ daConfigurare: true, serveCodice: true });
+    expect(await configura()).toBe(403);
+    expect(await configura('abcdef12345')).toBe(403);
+    expect(await configura('abcdef123456')).toBe(200);
+    expect(await configura('abcdef123456')).toBe(403);
+    expect(await (await api.app.request('/stato')).json()).toMatchObject({ daConfigurare: false, serveCodice: false });
   });
 });
 
@@ -221,11 +236,12 @@ describe('assenze, saldi e pranzi', () => {
     expect((await mario.chiama('GET', '/assenze/saldi')).dati[0].contatoreB.maturate).toBe(180);
   });
   it('il pranzo è uno al giorno: dal bollettino, dalla foto o con un tocco', async () => {
-    const b = bollettino({ voci: [voce(mario.id, '08:00', '12:00'), voce(luca.id, '08:00', '12:00')], pranzi: [{ utente_id: mario.id, dove: 'cantiere' }, { utente_id: luca.id, dove: 'ristorante' }] });
+    const b = bollettino({ voci: [voce(mario.id, '08:00', '12:00'), voce(luca.id, '08:00', '12:00')], pranzi: [{ utente_id: mario.id, dove: 'cantiere' }, { utente_id: luca.id, dove: 'ristorante', pagato_da: ' Ditta ' }] });
     const id = (await mario.chiama('POST', '/bollettini', b)).dati.id;
     await mario.chiama('POST', '/bollettini', bollettino({ voci: [voce(mario.id, '13:00', '17:00')], pranzi: [{ utente_id: mario.id, dove: 'cantiere' }] }));
     expect((await mese(mario.id)).totali.pranzi).toEqual({ cantiere: 1, ufficio: 0, ristorante: 0 });
-    expect((await mario.chiama('GET', `/bollettini/${id}`)).dati.pranzi).toEqual([{ utente_id: mario.id, dove: 'cantiere' }, { utente_id: luca.id, dove: 'ristorante' }]);
+    expect((await mario.chiama('GET', `/bollettini/${id}`)).dati.pranzi).toEqual([{ utente_id: mario.id, dove: 'cantiere', pagato_da: '' }, { utente_id: luca.id, dove: 'ristorante', pagato_da: 'Ditta' }]);
+    expect(await giorno(luca.id, '2026-12-22')).toMatchObject({ pranzo: 'ristorante', pagatoDa: 'Ditta' });
     expect((await mario.chiama('PUT', '/pranzo', { data: '2026-12-22', dove: 'ufficio' })).stato).toBe(200);
     expect((await giorno(mario.id, '2026-12-22')).pranzo).toBe('ufficio');
     expect((await mario.chiama('PUT', '/pranzo', { utente_id: luca.id, data: '2026-12-22', dove: null })).stato).toBe(403);
@@ -234,9 +250,14 @@ describe('assenze, saldi e pranzi', () => {
     p.stato.risposta = lettura({ data: '2026-12-22', pranzo: 'ristorante' });
     await p.carica(mario.chiama);
     expect((await giorno(mario.id, '2026-12-22')).pranzo).toBe('ufficio');
-    p.stato.risposta = lettura({ data: '2026-12-21', pranzo: 'ristorante' });
+    p.stato.risposta = lettura({ data: '2026-12-21', pranzo: 'ristorante', pranzo_pagato_da: 'Cliente' });
     await p.carica(mario.chiama, JPG(9));
-    expect((await giorno(mario.id, '2026-12-21')).pranzo).toBe('ristorante');
+    expect(await giorno(mario.id, '2026-12-21')).toMatchObject({ pranzo: 'ristorante', pagatoDa: 'Cliente' });
+    // Chi paga conta solo al ristorante.
+    await mario.chiama('PUT', '/pranzo', { data: '2026-12-21', dove: 'ristorante', pagato_da: 'Mario' });
+    expect((await giorno(mario.id, '2026-12-21')).pagatoDa).toBe('Mario');
+    await mario.chiama('PUT', '/pranzo', { data: '2026-12-21', dove: 'cantiere', pagato_da: 'Mario' });
+    expect(await giorno(mario.id, '2026-12-21')).toMatchObject({ pranzo: 'cantiere', pagatoDa: '' });
   });
   it('rifiuta un numero AVS sbagliato e sistema quello giusto', async () => {
     const u = (await p.titolare('GET', '/utenti')).dati.find((x: any) => x.id === mario.id);
@@ -255,5 +276,78 @@ describe('esportazioni e schermate', () => {
     for (const u of ['/cruscotto', '/oggi', '/report?dal=2026-12-01&al=2026-12-31', '/registro', '/assenze', '/scadenze', '/commesse', '/picchetto', '/movimenti', '/mezzi', '/impostazioni']) expect((await p.titolare('GET', u)).stato, u).toBe(200);
     expect((await mario.chiama('GET', '/oggi')).dati.mancanti[0].data).toBe('2026-12-09');
     expect((await p.titolare('GET', '/report?dal=2026-12-01&al=2026-12-31')).dati.perCliente[0]).toMatchObject({ nome: 'Caffè “Città”', minuti: 660, materiali: 6 });
+  });
+});
+
+describe('appuntamenti e destinazioni', () => {
+  const piano = async () => (await p.titolare('GET', '/interventi?dal=2026-12-21&al=2026-12-27')).dati;
+  const daConfermare = async () => (await p.titolare('GET', '/da-confermare')).dati;
+  const nuovo = async (x = {}) => (await p.titolare('POST', '/interventi', { data: '2026-12-23', cliente_testo: 'Fam. Conti', indirizzo: 'Via Roma 1, Lugano', telefono: '091 900 00 00', contatto: 'Sig.ra Conti', tecnici: [mario.id], ...x })).dati.id as number;
+
+  it('il tecnico cambia la destinazione: vale subito, l’ufficio la conferma o rimette quella di prima', async () => {
+    const id = await nuovo(), d = { cliente_id: null, cliente_testo: 'Fam. Conti', contatto: 'Portinaio', telefono: '079 1', nota: 'Hanno traslocato' };
+    expect((await luca.chiama('PUT', `/destinazioni/${id}`, { ...d, indirizzo: 'Altrove' })).stato).toBe(404);
+    expect((await mario.chiama('PUT', `/destinazioni/${id}`, { ...d, indirizzo: 'Via Milano 2, Lugano' })).stato).toBe(200);
+    await mario.chiama('PUT', `/destinazioni/${id}`, { ...d, indirizzo: 'Via Milano 4, Lugano' });
+    expect((await mario.chiama('GET', '/oggi')).dati.interventi[0]).toMatchObject({ indirizzo: 'Via Milano 4, Lugano', contatto: 'Portinaio' });
+    expect((await daConfermare()).destinazioni[0]).toMatchObject({ id, modifica: { da: mario.id, nuovo: false, nota: 'Hanno traslocato', prima: { indirizzo: 'Via Roma 1, Lugano', contatto: 'Sig.ra Conti' } } });
+    expect((await p.titolare('GET', '/cruscotto')).dati.destinazioni).toBe(1);
+    expect((await mario.chiama('POST', `/destinazioni/${id}/conferma`)).stato).toBe(403);
+    await p.titolare('POST', `/destinazioni/${id}/ripristina`);
+    expect((await piano())[0]).toMatchObject({ indirizzo: 'Via Roma 1, Lugano', telefono: '091 900 00 00', modifica: null });
+    await mario.chiama('PUT', `/destinazioni/${id}`, { ...d, indirizzo: 'Via Milano 4, Lugano' });
+    await p.titolare('POST', `/destinazioni/${id}/conferma`);
+    expect((await piano())[0]).toMatchObject({ indirizzo: 'Via Milano 4, Lugano', modifica: null });
+    expect((await daConfermare()).destinazioni).toEqual([]);
+  });
+  it('se il tecnico rimette la destinazione di prima non c’è niente da confermare', async () => {
+    const id = await nuovo(), d = { cliente_id: null, cliente_testo: 'Fam. Conti', contatto: 'Sig.ra Conti', telefono: '091 900 00 00' };
+    await mario.chiama('PUT', `/destinazioni/${id}`, { ...d, indirizzo: 'Via Sbagliata' });
+    await mario.chiama('PUT', `/destinazioni/${id}`, { ...d, indirizzo: 'Via Roma 1, Lugano' });
+    expect((await piano())[0].modifica).toBeNull();
+  });
+  it('il tecnico aggiunge una destinazione; l’invio ripetuto non la doppia; l’ufficio può toglierla', async () => {
+    const d = { uuid: 'destinazione-1', data: '2026-12-23', ora: '15:00', cliente_testo: 'Bar Sport', indirizzo: 'Piazza 3, Bellinzona', telefono: '091 800 00 00', descrizione: 'Chiamata al volo' };
+    const a = await mario.chiama('POST', '/destinazioni', d), b = await mario.chiama('POST', '/destinazioni', d);
+    expect(a.stato).toBe(201);
+    expect(b.dati.id).toBe(a.dati.id);
+    expect((await mario.chiama('POST', '/destinazioni', { data: '2026-12-23' })).stato).toBe(400);
+    expect(await piano()).toMatchObject([{ cliente: 'Bar Sport', tecnici: [mario.id], creato_da: mario.id, modifica: { nuovo: true, prima: null } }]);
+    await p.titolare('POST', `/destinazioni/${a.dati.id}/ripristina`);
+    expect(await piano()).toEqual([]);
+  });
+  it('le foto dell’appuntamento le vede chi ci va e l’ufficio, e non si doppiano', async () => {
+    const id = await nuovo();
+    const manda = (f: Awaited<ReturnType<P['tecnico']>>['chiama'], n: number) => { const x = new FormData(); x.append('foto', new Blob([JPG(n) as BlobPart], { type: 'image/jpeg' }), 'x.jpg'); return f('POST', `/interventi/${id}/foto`, x); };
+    expect((await manda(mario.chiama, 1)).stato).toBe(200);
+    await manda(mario.chiama, 1);
+    expect((await manda(luca.chiama, 2)).stato).toBe(404);
+    const { foto } = (await piano())[0];
+    expect(foto).toHaveLength(1);
+    expect((await p.titolare('GET', `/foto-interventi/${foto[0].id}`)).stato).toBe(200);
+    expect((await luca.chiama('GET', `/foto-interventi/${foto[0].id}`)).stato).toBe(404);
+    expect((await mario.chiama('DELETE', `/foto-interventi/${foto[0].id}`)).stato).toBe(200);
+  });
+  it('l’ufficio salva in anagrafica il cliente scritto a mano', async () => {
+    await nuovo({ salva_cliente: true });
+    expect((await p.titolare('GET', '/clienti')).dati[0]).toMatchObject({ nome: 'Fam. Conti', indirizzo: 'Via Roma 1, Lugano', telefono: '091 900 00 00' });
+    expect((await piano())[0]).toMatchObject({ cliente: 'Fam. Conti', cliente_testo: '' });
+  });
+  it('un solo elenco con tutto quello che c’è da confermare', async () => {
+    const id = await nuovo();
+    const b = await mario.chiama('POST', '/bollettini', bollettino({ intervento_id: id, indirizzo: 'Via Verdi 9, Lugano', voci: [voce(mario.id, '08:00', '12:00')], pranzi: [{ utente_id: mario.id, dove: 'ristorante', pagato_da: 'Ditta' }] }));
+    const o = { data: '2026-12-22', note: 'Furgone', uuid: 'ore-uno-1', ...voce(mario.id, '13:00', '14:00') };
+    const x = await mario.chiama('POST', '/ore', o);
+    expect((await mario.chiama('POST', '/ore', o)).dati.id).toBe(x.dati.id);
+    const d = await daConfermare();
+    expect(d.bollettini).toMatchObject([{ id: b.dati.id, indirizzo: 'Via Verdi 9, Lugano', pranzi: [{ dove: 'ristorante', pagato_da: 'Ditta' }], voci: [{ minuti: 240 }] }]);
+    expect(d.bollettini[0].segnalazioni.map((s: any) => s.testo)).toContain('Destinazione cambiata: l’appuntamento era in Via Roma 1, Lugano');
+    expect(d.ore).toMatchObject([{ id: x.dati.id, note: 'Furgone' }]);
+    expect((await mario.chiama('GET', '/da-confermare')).stato).toBe(403);
+    await p.titolare('POST', '/bollettini/approva', { ids: [b.dati.id] });
+    await p.titolare('POST', '/ore/conferma', { ids: [x.dati.id] });
+    expect(await daConfermare()).toEqual({ bollettini: [], destinazioni: [], ore: [] });
+    // Le ore contavano già prima della conferma.
+    expect((await giorno(mario.id, '2026-12-22')).lavorati).toBe(300);
   });
 });

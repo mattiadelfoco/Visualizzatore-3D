@@ -101,6 +101,21 @@ const MIGRAZIONI = [
   CREATE TABLE registro (id INTEGER PRIMARY KEY, quando TEXT NOT NULL, utente_id INTEGER, azione TEXT NOT NULL, oggetto TEXT NOT NULL, oggetto_id INTEGER, dettagli TEXT);
   CREATE INDEX registro_oggetto ON registro(oggetto, oggetto_id);
   `,
+  `
+  ALTER TABLE pranzi ADD COLUMN pagato_da TEXT NOT NULL DEFAULT '';
+  ALTER TABLE voci_ore ADD COLUMN client_uuid TEXT;
+  ALTER TABLE voci_ore ADD COLUMN da_confermare INTEGER NOT NULL DEFAULT 0;
+  CREATE UNIQUE INDEX voci_ore_uuid ON voci_ore(client_uuid) WHERE client_uuid IS NOT NULL;
+  ALTER TABLE interventi ADD COLUMN contatto TEXT NOT NULL DEFAULT '';
+  ALTER TABLE interventi ADD COLUMN creato_da INTEGER REFERENCES utenti(id);
+  ALTER TABLE interventi ADD COLUMN modifica TEXT;
+  ALTER TABLE interventi ADD COLUMN client_uuid TEXT;
+  CREATE UNIQUE INDEX interventi_uuid ON interventi(client_uuid) WHERE client_uuid IS NOT NULL;
+  CREATE TABLE foto_interventi (
+    id INTEGER PRIMARY KEY, intervento_id INTEGER NOT NULL REFERENCES interventi(id) ON DELETE CASCADE, utente_id INTEGER NOT NULL REFERENCES utenti(id),
+    mime TEXT NOT NULL, chiave TEXT NOT NULL, sha256 TEXT NOT NULL, creato_il TEXT NOT NULL, UNIQUE (intervento_id, sha256)
+  );
+  `,
 ];
 
 export function preparaDb(db: Db): void {

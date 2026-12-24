@@ -1,5 +1,5 @@
 // Disegna i bollettini di prova come foto: fogli compilati a mano, con le date di questi giorni.
-export interface Foglio { numero: string; data: string; cliente: string; luogo: string; righe: [string, string, string][]; lavoro: string; materiale: [string, string][]; pranzo: 'cantiere' | 'ufficio' | 'ristorante' | null; firma: string; gira: number }
+export interface Foglio { numero: string; data: string; cliente: string; luogo: string; righe: [string, string, string][]; lavoro: string; materiale: [string, string][]; pranzo: 'cantiere' | 'ufficio' | 'ristorante' | null; pagatoDa?: string; firma: string; gira: number }
 
 const L = 1100, A = 1450, BIRO = '#1d2f8f', GRIGIO = '#5d6480', RIGA = '#8c93ad';
 
@@ -48,6 +48,7 @@ export async function disegna(f: Foglio): Promise<Blob> {
 
   stampa('Pranzo', 44, 1040, 20);
   (['cantiere', 'ufficio', 'ristorante'] as const).forEach((p, i) => { const x = 136 + i * 170; riquadro(x, 1022, 22, 22); stampa(p, x + 32, 1040, 20); if (f.pranzo === p) mano('x', x + 1, 1044, undefined, 54); });
+  if (f.pagatoDa) { stampa('pagato da', 508, 1084, 20); mano(f.pagatoDa, 606, 1088, 220, 44); }
   stampa('Firma cliente', 44, 1180); linea(44, 1192, 420, 1192);
   if (f.firma) {
     mano(f.firma, 170, 1182, 240, 58);

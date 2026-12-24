@@ -16,6 +16,8 @@ import { apriDb } from './sqlite.ts';
 const DATI = resolve(process.env.DATI ?? './dati');
 const PORTA = Number(process.env.PORTA ?? process.env.PORT ?? 3000);
 const HTTPS = process.env.HTTPS === '1';
+const CODICE = process.env.CODICE_AVVIO?.trim() || undefined;
+if (CODICE && CODICE.length < 12) { console.error('CODICE_AVVIO è troppo corto: servono almeno 12 caratteri.'); process.exit(1); }
 const FOTO = join(DATI, 'foto'), COPIE = join(DATI, 'copie');
 for (const d of [FOTO, COPIE]) mkdirSync(d, { recursive: true });
 
@@ -47,6 +49,7 @@ const piattaforma: Piattaforma = {
   dopo: (fn) => { setImmediate(() => void fn().catch((e) => console.error(e))); },
   adesso: () => new Date(),
   https: HTTPS,
+  codiceAvvio: CODICE,
 };
 
 const { app: api, bollettini, servizi } = creaApi(piattaforma);

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { aggiungiGiorni, aggiungiMesi, dataBreve, dataValida, giorniTra, orarioValido, ore } from '../shared/date.ts';
 import { festivo } from '../shared/festivita.ts';
 import { calcolaGiorno, minutiVoce } from '../shared/ore.ts';
-import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, TIPI_ORA, type Bollettino, type BollettinoRiga, type LuogoPranzo, type Segnalazione, type TipoAssenza, type TipoLavoro, type TipoOra, type VoceOre } from '../shared/tipi.ts';
+import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, TIPI_ORA, type Bollettino, type BollettinoRiga, type DaConfermare, type LuogoPranzo, type Segnalazione, type TipoAssenza, type TipoLavoro, type TipoOra, type VoceOre } from '../shared/tipi.ts';
 import { casuale, Errore, eUfficio, sha256, type Servizi, type UtenteCorrente } from './contesto.ts';
 import { tx, type Valore } from './db.ts';
 import { interpreta, istruzioni } from './lettura.ts';
@@ -20,7 +20,7 @@ export const zBollettino = z.object({
   indirizzo: z.string().trim().max(300).default(''), commessa_id: z.number().int().nullable().default(null), impianto_id: z.number().int().nullable().default(null), intervento_id: z.number().int().nullable().default(null),
   tipo_lavoro: z.enum(Object.keys(TIPI_LAVORO) as [TipoLavoro, ...TipoLavoro[]]), descrizione: z.string().trim().max(4000).default(''), note: z.string().trim().max(4000).default(''),
   /** dove ha pranzato ognuno; chi non è nell'elenco resta com'era */
-  pranzi: z.array(z.object({ utente_id: z.number().int(), dove: z.enum(Object.keys(LUOGHI_PRANZO) as [LuogoPranzo, ...LuogoPranzo[]]).nullable() })).max(60).default([]), firmatario: z.string().trim().max(120).default(''),
+  pranzi: z.array(z.object({ utente_id: z.number().int(), dove: z.enum(Object.keys(LUOGHI_PRANZO) as [LuogoPranzo, ...LuogoPranzo[]]).nullable(), pagato_da: z.string().trim().max(120).default('') })).max(60).default([]), firmatario: z.string().trim().max(120).default(''),
   voci: z.array(zVoce).min(1, 'Aggiungi almeno una persona con le sue ore').max(60),
   materiali: z.array(z.object({ descrizione: z.string().trim().min(1).max(300), quantita: z.number().positive().max(100000), um: z.string().trim().max(12).default('pz'), prezzo: z.number().min(0).nullable().default(null) })).max(200).default([]),
   /** firma disegnata sullo schermo, PNG in data URL */
@@ -29,6 +29,7 @@ export const zBollettino = z.object({
 export type BollettinoInput = z.infer<typeof zBollettino>;
 
 const MIME: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+const senzaSpazi = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 export const MAX_FOTO = 12 * 1024 * 1024;
 
 /** Il tipo si decide dai primi byte, non da ciò che dichiara il telefono. */
@@ -75,13 +76,21 @@ export class Bollettini {
     return { righe: righe.map((r) => this.riga(r)), totale };
   }
 
+  /** Quello che l'ufficio deve guardare, con tutto quello che serve per confermare senza aprire ogni bollettino. */
+  daConfermare(): DaConfermare['bollettini'] {
+    return this.db.all("SELECT b.*, c.nome AS c_nome FROM bollettini b LEFT JOIN clienti c ON c.id = b.cliente_id WHERE b.stato IN ('in_lettura','da_completare','registrato') ORDER BY b.data IS NOT NULL, b.data DESC, b.id DESC LIMIT 300").map((r) => {
+      const riga = this.riga(r), voci = this.db.all<VoceOre>('SELECT * FROM voci_ore WHERE bollettino_id = ? ORDER BY utente_id, inizio, id', r.id);
+      return { ...riga, indirizzo: r.indirizzo, note: r.note, voci, pranzi: r.data ? riga.operai.map((utente_id) => ({ utente_id, ...this.men.pranzo(utente_id, r.data) })) : [], foto: this.db.all<{ id: number }>("SELECT id FROM allegati WHERE bollettino_id = ? AND tipo <> 'firma' ORDER BY tipo <> 'bollettino', id", r.id).map((x) => x.id) };
+    });
+  }
+
   private riga(r: Record<string, any>): BollettinoRiga {
     const voci = this.db.all<VoceOre>('SELECT * FROM voci_ore WHERE bollettino_id = ? ORDER BY utente_id, inizio, id', r.id);
     return {
       id: r.id, numero: numero(r as any), numero_cartaceo: r.numero_cartaceo, data: r.data, stato: r.stato, origine: r.origine, cliente_id: r.cliente_id, cliente: r.c_nome ?? r.cliente_testo,
       tipo_lavoro: r.tipo_lavoro, descrizione: r.descrizione, minuti: voci.reduce((s, v) => s + v.minuti, 0), operai: [...new Set(voci.map((v) => v.utente_id))],
       creato_da: r.creato_da, creato_il: r.creato_il,
-      foto_id: this.db.get<{ id: number }>("SELECT id FROM allegati WHERE bollettino_id = ? AND tipo = 'bollettino' ORDER BY id LIMIT 1", r.id)?.id ?? null,
+      foto_id: this.db.get<{ id: number }>("SELECT id FROM allegati WHERE bollettino_id = ? AND tipo <> 'firma' ORDER BY tipo <> 'bollettino', id LIMIT 1", r.id)?.id ?? null,
       segnalazioni: this.segnalazioni(r, voci),
     };
   }
@@ -93,7 +102,7 @@ export class Bollettini {
     const voci = this.db.all<VoceOre>('SELECT * FROM voci_ore WHERE bollettino_id = ? ORDER BY utente_id, inizio, id', id);
     return {
       ...this.riga(r), cliente_testo: r.cliente_testo, indirizzo: r.indirizzo, commessa_id: r.commessa_id, impianto_id: r.impianto_id, intervento_id: r.intervento_id, note: r.note,
-      pranzi: voci.length && r.data ? [...new Set(voci.map((v) => v.utente_id))].map((utente_id) => ({ utente_id, dove: this.db.get<{ dove: LuogoPranzo }>('SELECT dove FROM pranzi WHERE utente_id = ? AND data = ?', utente_id, r.data)?.dove ?? null })) : [], firmatario: r.firmatario, approvato_da: r.approvato_da, approvato_il: r.approvato_il,
+      pranzi: voci.length && r.data ? [...new Set(voci.map((v) => v.utente_id))].map((utente_id) => ({ utente_id, ...this.men.pranzo(utente_id, r.data) })) : [], firmatario: r.firmatario, approvato_da: r.approvato_da, approvato_il: r.approvato_il,
       voci,
       materiali: this.db.all('SELECT descrizione, quantita, um, prezzo FROM materiali WHERE bollettino_id = ? ORDER BY id', id),
       allegati: this.db.all('SELECT id, tipo, mime FROM allegati WHERE bollettino_id = ? ORDER BY id', id),
@@ -130,6 +139,10 @@ export class Bollettini {
     if (festivo(b.data, imp.orario.festePagate)) out.push({ livello: 'info', testo: 'Lavoro di domenica o in un giorno festivo' });
     if (b.numero_cartaceo && this.db.get("SELECT 1 FROM bollettini WHERE numero_cartaceo = ? AND id <> ? AND stato <> 'annullato' AND data BETWEEN ? AND ?", b.numero_cartaceo, b.id, aggiungiGiorni(b.data, -60), aggiungiGiorni(b.data, 60)))
       out.push({ livello: 'attenzione', testo: `Il numero ${b.numero_cartaceo} è già su un altro bollettino` });
+    // Il tecnico è andato altrove rispetto all'appuntamento. Non vale per le foto: lì l'indirizzo può essere solo letto male.
+    const app = b.intervento_id && b.origine !== 'foto' ? this.db.get('SELECT i.indirizzo, c.indirizzo AS c_ind, c.citta AS c_citta FROM interventi i LEFT JOIN clienti c ON c.id = i.cliente_id WHERE i.id = ?', b.intervento_id) : null;
+    const previsto = app ? app.indirizzo || [app.c_ind, app.c_citta].filter(Boolean).join(', ') : '';
+    if (previsto && b.indirizzo && senzaSpazi(previsto) !== senzaSpazi(b.indirizzo)) out.push({ livello: 'attenzione', testo: `Destinazione cambiata: l’appuntamento era in ${previsto}` });
     if (!b.cliente_id) out.push({ livello: 'info', testo: b.cliente_testo ? `“${b.cliente_testo}” non è in anagrafica` : 'Manca il cliente' });
     if (lettura?.avvisi?.includes('Manca la firma del cliente.')) out.push({ livello: 'info', testo: 'Manca la firma del cliente' });
     const ritardo = giorniTra(b.data, b.creato_il.slice(0, 10));
@@ -175,7 +188,7 @@ export class Bollettini {
     for (const v of d.voci) if (v.minuti > 0) this.db.run('INSERT INTO voci_ore (utente_id, data, tipo, inizio, fine, pausa_min, minuti, bollettino_id) VALUES (?,?,?,?,?,?,?,?)', v.utente_id, d.data, v.tipo, v.inizio, v.fine, v.pausa_min, v.minuti, id);
     // Se il bollettino cambia giorno, il pranzo non resta su un giorno rimasto vuoto.
     if (prima && prima !== d.data) for (const p of persone) this.db.run('DELETE FROM pranzi WHERE utente_id = ? AND data = ? AND NOT EXISTS (SELECT 1 FROM voci_ore v WHERE v.utente_id = pranzi.utente_id AND v.data = pranzi.data)', p.utente_id, prima);
-    for (const p of d.pranzi) if (d.voci.some((v) => v.utente_id === p.utente_id)) this.men.segnaPranzo(p.utente_id, d.data, p.dove);
+    for (const p of d.pranzi) if (d.voci.some((v) => v.utente_id === p.utente_id)) this.men.segnaPranzo(p.utente_id, d.data, p.dove, p.pagato_da);
     this.db.run('DELETE FROM materiali WHERE bollettino_id = ?', id);
     for (const m of d.materiali) this.db.run('INSERT INTO materiali (bollettino_id, descrizione, quantita, um, prezzo) VALUES (?,?,?,?,?)', id, m.descrizione, m.quantita, m.um || 'pz', m.prezzo);
   }
@@ -208,7 +221,7 @@ export class Bollettini {
 
   async modifica(id: number, io: UtenteCorrente, d: BollettinoInput): Promise<void> {
     const prima = this.dettaglio(id, io);
-    if (!prima.modificabile) throw new Errore(prima.mese_chiuso ? 409 : 403, prima.mese_chiuso ? 'Il mese è chiuso.' : prima.stato === 'approvato' ? 'L’ufficio l’ha già approvato: per correggerlo chiama l’ufficio.' : 'Non puoi modificare questo bollettino.');
+    if (!prima.modificabile) throw new Errore(prima.mese_chiuso ? 409 : 403, prima.mese_chiuso ? 'Il mese è chiuso.' : prima.stato === 'approvato' ? 'L’ufficio l’ha già confermato: per correggerlo chiama l’ufficio.' : 'Non puoi modificare questo bollettino.');
     this.controllaDate(io, d.data);
     this.controllaVoci(d.voci);
     tx(this.db, () => {
@@ -232,13 +245,19 @@ export class Bollettini {
     await this.allega(id, 'firma', dati);
   }
 
-  private async allega(id: number, tipo: string, dati: Uint8Array): Promise<void> {
+  /** Controlla la foto e la mette al sicuro; la riga nel database la scrive chi chiama. */
+  async archivia(dati: Uint8Array): Promise<{ mime: string; chiave: string; sha: string }> {
     const mime = tipoImmagine(dati);
     if (!mime) throw new Errore(400, 'Il file non è una foto (JPG, PNG o WebP).');
     if (dati.length > MAX_FOTO) throw new Errore(413, 'La foto è troppo pesante (massimo 12 MB).');
     const chiave = `${this.s.oggi().slice(0, 7)}/${casuale(16)}.${MIME[mime]}`;
     await this.s.p.file.salva(chiave, dati, mime);
-    this.db.run('INSERT INTO allegati (bollettino_id, tipo, mime, chiave, sha256, creato_il) VALUES (?,?,?,?,?,?)', id, tipo, mime, chiave, await sha256(dati), this.s.ora());
+    return { mime, chiave, sha: await sha256(dati) };
+  }
+
+  private async allega(id: number, tipo: string, dati: Uint8Array): Promise<void> {
+    const f = await this.archivia(dati);
+    this.db.run('INSERT INTO allegati (bollettino_id, tipo, mime, chiave, sha256, creato_il) VALUES (?,?,?,?,?,?)', id, tipo, f.mime, f.chiave, f.sha, this.s.ora());
   }
 
   async creaDaFoto(io: UtenteCorrente, uuid: string | null, foto: Uint8Array[], interventoId: number | null): Promise<{ id: number; giaCaricato: boolean }> {
@@ -268,7 +287,8 @@ export class Bollettini {
 
   async aggiungiFoto(id: number, io: UtenteCorrente, foto: Uint8Array[]): Promise<void> {
     if (!this.dettaglio(id, io).modificabile) throw new Errore(403, 'Non puoi modificare questo bollettino.');
-    for (const f of foto.slice(0, 6)) await this.allega(id, 'lavoro', f);
+    // Se l'invio si ripete perché la rete è caduta a metà, le foto già arrivate non si doppiano.
+    for (const f of foto.slice(0, 12)) if (!this.db.get('SELECT 1 FROM allegati WHERE bollettino_id = ? AND sha256 = ?', id, await sha256(f))) await this.allega(id, 'lavoro', f);
     this.s.annota(io, 'foto aggiunta', 'bollettino', id);
   }
 
@@ -311,7 +331,7 @@ export class Bollettini {
           indirizzo: (daAgenda && b.indirizzo) || r.indirizzo, commessa_id: b.commessa_id, impianto_id: b.impianto_id, intervento_id: b.intervento_id,
           tipo_lavoro: daAgenda ? b.tipo_lavoro : r.tipo_lavoro, descrizione: r.descrizione, note: r.note, 
           // Il pranzo già segnato a mano vince su quello letto dalla foto.
-          pranzi: r.pranzo && r.data ? r.voci.filter((v) => !this.db.get('SELECT 1 FROM pranzi WHERE utente_id = ? AND data = ?', v.utente_id, r.data)).map((v) => ({ utente_id: v.utente_id, dove: r.pranzo })) : [], firmatario: '', voci: r.voci, materiali: r.materiali,
+          pranzi: r.pranzo && r.data ? r.voci.filter((v) => !this.db.get('SELECT 1 FROM pranzi WHERE utente_id = ? AND data = ?', v.utente_id, r.data)).map((v) => ({ utente_id: v.utente_id, dove: r.pranzo, pagato_da: r.pagatoDa })) : [], firmatario: '', voci: r.voci, materiali: r.materiali,
         });
         if (!r.data) this.db.run('UPDATE bollettini SET data = NULL WHERE id = ?', id);
         const registra = r.completa && imp.bollettini.registrazioneAutomatica;

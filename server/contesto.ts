@@ -23,6 +23,8 @@ export interface Piattaforma {
   dopo(fn: () => Promise<void>): void;
   adesso(): Date;
   https: boolean;
+  /** se c'è, serve per creare il primo titolare: così un estraneo che trova l'indirizzo non arriva prima */
+  codiceAvvio?: string;
   demo?: { utente(): number };
 }
 

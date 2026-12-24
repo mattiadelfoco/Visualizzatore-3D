@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { aggiungiGiorni, aggiungiMesi, dataBreve, giorniTra, lunediDi, orarioValido } from '../shared/date.ts';
 import { avsValido, formattaAvs, giornataIncompleta, pranzoAtteso, totalizza } from '../shared/ore.ts';
 import { FESTE, type ChiaveFesta } from '../shared/festivita.ts';
-import { LUOGHI_PRANZO, MODELLI_AI, PERMESSI, TIPI_ASSENZA, TIPI_LAVORO, TIPI_ORA, nomeCompleto, type Cruscotto, type Impianto, type Intervento, type LuogoPranzo, type Oggi, type Permesso, type Report, type Riga, type Scadenza, type TipoAssenza, type TipoLavoro, type TipoOra, type VoceOre } from '../shared/tipi.ts';
+import { LUOGHI_PRANZO, MODELLI_AI, PERMESSI, TIPI_ASSENZA, TIPI_LAVORO, TIPI_ORA, nomeCompleto, type Cruscotto, type DaConfermare, type Destinazione, type Impianto, type Intervento, type LuogoPranzo, type ModificaDestinazione, type Oggi, type Permesso, type Report, type Riga, type Scadenza, type TipoAssenza, type TipoLavoro, type TipoOra, type VoceOre } from '../shared/tipi.ts';
 import { Bollettini, MAX_FOTO, zBollettino, zData, zVoce } from './bollettini.ts';
 import { casuale, Errore, eUfficio, idDa, Servizi, sha256, soloTitolare, soloUfficio, type C, type Env, type Piattaforma, type UtenteCorrente } from './contesto.ts';
 import { preparaDb, tx, type Valore } from './db.ts';
@@ -35,16 +35,21 @@ const zCliente = z.object({ nome: pieno('Scrivi il nome del cliente'), tipo: z.e
 const zImpianto = z.object({ cliente_id: z.number().int(), tipo: pieno('Scrivi il tipo di impianto'), marca: testo(), modello: testo(), matricola: testo(), ubicazione: testo(), installato_il: zData.nullable().default(null), periodicita_mesi: z.number().int().min(1).max(240).nullable().default(null), ultima_manutenzione: zData.nullable().default(null), prossima_manutenzione: zData.nullable().default(null), note: testo(4000) });
 const zCommessa = z.object({ codice: pieno('Scrivi il codice', 40), descrizione: pieno('Scrivi la descrizione'), cliente_id: idO, indirizzo: testo(), stato: z.enum(['aperta', 'chiusa']).default('aperta'), ore_preventivate: z.number().min(0).nullable().default(null) });
 const zIntervento = z.object({
-  data: zData, ora: z.string().refine(orarioValido, 'Orario non valido').nullable().default(null), durata_min: z.number().int().min(15).max(1440).default(60), cliente_id: idO, cliente_testo: testo(), indirizzo: testo(), telefono: testo(60), impianto_id: idO, commessa_id: idO,
+  data: zData, ora: z.string().refine(orarioValido, 'Orario non valido').nullable().default(null), durata_min: z.number().int().min(15).max(1440).default(60), cliente_id: idO, cliente_testo: testo(), indirizzo: testo(), telefono: testo(60), contatto: testo(120), impianto_id: idO, commessa_id: idO,
   tipo_lavoro: z.enum(Object.keys(TIPI_LAVORO) as [TipoLavoro, ...TipoLavoro[]]).default('riparazione'), descrizione: testo(2000), urgente: z.boolean().default(false), stato: z.enum(['pianificato', 'fatto', 'annullato']).default('pianificato'), tecnici: z.array(z.number().int()).max(20).default([]),
+  /** il cliente scritto a mano entra anche in anagrafica, con via e telefono */
+  salva_cliente: z.boolean().default(false),
 });
+const zDestinazione = z.object({ cliente_id: idO, cliente_testo: testo(), indirizzo: testo(), contatto: testo(120), telefono: testo(60), nota: testo(500) });
+/** L'appuntamento che un tecnico si aggiunge da solo. */
+const zDestinazioneNuova = zDestinazione.extend({ uuid: z.string().optional(), data: zData, ora: zIntervento.shape.ora, descrizione: testo(2000), tipo_lavoro: zIntervento.shape.tipo_lavoro });
 const zMezzo = z.object({ targa: pieno('Scrivi la targa', 20), modello: testo(), utente_id: idO, note: testo(2000), attivo: z.boolean().default(true) });
 const zScadenza = z.object({ utente_id: idO, mezzo_id: idO, tipo: pieno('Scrivi il tipo'), descrizione: testo(), scade_il: zData, fatta: z.boolean().default(false), note: testo(2000) });
 const zPicchetto = z.object({ utente_id: z.number().int(), dal: zData, al: zData, note: testo() }).refine((r) => r.dal <= r.al, 'La fine viene prima dell’inizio');
 const zAssenza = z.object({
   utente_id: z.number().int().optional(), tipo: z.enum(Object.keys(TIPI_ASSENZA) as [TipoAssenza, ...TipoAssenza[]]), dal: zData, al: zData, minuti: z.number().int().min(15).max(720).nullable().default(null), riferimento: testo(60), note: testo(1000),
 }).refine((a) => a.dal <= a.al, 'La fine viene prima dell’inizio').refine((a) => !a.minuti || a.dal === a.al, 'Le ore si indicano solo per un giorno singolo').refine((a) => giorniTra(a.dal, a.al) <= 366, 'Periodo troppo lungo');
-const zVoceLibera = z.object({ data: zData, note: testo(500) }).and(zVoce);
+const zVoceLibera = z.object({ data: zData, note: testo(500), uuid: z.string().optional() }).and(zVoce);
 const zImpostazioni = z.object({
   azienda: z.object({ nome: testo(), indirizzo: testo(), idi: testo(40), telefono: testo(60), email: testo() }),
   orario: z.object({ standard: zOrario, arrotondamento: z.union([z.literal(0), z.literal(5), z.literal(15), z.literal(30)]), pausaAuto: z.object({ attiva: z.boolean(), dalle: z.string().refine(orarioValido), alle: z.string().refine(orarioValido), minuti: z.number().int().min(0).max(180) }), contatoreA: z.number().int().min(0).max(1200), massimoSettimana: z.number().int().min(1200).max(4200), festePagate: z.array(z.enum(Object.keys(FESTE) as [ChiaveFesta, ...ChiaveFesta[]])) }),
@@ -109,10 +114,12 @@ export function creaApi(p: Piattaforma) {
     tentativi.set(chiave, { n, fino: n < 5 ? 0 : p.adesso().getTime() + Math.min(2 ** (n - 5) * 15, 900) * 1000 });
   };
 
-  app.get('/stato', (c) => c.json({ daConfigurare: vuoto(), azienda: s.impostazioni().azienda.nome, demo: !!p.demo }));
+  app.get('/stato', (c) => c.json({ daConfigurare: vuoto(), serveCodice: vuoto() && !!p.codiceAvvio, azienda: s.impostazioni().azienda.nome, demo: !!p.demo }));
 
   app.post('/configura', async (c) => {
-    const d = await corpo(c, z.object({ azienda: pieno('Scrivi il nome dell’azienda'), nome: pieno('Scrivi il nome', 80), cognome: pieno('Scrivi il cognome', 80), username: zUsername, password: zPassword }));
+    const d = await corpo(c, z.object({ azienda: pieno('Scrivi il nome dell’azienda'), nome: pieno('Scrivi il nome', 80), cognome: pieno('Scrivi il cognome', 80), username: zUsername, password: zPassword, codice: z.string().trim().max(100).optional() }));
+    if (!vuoto()) throw new Errore(403, 'Il programma è già configurato.');
+    if (p.codiceAvvio && await sha256(d.codice ?? '') !== await sha256(p.codiceAvvio)) throw new Errore(403, 'Il codice di avvio non è giusto. È quello mostrato alla fine dell’installazione.');
     const hash = await p.password.cifra(d.password);
     if (!vuoto()) throw new Errore(403, 'Il programma è già configurato.');
     const id = db.run(`INSERT INTO utenti (nome, cognome, username, ruolo, password_hash, in_mensile, saldo_dal, creato_il) VALUES (?,?,?,'titolare',?,0,?,?)`, d.nome, d.cognome, d.username, hash, s.oggi(), s.ora()).id;
@@ -270,7 +277,9 @@ export function creaApi(p: Piattaforma) {
     const d = await corpo(c, zVoceLibera);
     suVoce(c, d.utente_id, d.data);
     if (!d.minuti) throw new Errore(400, 'Scrivi le ore.');
-    const id = db.run('INSERT INTO voci_ore (utente_id, data, tipo, inizio, fine, pausa_min, minuti, note) VALUES (?,?,?,?,?,?,?,?)', d.utente_id, d.data, d.tipo, d.inizio, d.fine, d.pausa_min, d.minuti, d.note).id;
+    const uuid = uuidDa(d.uuid), gia = uuid && db.get<{ id: number }>('SELECT id FROM voci_ore WHERE client_uuid = ? AND utente_id = ?', uuid, d.utente_id);
+    if (gia) return c.json({ id: gia.id });
+    const id = db.run('INSERT INTO voci_ore (utente_id, data, tipo, inizio, fine, pausa_min, minuti, note, client_uuid, da_confermare) VALUES (?,?,?,?,?,?,?,?,?,?)', d.utente_id, d.data, d.tipo, d.inizio, d.fine, d.pausa_min, d.minuti, d.note, uuid, eUfficio(c.get('io')) ? 0 : 1).id;
     s.annota(c.get('io'), 'inserite', 'ore', id, d);
     return c.json({ id }, 201);
   });
@@ -278,17 +287,24 @@ export function creaApi(p: Piattaforma) {
     const v = voceEsistente(c), d = await corpo(c, zVoceLibera);
     suVoce(c, d.utente_id, d.data);
     if (!d.minuti) throw new Errore(400, 'Scrivi le ore.');
-    db.run('UPDATE voci_ore SET utente_id=?, data=?, tipo=?, inizio=?, fine=?, pausa_min=?, minuti=?, note=? WHERE id=?', d.utente_id, d.data, d.tipo, d.inizio, d.fine, d.pausa_min, d.minuti, d.note, v.id);
+    db.run('UPDATE voci_ore SET utente_id=?, data=?, tipo=?, inizio=?, fine=?, pausa_min=?, minuti=?, note=?, da_confermare=? WHERE id=?', d.utente_id, d.data, d.tipo, d.inizio, d.fine, d.pausa_min, d.minuti, d.note, eUfficio(c.get('io')) ? 0 : 1, v.id);
     s.annota(c.get('io'), 'modificate', 'ore', v.id, { prima: v, dopo: d });
     return c.json({ ok: true });
   });
   app.delete('/ore/:id', (c) => { const v = voceEsistente(c); db.run('DELETE FROM voci_ore WHERE id = ?', v.id); s.annota(c.get('io'), 'eliminate', 'ore', v.id, { prima: v }); return c.json({ ok: true }); });
 
+  app.post('/ore/conferma', async (c) => {
+    soloUfficio(c);
+    const { ids } = await corpo(c, z.object({ ids: z.array(z.number().int()).max(500) }));
+    for (const id of ids) if (db.run('UPDATE voci_ore SET da_confermare = 0 WHERE id = ? AND da_confermare = 1', id).changes) s.annota(c.get('io'), 'confermate', 'ore', id);
+    return c.json({ ok: true });
+  });
+
   app.put('/pranzo', async (c) => {
-    const d = await corpo(c, z.object({ utente_id: z.number().int().optional(), data: zData, dove: z.enum(Object.keys(LUOGHI_PRANZO) as [LuogoPranzo, ...LuogoPranzo[]]).nullable() })), utente = d.utente_id ?? c.get('io').id;
+    const d = await corpo(c, z.object({ utente_id: z.number().int().optional(), data: zData, dove: z.enum(Object.keys(LUOGHI_PRANZO) as [LuogoPranzo, ...LuogoPranzo[]]).nullable(), pagato_da: testo(120) })), utente = d.utente_id ?? c.get('io').id;
     suVoce(c, utente, d.data);
-    men.segnaPranzo(utente, d.data, d.dove);
-    s.annota(c.get('io'), d.dove ? 'segnato' : 'tolto', 'pranzo', null, { utente_id: utente, data: d.data, dove: d.dove });
+    men.segnaPranzo(utente, d.data, d.dove, d.pagato_da);
+    s.annota(c.get('io'), d.dove ? 'segnato' : 'tolto', 'pranzo', null, { utente_id: utente, data: d.data, dove: d.dove, ...(d.pagato_da ? { pagato_da: d.pagato_da } : {}) });
     return c.json({ ok: true });
   });
 
@@ -386,10 +402,15 @@ export function creaApi(p: Piattaforma) {
     app.get(`/${percorso}`, (c) => c.json(leggi(c)));
     const scrivi = async (c: C, id: number | null) => {
       soloUfficio(c);
-      const { tecnici, ...d } = (await corpo(c, schema)) as Record<string, any>;
-      const campi = Object.keys(d), valori = campi.map((k) => bool(d[k]));
+      const { tecnici, salva_cliente, ...d } = (await corpo(c, schema)) as Record<string, any>;
       const r = tx(db, () => {
         let n = id;
+        if (salva_cliente && !d.cliente_id && d.cliente_testo) {
+          d.cliente_id = db.run('INSERT INTO clienti (nome, indirizzo, telefono) VALUES (?,?,?)', d.cliente_testo, d.indirizzo, d.telefono).id;
+          d.cliente_testo = '';
+          s.annota(c.get('io'), 'creato', 'cliente', d.cliente_id);
+        }
+        const campi = Object.keys(d), valori = campi.map((k) => bool(d[k]));
         if (n) { if (!db.run(`UPDATE ${tabella} SET ${campi.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...valori, n).changes) throw new Errore(404, 'Non trovato.'); }
         else n = db.run(`INSERT INTO ${tabella} (${campi.join(', ')}) VALUES (${campi.map(() => '?').join(', ')})`, ...valori).id;
         dopo?.(n, { ...d, tecnici });
@@ -428,12 +449,105 @@ export function creaApi(p: Piattaforma) {
     ...senza(r, ''), telefono: r.telefono || r.c_tel || '', indirizzo: r.indirizzo || [r.c_ind, r.c_citta].filter(Boolean).join(', '), urgente: !!r.urgente,
     tecnici: db.all<{ utente_id: number }>('SELECT utente_id FROM intervento_tecnici WHERE intervento_id = ?', r.id).map((t) => t.utente_id),
     bollettini: db.all<{ id: number }>("SELECT id FROM bollettini WHERE intervento_id = ? AND stato <> 'annullato'", r.id).map((b) => b.id),
-  }) as Intervento);
+    foto: db.all('SELECT id, utente_id FROM foto_interventi WHERE intervento_id = ? ORDER BY id', r.id), modifica: r.modifica ? JSON.parse(r.modifica) : null,
+  }) as unknown as Intervento);
   const MIO = "EXISTS (SELECT 1 FROM intervento_tecnici t WHERE t.intervento_id = i.id AND t.utente_id = ?)";
   anagrafica('interventi', 'interventi', 'intervento', zIntervento, (c) => {
     const io = c.get('io'), dal = c.req.query('dal') || lunediDi(s.oggi()), al = c.req.query('al') || aggiungiGiorni(dal, 6);
     return eUfficio(io) ? interventi("i.stato <> 'annullato' AND i.data BETWEEN ? AND ?", dal, al) : interventi(`i.stato <> 'annullato' AND i.data BETWEEN ? AND ? AND ${MIO}`, dal, al, io.id);
   }, (id, d) => { db.run('DELETE FROM intervento_tecnici WHERE intervento_id = ?', id); for (const t of new Set(d.tecnici as number[])) db.run('INSERT INTO intervento_tecnici (intervento_id, utente_id) VALUES (?,?)', id, t); });
+
+  // Destinazioni: anche il tecnico ne aggiunge una o cambia la sua. Vale subito, e l'ufficio la trova da confermare.
+  const interventoDi = (c: C, id = idDa(c)): Intervento => {
+    const io = c.get('io'), i = interventi("i.id = ? AND i.stato <> 'annullato'", id)[0];
+    if (!i || (!eUfficio(io) && !i.tecnici.includes(io.id))) throw new Errore(404, 'Appuntamento non trovato: forse l’ufficio l’ha spostato.');
+    return i;
+  };
+  const scriviDestinazione = (id: number, d: Destinazione, modifica: ModificaDestinazione | null) =>
+    db.run('UPDATE interventi SET cliente_id = ?, cliente_testo = ?, indirizzo = ?, contatto = ?, telefono = ?, modifica = ? WHERE id = ?', d.cliente_id, d.cliente_id ? '' : d.cliente_testo, d.indirizzo, d.contatto, d.telefono, modifica && JSON.stringify(modifica), id);
+  app.post('/destinazioni', async (c) => {
+    const io = c.get('io'), d = await corpo(c, zDestinazioneNuova), uuid = uuidDa(d.uuid);
+    const gia = uuid && db.get<{ id: number }>('SELECT id FROM interventi WHERE client_uuid = ?', uuid);
+    if (gia) return c.json({ id: gia.id });
+    if (!d.cliente_id && !d.cliente_testo && !d.indirizzo) throw new Errore(400, 'Scrivi il cliente o la via.');
+    const id = tx(db, () => {
+      const n = db.run('INSERT INTO interventi (data, ora, tipo_lavoro, descrizione, creato_da, client_uuid) VALUES (?,?,?,?,?,?)', d.data, d.ora, d.tipo_lavoro, d.descrizione, io.id, uuid).id;
+      scriviDestinazione(n, d, eUfficio(io) ? null : { da: io.id, quando: s.ora(), nuovo: true, nota: d.nota, prima: null });
+      if (!eUfficio(io) || io.in_mensile) db.run('INSERT INTO intervento_tecnici (intervento_id, utente_id) VALUES (?,?)', n, io.id);
+      s.annota(io, 'creato', 'intervento', n, d);
+      return n;
+    });
+    return c.json({ id }, 201);
+  });
+  app.put('/destinazioni/:id', async (c) => {
+    const io = c.get('io'), i = interventoDi(c), d = await corpo(c, zDestinazione);
+    if (!d.cliente_id && !d.cliente_testo && !d.indirizzo) throw new Errore(400, 'Scrivi il cliente o la via.');
+    const prima = { cliente_id: i.cliente_id, cliente: i.cliente, cliente_testo: i.cliente_testo, indirizzo: i.indirizzo, contatto: i.contatto, telefono: i.telefono };
+    const uguali = (a: Destinazione, b: Destinazione) => a.cliente_id === b.cliente_id && (!!a.cliente_id || a.cliente_testo === b.cliente_testo) && a.indirizzo === b.indirizzo && a.contatto === b.contatto && a.telefono === b.telefono;
+    if (uguali(prima, d)) return c.json({ ok: true });
+    // Dopo più cambi si confronta sempre con quello che aveva scritto l'ufficio.
+    const originale = i.modifica ? i.modifica.prima : prima, tornata = originale && uguali(originale, d);
+    scriviDestinazione(i.id, d, eUfficio(io) || tornata ? null : { da: io.id, quando: s.ora(), nuovo: i.modifica?.nuovo ?? false, nota: d.nota, prima: originale });
+    s.annota(io, 'destinazione cambiata', 'intervento', i.id, { prima, dopo: d });
+    return c.json({ ok: true });
+  });
+  app.post('/destinazioni/:id/conferma', (c) => {
+    soloUfficio(c);
+    const i = interventoDi(c);
+    db.run('UPDATE interventi SET modifica = NULL WHERE id = ?', i.id);
+    s.annota(c.get('io'), 'destinazione confermata', 'intervento', i.id);
+    return c.json({ ok: true });
+  });
+  app.post('/destinazioni/:id/ripristina', (c) => {
+    soloUfficio(c);
+    const i = interventoDi(c);
+    if (!i.modifica) throw new Errore(409, 'La destinazione è già stata confermata.');
+    if (i.modifica.prima) scriviDestinazione(i.id, i.modifica.prima, null);
+    else if (i.bollettini.length) throw new Errore(409, 'C’è già un bollettino su questo appuntamento: confermalo, oppure annulla prima il bollettino.');
+    else db.run("UPDATE interventi SET stato = 'annullato', modifica = NULL WHERE id = ?", i.id);
+    s.annota(c.get('io'), i.modifica.prima ? 'destinazione rimessa com’era' : 'annullato', 'intervento', i.id, { prima: i.modifica });
+    return c.json({ ok: true });
+  });
+
+  app.post('/interventi/:id/foto', async (c) => {
+    const i = interventoDi(c), f = (await foto(c)).foto;
+    if (!f.length) throw new Errore(400, 'Scegli almeno una foto.');
+    if (i.foto.length + f.length > 40) throw new Errore(400, 'Ci sono già troppe foto su questo appuntamento.');
+    for (const x of f) {
+      if (db.get('SELECT 1 FROM foto_interventi WHERE intervento_id = ? AND sha256 = ?', i.id, await sha256(x))) continue;
+      const a = await bol.archivia(x);
+      db.run('INSERT INTO foto_interventi (intervento_id, utente_id, mime, chiave, sha256, creato_il) VALUES (?,?,?,?,?,?)', i.id, c.get('io').id, a.mime, a.chiave, a.sha, s.ora());
+    }
+    s.annota(c.get('io'), 'foto aggiunta', 'intervento', i.id);
+    return c.json({ ok: true });
+  });
+  const fotoIntervento = (c: C) => {
+    const f = db.get('SELECT * FROM foto_interventi WHERE id = ?', idDa(c));
+    if (!f) throw new Errore(404, 'Foto non trovata.');
+    interventoDi(c, f.intervento_id);
+    return f;
+  };
+  app.get('/foto-interventi/:id', async (c) => {
+    const f = fotoIntervento(c), dati = await p.file.leggi(f.chiave);
+    if (!dati) throw new Errore(404, 'La foto non è più sul server.');
+    return fileRisposta(c, dati, f.mime, undefined, 'private, max-age=31536000, immutable');
+  });
+  app.delete('/foto-interventi/:id', (c) => {
+    const f = fotoIntervento(c);
+    if (!eUfficio(c.get('io')) && f.utente_id !== c.get('io').id) throw new Errore(403, 'Puoi togliere solo le foto che hai messo tu.');
+    db.run('DELETE FROM foto_interventi WHERE id = ?', f.id);
+    s.annota(c.get('io'), 'foto tolta', 'intervento', f.intervento_id);
+    return c.json({ ok: true });
+  });
+
+  app.get('/da-confermare', (c) => {
+    soloUfficio(c);
+    const r: DaConfermare = {
+      bollettini: bol.daConfermare(), destinazioni: interventi("i.modifica IS NOT NULL AND i.stato <> 'annullato'"),
+      ore: db.all<VoceOre>('SELECT * FROM voci_ore WHERE da_confermare = 1 AND bollettino_id IS NULL ORDER BY data DESC, id DESC LIMIT 200'),
+    };
+    return c.json(r);
+  });
 
   // ---- personale ----
 
@@ -486,26 +600,26 @@ export function creaApi(p: Piattaforma) {
     const r: Oggi = {
       oggi, minuti: riga?.lavorati ?? 0, previsti: riga?.previsti ?? 0, voci: vociConCliente(oggi, oggi, io.id),
       daCompletare: [...bol.elenco(io, { stato: 'da_completare', utente: io.id }).righe, ...bol.elenco(io, { stato: 'in_lettura', utente: io.id }).righe].filter((b) => b.creato_da === io.id),
-      interventi: interventi(`i.stato <> 'annullato' AND (i.data = ? OR (i.data BETWEEN ? AND ? AND i.stato = 'pianificato')) AND ${MIO}`, oggi, aggiungiGiorni(oggi, -7), aggiungiGiorni(oggi, 1), io.id),
+      interventi: interventi(`i.stato <> 'annullato' AND (i.data = ? OR (i.data BETWEEN ? AND ? AND i.stato = 'pianificato')) AND ${MIO}`, oggi, aggiungiGiorni(oggi, -7), aggiungiGiorni(oggi, 14), io.id),
       mancanti: buchi(passati?.giorni ?? []).map((g) => ({ data: g.data, minuti: g.scoperti })),
       picchetto: !!riga?.picchetto, assenza: riga?.assenze[0]?.tipo ?? null,
       risposteAssenze: db.all("SELECT * FROM assenze WHERE utente_id = ? AND stato <> 'richiesta' AND deciso_da IS NOT NULL AND deciso_da <> utente_id AND deciso_il > ? ORDER BY deciso_il DESC LIMIT 5", io.id, aggiungiGiorni(oggi, -5)),
-      scadenze: scadenze('utente_id = ? AND fatta = 0 AND scade_il <= ?', io.id, aggiungiGiorni(oggi, 45)), pranzo: riga?.pranzo ?? null, pranziDaSegnare: (passati?.giorni ?? []).filter((g) => pranzoAtteso(g) && !g.pranzo && !s.meseChiuso(g.data) && giorniTra(g.data, oggi) <= 7).map((g) => g.data), settimana: men.settimana(io.id).get(io.id) ?? null, mese: m?.totali ?? totalizza([], []), saldo: (io.in_mensile && men.saldi(io.id)[0]) || null, meseDaConfermare: io.in_mensile ? men.daConfermare(io) : null,
+      scadenze: scadenze('utente_id = ? AND fatta = 0 AND scade_il <= ?', io.id, aggiungiGiorni(oggi, 45)), pranzo: riga?.pranzo ?? null, pagatoDa: riga?.pagatoDa ?? '', pranziDaSegnare: (passati?.giorni ?? []).filter((g) => pranzoAtteso(g) && !g.pranzo && !s.meseChiuso(g.data) && giorniTra(g.data, oggi) <= 7).map((g) => g.data), settimana: men.settimana(io.id).get(io.id) ?? null, mese: m?.totali ?? totalizza([], []), saldo: (io.in_mensile && men.saldi(io.id)[0]) || null, meseDaConfermare: io.in_mensile ? men.daConfermare(io) : null,
     };
     return c.json(r);
   });
 
   app.get('/cruscotto', (c) => {
     soloUfficio(c);
-    const oggi = s.oggi(), io = c.get('io');
+    const oggi = s.oggi();
     const m = men.calcola(oggi, oggi), prima = dueSettimane(oggi);
     const conta = (sql: string, ...v: Valore[]) => db.get<{ n: number }>(`SELECT count(*) n FROM ${sql}`, ...v)!.n;
-    const daControllare = bol.elenco(io, { stato: 'da_controllare', perPagina: 200 });
     const oggiVoci = Map.groupBy(vociConCliente(oggi, oggi), (v) => v.utente_id);
     const r: Cruscotto = {
       oggi,
       persone: m.map((u) => { const g = u.giorni.at(-1)!; return { utente: u.utente, voci: oggiVoci.get(u.utente.id) ?? [], assenza: g.assenze[0]?.tipo ?? null, picchetto: g.picchetto, interventi: conta("interventi i WHERE i.data = ? AND i.stato <> 'annullato' AND " + MIO, oggi, u.utente.id), inAttesa: g.inAttesa, minuti: g.lavorati, previsti: g.previsti }; }),
-      daCompletare: conta("bollettini WHERE stato = 'da_completare'"), daApprovare: daControllare.totale, conSegnalazioni: daControllare.righe.filter((b) => b.segnalazioni.some((x) => x.livello !== 'info')).length,
+      daCompletare: conta("bollettini WHERE stato = 'da_completare'"), daApprovare: conta("bollettini WHERE stato = 'registrato'"),
+      destinazioni: conta("interventi WHERE modifica IS NOT NULL AND stato <> 'annullato'"), oreDaConfermare: conta('voci_ore WHERE da_confermare = 1 AND bollettino_id IS NULL'),
       richiesteAssenza: conta("assenze WHERE stato = 'richiesta'"),
       mancanti: prima.flatMap((u) => buchi(u.giorni).map((g) => ({ utente_id: u.utente.id, data: g.data, minuti: g.scoperti }))),
       manutenzioni: db.all<Impianto>('SELECT i.*, c.nome AS cliente FROM impianti i JOIN clienti c ON c.id = i.cliente_id WHERE i.prossima_manutenzione <= ? ORDER BY i.prossima_manutenzione', aggiungiGiorni(oggi, 30)),

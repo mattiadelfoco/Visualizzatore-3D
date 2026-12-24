@@ -7,7 +7,7 @@ export const JPG = (n = 0) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, n, n >> 8,
 
 export const lettura = (x: Partial<LetturaGrezza> = {}): LetturaGrezza => ({
   e_un_bollettino: true, numero: '147', data: '2026-12-22', cliente: 'Sig.ra Anna Ferari', indirizzo: 'Via Besso 88, Lugano', operai: [{ nome: 'Rossi M.', fasce: [{ inizio: '08:00', fine: '12:00' }, { inizio: '13:00', fine: '17:30' }], ore_totali: 8.5 }],
-  ore_viaggio: null, tipo_lavoro: 'riparazione', descrizione: 'Sostituito sifone', pranzo: null, materiali: [{ descrizione: 'Sifone', quantita: 1, unita: 'pz' }], firma_cliente: true, note: null, incerti: [], ...x,
+  ore_viaggio: null, tipo_lavoro: 'riparazione', descrizione: 'Sostituito sifone', pranzo: null, pranzo_pagato_da: null, materiali: [{ descrizione: 'Sifone', quantita: 1, unita: 'pz' }], firma_cliente: true, note: null, incerti: [], ...x,
 });
 
 /** Programma intero in memoria, con orologio e lettore AI finti. */
