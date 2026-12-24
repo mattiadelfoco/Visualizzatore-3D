@@ -321,6 +321,9 @@ def _vaso(ctx: Contesto, rif, u, l, p, z1) -> Prova | None:
     x = np.abs(q[:, 0] - u)
     centro = q[(x < 0.09) & (q[:, 1] > p * 0.45) & (q[:, 1] < p * 0.75) & (q[:, 2] > z - 0.25) & (q[:, 2] < z + 0.03), 2]
     aperto = len(centro) > 15 and np.median(centro) < z - 0.045
+    davanti = q[(x < l * 0.45) & (q[:, 1] > p * 0.55) & (q[:, 1] < p + 0.03)]
+    if len(davanti) > 60 and (davanti[:, 2] > z + 0.15).mean() > 0.25:
+        return None  # un vaso si abbassa davanti: se è alto anche lì è un mobile o una lavatrice
     alto = q[(q[:, 2] > z + 0.20) & (x < l * 0.5)]
     dietro = len(alto) > 60 and _denso(alto[:, 0]) is not None and np.ptp(_denso(alto[:, 0])) > 0.18
     su = _sospeso(ctx, rif, u, l, p)
@@ -527,7 +530,10 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
                 ex = _denso(q[q[:, 1] > p - 0.09, 0]) or (u - l / 2, u + l / 2)
                 la = _combacia(ctx, rif, q, Prova("lavatrice", sum(ex) / 2, min(ex[1] - ex[0], 0.64), p, 0.0, o.z1, {}), incerto=0.01)
                 lb = _lavabo(ctx, o)
-                if lb is None or la.voto < lb.voto:
+                # A decidere è il sopra: un lavabo ha il catino e il rubinetto, una lavatrice è piatta.
+                sopra = q[(np.abs(q[:, 0] - la.u) < 0.36 * la.l) & (q[:, 1] > 0.12 * la.p) & (q[:, 1] < 0.85 * la.p) & (q[:, 2] > o.z1 - 0.25)]
+                piano = len(sopra) > 100 and (np.abs(sopra[:, 2] - la.z1) < max(0.02, 2 * r.rumore)).mean() > 0.9
+                if lb is None or la.voto < lb.voto or (piano and la.voto < 0.9):
                     metti(rif, la, o)
                     continue
             if 0.34 < l < 2.1 and 0.26 < p < 0.68 and 0.68 < o.z1 < 1.32:

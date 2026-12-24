@@ -100,7 +100,8 @@ def trova_oggetti(p, poligono: Polygon, altezza, pareti: list[Parete], raggi, ru
     if len(q) > 50:
         g = Griglia(poligono, altezza, raggi, 0.03 if poligono.area < 15 else 0.04)
         rng = np.random.default_rng(0)
-        for pq in _unisci_travi(_gruppi(q, g), altezza - margine):
+        gruppi = [x for y in _gruppi(q, g) for x in _separa_vicini(y, pareti)]
+        for pq in _unisci_travi(gruppi, altezza - margine):
             ampiezza = np.sort(np.percentile(pq, 99, axis=0) - np.percentile(pq, 1, axis=0))
             if len(pq) < 40 or ampiezza[2] < 0.10 or ampiezza[1] < 0.05 or _solo_parete(pq, pareti, margine):
                 continue
@@ -182,6 +183,32 @@ def _gruppi(q, g: Griglia):
     return [q[gruppo == i] for i in np.unique(gruppo) if i > 0]
 
 
+def _separa_vicini(q, pareti, passo=0.01, vuoto=0.04):
+    """Divide due oggetti affiancati che pochi punti sparsi nel mezzo avevano fatto sembrare uno solo.
+
+    Si taglia solo dove, da parte a parte e a ogni altezza, non c'è quasi nulla per almeno 4 cm:
+    fra le gambe di un tavolo il piano c'è sempre, quindi il tavolo resta intero.
+    """
+    if len(q) < 800:
+        return [q]
+    assi = []
+    for w in pareti:
+        if all(abs(w.direzione @ a) < 0.95 for a in assi):
+            assi.append(w.direzione)
+    for a in assi:
+        t = q[:, :2] @ a
+        k = ((t - t.min()) / passo).astype(int)
+        h = np.bincount(k)
+        scarso = h <= max(2, 0.05 * np.median(h[h > 0]))
+        et, n = ndimage.label(scarso)
+        for i in range(1, n + 1):
+            z = np.flatnonzero(et == i)
+            prima, dopo = h[: z[0]].sum(), h[z[-1] + 1 :].sum()
+            if len(z) * passo >= vuoto and min(prima, dopo) > max(300, 0.05 * len(q)):
+                return [*_separa_vicini(q[k < z[0]], pareti), *_separa_vicini(q[k > z[-1]], pareti)]
+    return [q]
+
+
 def _unisci_travi(gruppi, soffitto):
     """Una trave coperta a tratti dà più gruppi: stessa quota e stesso allineamento."""
     travi, altri = [], []
@@ -244,7 +271,10 @@ def _pedane(p, rumore, pareti, margine) -> list[tuple[Polygon, float]]:
     chiavi, inizio, n = np.unique(chiave[ordine], return_index=True, return_counts=True)
     mediana = q[ordine[inizio + n // 2], 2]
     alta = np.zeros(dim[0] * dim[1], bool)
-    alta[chiavi] = (mediana > np.maximum(0.012, 4 * rumore / np.sqrt(n))) & (n >= 3)
+    # Il pavimento misurato può stare qualche millimetro sotto o sopra lo zero: conta il rialzo rispetto a lui.
+    vicino = np.abs(mediana) < 0.010
+    zero = float(np.median(mediana[vicino])) if vicino.sum() > 30 else 0.0
+    alta[chiavi] = (mediana - zero > np.maximum(0.012, 4 * rumore / np.sqrt(n))) & (n >= 3)
     alta = ndimage.binary_opening(ndimage.binary_closing(np.pad(alta.reshape(dim), 2)), iterations=2)[2:-2, 2:-2]
     et, quante = ndimage.label(alta)
     fuori = []

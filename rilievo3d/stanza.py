@@ -267,31 +267,58 @@ class _ProvaMuro:
 
 
 def _al_picco(c, p, nn, altezza):
-    """Porta ogni parete dove si addensano davvero i punti, se è finita su una cornice o un battiscopa."""
+    """Porta ogni parete dove si addensano davvero i punti, correggendone posizione e inclinazione.
+
+    Una retta può essere finita su una cornice o su un battiscopa, oppure essere stata piegata da un
+    termosifone o da un mobile: si cercano la posizione e l'angolo che coprono più superficie di muro.
+    """
     c = np.asarray(c, float)
     k = len(c)
     rette = []
+    bordi = np.arange(-0.08, 0.0801, 0.004)
     for i in range(k):
         a, b = c[i], c[(i + 1) % k]
         lung = np.hypot(*(b - a))
         u = (b - a) / lung
         n = np.array([-u[1], u[0]])
         d = float(a @ n)
-        q = p[:, :2] - a
+        q = p[:, :2] - (a + b) / 2
         t, s = q @ u, q @ n
-        ok = (t > 0.03) & (t < lung - 0.03) & (np.abs(s) < 0.08) & (np.abs(nn[:, :2] @ n) > 0.9) & (p[:, 2] > 0.15) & (p[:, 2] < altezza - 0.05)
+        ok = (np.abs(t) < lung / 2 - 0.03) & (np.abs(s) < 0.12) & (np.abs(nn[:, :2] @ n) > 0.9) & (p[:, 2] > 0.15) & (p[:, 2] < altezza - 0.05)
         if ok.sum() > 60:
-            bordi = np.arange(-0.08, 0.0801, 0.004)
-            # Contano le celle coperte, non i punti: una zona fitta non deve vincere da sola.
-            celle = np.c_[np.digitize(s[ok], bordi), (t[ok] / 0.06).astype(int), (p[ok, 2] / 0.06).astype(int)]
-            h = np.bincount(np.unique(celle, axis=0)[:, 0], minlength=len(bordi) + 1)
-            h = np.convolve(h, [1, 1, 1], "same")
-            qui = h[np.digitize(0.0, bordi)]
-            m = int(h.argmax())
-            if h[m] > 2.0 * max(qui, 1):
-                centro = bordi[max(m - 1, 0)] + 0.002
-                vicini = ok & (np.abs(s - centro) < 0.012)
-                d += float(np.median(s[vicini]))
+            t, s, z = t[ok], s[ok], p[ok, 2]
+            # Contano i riquadri coperti, non i punti: una zona fitta non deve vincere da sola.
+            riquadro = (t / 0.06).astype(int) * 1000 + (z / 0.06).astype(int)
+
+            def coperti(pendenza):
+                g = np.digitize(s - t * pendenza, bordi)
+                h = np.bincount(np.unique(np.c_[g, riquadro], axis=0)[:, 0], minlength=len(bordi) + 1)
+                h[[0, -1]] = 0
+                return np.convolve(h, [1, 1, 1], "same")
+
+            # Oltre un grado e mezzo, o 6 cm agli estremi, non è più un errore di stima.
+            limite = min(0.026, 0.12 / lung)
+            pendenze = np.linspace(-limite, limite, 2 * int(np.ceil(limite * lung / 0.008)) + 1)
+            prove = [coperti(x) for x in pendenze]
+            dritta = prove[len(prove) // 2]
+            qui = max(dritta[np.digitize(0.0, bordi)], 1)
+            meglio = int(np.argmax([h.max() for h in prove]))
+            if prove[meglio].max() <= 1.3 * dritta.max():
+                meglio = len(prove) // 2  # a parità, meglio non inclinare
+            h, x = prove[meglio], pendenze[meglio]
+            if h.max() > (1.4 if x else 2.0) * qui:
+                centro = bordi[max(int(h.argmax()) - 1, 0)] + 0.002
+                for raggio in (0.014, 0.010):  # si affina sui soli punti del muro
+                    vicini = np.abs(s - t * x - centro) < raggio
+                    if x and vicini.sum() > 30:
+                        dx, centro = np.polyfit(t[vicini], s[vicini], 1)
+                        x = float(dx)
+                    else:
+                        centro = float(np.median((s - t * x)[vicini]))
+                n1 = n - u * x
+                n1 /= np.hypot(*n1)
+                m = (a + b) / 2 + n * centro
+                n, d = _squadra(n1, float(m @ n1), lung, m)
         rette.append((n, d))
     fuori = c.copy()
     for i in range(k):
