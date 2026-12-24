@@ -4,7 +4,9 @@ import { dataBreve, leggiOre, ore, oreDecimali } from '../../../shared/date.ts';
 import { vacanzeCcl } from '../../../shared/ore.ts';
 import { nomeCompleto, PERMESSI, type Cliente, type Commessa, type Impianto, type Mezzo, type Scadenza, type Utente } from '../../../shared/tipi.ts';
 import { chiama, rinfresca, useDati, useRotta, vai } from '../api.ts';
-import { avvisa, Bottone, Caricamento, Etichetta, Finestra, Link, Pallino, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
+import { Bottone, Caricamento, Etichetta, Finestra, Link, Pallino, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
+import { CodiceQr } from '../ui/codice-qr.tsx';
+import { copiaTesto } from './telefoni.tsx';
 import { Modulo } from '../ui/modulo.tsx';
 import { Scade } from './ufficio.tsx';
 
@@ -72,8 +74,8 @@ export function PaginaCommesse() {
 const RUOLI = { tecnico: 'Tecnico', ufficio: 'Amministrazione', titolare: 'Titolare' };
 
 export function PaginaPersonale() {
-  const s = useSessione(), { dati, errore } = useDati<Utente[]>('/utenti'), [modulo, setModulo] = useState<Partial<Utente> | null>(null), [invito, setInvito] = useState<{ u: Utente; url: string; giorni: number } | null>(null), { attesa, esegui } = useAzione();
-  const invita = (u: Utente) => esegui(async () => { const r = await chiama<{ token: string; giorni: number }>('POST', `/utenti/${u.id}/invito`); setInvito({ u, url: `${location.origin}/invito/${r.token}`, giorni: r.giorni }); });
+  const s = useSessione(), { dati, errore } = useDati<Utente[]>('/utenti'), [modulo, setModulo] = useState<Partial<Utente> | null>(null), [invito, setInvito] = useState<{ u: Utente; url: string | null; giorni: number } | null>(null), { attesa, esegui } = useAzione();
+  const invita = (u: Utente) => esegui(async () => { const r = await chiama<{ token: string; giorni: number; indirizzo?: string | null }>('POST', `/utenti/${u.id}/invito`), base = r.indirizzo === undefined ? location.origin : r.indirizzo; setInvito({ u, url: base && `${base}/invito/${r.token}`, giorni: r.giorni }); });
   const settimana = (o: number[] | null | undefined) => (o ?? s.orario.standard).reduce((a, b) => a + b, 0);
   const anno = +s.oggi.slice(0, 4);
   return (
@@ -105,11 +107,14 @@ export function PaginaPersonale() {
           const orario = tot === prima ? modulo.orario ?? null : tot === settimana(null) ? null : [0, 1, 2, 3, 4, 5, 6].map((i) => (i < 5 ? Math.floor(tot / 5) + (i < tot % 5 ? 1 : 0) : 0));
           return salvaIn('utenti', modulo.id)({ ...v, orario });
         }} />}
-      {invito && <Finestra titolo={`Invito per ${invito.u.nome}`} chiudi={() => setInvito(null)}>
-        <p>Mandagli questo link: sceglie la password ed entra. Vale {invito.giorni} giorni e una volta sola.</p>
-        <input className="semplice" readOnly aria-label="Link di invito" value={invito.url} onFocus={(e) => e.target.select()} />
-        <div className="fila"><Bottone tono="primario" onClick={() => navigator.clipboard.writeText(invito.url).then(() => avvisa('Link copiato'), () => avvisa('Seleziona il link e copialo a mano.', 'errore'))}><Copy size={18} aria-hidden />Copia il link</Bottone>
-          {invito.u.telefono && <a className="bottone secondario" target="_blank" rel="noreferrer" href={`https://wa.me/${numeroInternazionale(invito.u.telefono)}?text=${encodeURIComponent(`Ciao ${invito.u.nome}, da qui entri nel programma dei bollettini: ${invito.url}`)}`}>Manda su WhatsApp</a>}</div>
+      {invito && <Finestra titolo={`Invito per ${invito.u.nome}`} chiudi={() => setInvito(null)}>{invito.url ? <div className="invito">
+        <CodiceQr testo={invito.url} nome="Codice da inquadrare con il telefono" />
+        <div className="pila">
+          <p>Se è qui con te, fagli inquadrare il codice con la fotocamera del telefono. Altrimenti mandagli il link: vale {invito.giorni} giorni e una volta sola.</p>
+          <input className="semplice" readOnly aria-label="Link di invito" value={invito.url} onFocus={(e) => e.target.select()} />
+          <div className="fila"><Bottone tono="primario" onClick={() => void copiaTesto(invito.url!, 'Link copiato')}><Copy size={18} aria-hidden />Copia il link</Bottone>
+            {invito.u.telefono && <a className="bottone secondario" target="_blank" rel="noreferrer" href={`https://wa.me/${numeroInternazionale(invito.u.telefono)}?text=${encodeURIComponent(`Ciao ${invito.u.nome}, da qui entri nel programma dei bollettini: ${invito.url}`)}`}>Manda su WhatsApp</a>}</div>
+        </div></div> : <div className="pila"><p>I telefoni non sono ancora collegati a questo PC, quindi il link non funzionerebbe. Accendi prima il collegamento.</p><div><Bottone tono="primario" onClick={() => vai('/telefoni')}>Apri Telefoni</Bottone></div></div>}
       </Finestra>}
     </main>
   );

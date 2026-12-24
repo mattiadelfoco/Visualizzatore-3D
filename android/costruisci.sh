@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Costruisce dist/IdroOre.apk su Ubuntu o Debian, senza Android Studio.
+# Servono: default-jdk-headless aapt apksigner zipalign dalvik-exchange libandroid-23-java, python3 con Pillow.
+# La chiave di firma sta fuori dal progetto (CHIAVE). Va conservata: senza, un aggiornamento chiede di togliere prima l'app.
+set -euo pipefail
+cd "$(dirname "$0")"
+unset JAVA_TOOL_OPTIONS
+CHIAVE=${CHIAVE:-$HOME/idroore-chiave-app.jks} PASSWORD=${CHIAVE_PASSWORD:-idroore}
+SDK=/usr/lib/android-sdk/platforms/android-23/android.jar
+VERSIONE=$(node -p "require('../package.json').version") NUMERO=${NUMERO:-$(git rev-list --count HEAD)}
+L=../dist/android; rm -rf "$L"; mkdir -p "$L/res" "$L/classi" "$L/gen"
+cp -r res/. "$L/res/"
+python3 -I - ../web/public/icona-512.png "$L/res" <<'PY'
+import sys, os
+from PIL import Image
+da, res = sys.argv[1:]
+i = Image.open(da).convert('RGBA')
+fondo = Image.new('RGBA', i.size, (0x17, 0x59, 0x6b, 255))
+for nome, k in dict(mdpi=1, hdpi=1.5, xhdpi=2, xxhdpi=3, xxxhdpi=4).items():
+    d = f'{res}/mipmap-{nome}'; os.makedirs(d, exist_ok=True)
+    i.resize((int(48*k),)*2, Image.LANCZOS).save(f'{d}/icona.png')
+    # Icona adattiva: Android ritaglia i bordi, il disegno sta nei 72 punti centrali su 108.
+    t = Image.new('RGBA', (int(108*k),)*2, (0x17, 0x59, 0x6b, 255)); m = int(76*k)
+    piccola = Image.alpha_composite(fondo, i).resize((m, m), Image.LANCZOS)
+    t.paste(piccola, ((t.width-m)//2,)*2); t.save(f'{d}/icona_davanti.png')
+PY
+rmdir "$L/res/drawable" 2>/dev/null || true
+aapt package -f -m -J "$L/gen" -M AndroidManifest.xml -S "$L/res" -I "$SDK" -F "$L/base.apk" -0 arsc \
+  --min-sdk-version 24 --target-sdk-version 34 --version-code "$NUMERO" --version-name "$VERSIONE"
+javac -nowarn -Xlint:-options --release 8 -classpath "$SDK" -d "$L/classi" $(find src "$L/gen" -name '*.java') 2>&1 | grep -v 'bootstrap\|^Note' || true
+dalvik-exchange --dex --min-sdk-version=24 --output="$L/classes.dex" "$L/classi"
+(cd "$L" && aapt add base.apk classes.dex >/dev/null)
+zipalign -f -p 4 "$L/base.apk" "$L/allineato.apk"
+[ -f "$CHIAVE" ] || keytool -genkeypair -keystore "$CHIAVE" -storepass "$PASSWORD" -alias idroore -keyalg RSA -keysize 3072 -validity 12000 -dname 'CN=IdroOre' 2>/dev/null
+chmod 600 "$CHIAVE"
+apksigner sign --ks "$CHIAVE" --ks-pass "pass:$PASSWORD" --out ../dist/IdroOre.apk "$L/allineato.apk"
+rm -f ../dist/IdroOre.apk.idsig
+apksigner verify --min-sdk-version 24 --verbose ../dist/IdroOre.apk | head -5
+ls -la ../dist/IdroOre.apk

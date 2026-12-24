@@ -4,6 +4,7 @@ import { FESTE, FESTE_PARIFICATE, type ChiaveFesta } from '../../../shared/festi
 import { LUOGHI_PRANZO, MODELLI_AI, TIPI_LAVORO, type Impostazioni, type LuogoPranzo, type Report } from '../../../shared/tipi.ts';
 import { chiama, rinfresca, useDati, vai } from '../api.ts';
 import { Bottone, Campo, Caricamento, Etichetta, franchi, SceltaMese, Scelte, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
+import { CopiaDiSicurezza } from './telefoni.tsx';
 
 // ---- report ----
 
@@ -65,6 +66,8 @@ function ModuloImpostazioni({ d }: { d: DatiImpostazioni }) {
         <label className="spunta"><input type="checkbox" checked={v.bollettini.registrazioneAutomatica} onChange={(e) => metti('bollettini', { registrazioneAutomatica: e.target.checked })} /><span>Metti subito le ore nel mensile quando la lettura è sicura<small style={{ display: 'block' }}>Se data, ore o nomi sono dubbi, prima chiede conferma a chi ha fatto la foto.</small></span></label>
         <div className="griglia-campi">{numero('Giorni entro cui un tecnico può caricare o correggere', v.bollettini.giorniIndietro, (n) => metti('bollettini', { giorniIndietro: n }), { max: 366 })}</div>
       </div>
+
+      {s.telefoni && <CopiaDiSicurezza />}
 
       <div className="foglio pila"><h2>Azienda</h2><div className="griglia-campi">{testo('Nome', 'nome', true)}{testo('Indirizzo', 'indirizzo', true)}{testo('Numero IDI', 'idi')}{testo('Telefono', 'telefono')}{testo('Email', 'email')}</div></div>
 

@@ -6,6 +6,7 @@ import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, type Assenza, type Cliente, t
 import { chiama, rinfresca, scarica, useDati, useRotta, vai } from '../api.ts';
 import { preparaFoto } from '../coda.ts';
 import { Bottone, Caricamento, Conferma, Etichetta, Link, Pallino, SceltaMese, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
+import { AvvisoTelefoni } from './telefoni.tsx';
 import { campiDestinazione } from '../ui/destinazione.tsx';
 import { Modulo, type CampoModulo } from '../ui/modulo.tsx';
 import { Foto, FotoNuove, Giornata } from '../ui/pezzi.tsx';
@@ -21,6 +22,7 @@ export function PaginaCruscotto() {
   return (
     <main>
       <Testata titolo={dataLunga(d.oggi).replace(/^./, (c) => c.toUpperCase())}><Bottone tono="primario" onClick={() => vai('/bollettini/nuovo')}><Plus size={18} aria-hidden />Bollettino</Bottone></Testata>
+      <AvvisoTelefoni />
       {!s.letturaAttiva && <p className="nota" style={{ marginBottom: '1rem' }}>La lettura automatica delle foto è spenta: i bollettini arrivano, ma le ore vanno scritte a mano. {s.titolare ? <Link a="/impostazioni">Attivala nelle impostazioni</Link> : 'La può attivare il titolare nelle impostazioni.'}</p>}
       <div className="compiti">
         {compito(d.daApprovare + d.oreDaConfermare, 'da confermare', 'da confermare', '/conferme')}

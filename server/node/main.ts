@@ -2,7 +2,7 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -11,17 +11,21 @@ import { creaApi } from '../api.ts';
 import type { Piattaforma } from '../contesto.ts';
 import { datiDiProva } from '../prova.ts';
 import { lettoreClaude } from './claude.ts';
+import { creaCollegamento } from './collegamento.ts';
+import { creaCopie } from './copie.ts';
 import { apriDb } from './sqlite.ts';
 
 const DATI = resolve(process.env.DATI ?? './dati');
 const PORTA = Number(process.env.PORTA ?? process.env.PORT ?? 3000);
 const HTTPS = process.env.HTTPS === '1';
-const CODICE = process.env.CODICE_AVVIO?.trim() || undefined;
-if (CODICE && CODICE.length < 12) { console.error('CODICE_AVVIO è troppo corto: servono almeno 12 caratteri.'); process.exit(1); }
-const FOTO = join(DATI, 'foto'), COPIE = join(DATI, 'copie');
-for (const d of [FOTO, COPIE]) mkdirSync(d, { recursive: true });
+/** Programma Windows: porta riservata a quello che arriva da internet, e cloudflared che lo porta fin qui. */
+const PORTA_FUORI = Number(process.env.PORTA_FUORI ?? 0), CLOUDFLARED = process.env.CLOUDFLARED;
+const FOTO = join(DATI, 'foto'), PAGINE = resolve(process.env.PAGINE ?? './dist/web');
+mkdirSync(FOTO, { recursive: true });
 
 const db = apriDb(join(DATI, 'idroore.db'));
+const collegamento = CLOUDFLARED && PORTA_FUORI ? creaCollegamento({ programma: [CLOUDFLARED], cartella: join(DATI, 'collegamento'), porta: PORTA_FUORI }) : undefined;
+const copie = creaCopie({ dati: DATI, foto: FOTO, backup: (d) => db.backup(d), oggi: oggiInSvizzera });
 const cifra = promisify(scrypt) as (p: string, s: Buffer, n: number, o: object) => Promise<Buffer>;
 const SCRYPT = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
@@ -49,7 +53,9 @@ const piattaforma: Piattaforma = {
   dopo: (fn) => { setImmediate(() => void fn().catch((e) => console.error(e))); },
   adesso: () => new Date(),
   https: HTTPS,
-  codiceAvvio: CODICE,
+  collegamento,
+  copie: collegamento && copie,
+  app: existsSync(join(PAGINE, 'IdroOre.apk')),
 };
 
 const { app: api, bollettini, servizi } = creaApi(piattaforma);
@@ -59,20 +65,20 @@ if (process.env.DATI_DI_PROVA === '1' && !db.get('SELECT 1 FROM utenti LIMIT 1')
 }
 bollettini.riprendi();
 
-const web = new Hono();
+const web = new Hono<{ Bindings: { fuori?: boolean } }>();
 const CSP = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 web.use('*', async (c, next) => {
   await next();
   c.header('Content-Security-Policy', CSP);
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
-  if (HTTPS) c.header('Strict-Transport-Security', 'max-age=31536000');
+  if (HTTPS || c.env.fuori) c.header('Strict-Transport-Security', 'max-age=31536000');
 });
 web.get('/salute', (c) => c.json({ ok: !!db.get('SELECT 1') }));
 web.route('/api', api as unknown as Hono);
-const PAGINE = resolve(process.env.PAGINE ?? './dist/web');
 if (existsSync(PAGINE)) {
   web.use('/assets/*', async (c, next) => { await next(); if (c.res.ok) c.header('Cache-Control', 'public, max-age=31536000, immutable'); });
+  web.use('/IdroOre.apk', async (c, next) => { await next(); if (c.res.ok) { c.header('Content-Type', 'application/vnd.android.package-archive'); c.header('Content-Disposition', 'attachment; filename="IdroOre.apk"'); } });
   web.use('*', serveStatic({ root: PAGINE, onFound: (p, c) => { if (/(index\.html|sw\.js|webmanifest)$/.test(p)) c.header('Cache-Control', 'no-cache'); } }));
   // Un file che non c'è più (vecchia versione rimasta su un telefono) deve dare 404, non la pagina.
   web.get('/assets/*', (c) => c.text('Non trovato', 404));
@@ -80,18 +86,25 @@ if (existsSync(PAGINE)) {
   web.get('*', (c) => { c.header('Cache-Control', 'no-cache'); return c.html(indice); });
 }
 
-/** Una copia del database al giorno, si tengono le ultime 30. Le foto stanno nella cartella accanto. */
-function copia() {
-  const nome = join(COPIE, `idroore-${oggiInSvizzera()}.db`);
-  if (!existsSync(nome)) try {
-    rmSync(`${nome}.tmp`, { force: true });
-    db.backup(`${nome}.tmp`);
-    renameSync(`${nome}.tmp`, nome);
-    for (const f of readdirSync(COPIE).filter((x) => /^idroore-\d{4}-\d{2}-\d{2}\.db$/.test(x)).sort().slice(0, -30)) rmSync(join(COPIE, f));
-  } catch (e) { console.error('Copia di sicurezza non riuscita:', e); }
-}
-copia();
-setInterval(copia, 3600_000).unref();
+copie.giornaliera();
+setInterval(copie.giornaliera, 3600_000).unref();
 
-const server = serve({ fetch: web.fetch, port: PORTA }, () => console.log(`IdroOre è pronto su http://localhost:${PORTA} (dati in ${DATI})`));
-for (const segnale of ['SIGINT', 'SIGTERM'] as const) process.on(segnale, () => { server.close(() => { db.chiudi(); process.exit(0); }); setTimeout(() => process.exit(0), 5000).unref(); });
+// Dal PC si entra su PORTA; quello che arriva dai telefoni passa da PORTA_FUORI ed è segnato come esterno.
+const ascolto = process.env.ASCOLTO || undefined;
+const server = [serve({ fetch: web.fetch, port: PORTA, hostname: ascolto }, () => console.log(`IdroOre è pronto su http://localhost:${PORTA} (dati in ${DATI})`))];
+if (collegamento) {
+  server.push(serve({ fetch: (r, env) => web.fetch(r, { ...env, fuori: true }), port: PORTA_FUORI, hostname: '127.0.0.1' }));
+  collegamento.riprendi();
+}
+for (const s of server) s.on('error', (e) => { console.error(e.message); process.exit(1); });
+let chiudendo = false;
+const chiudi = () => {
+  if (chiudendo) return;
+  chiudendo = true;
+  collegamento?.chiudi();
+  for (const s of server) s.close();
+  setTimeout(() => { db.chiudi(); process.exit(0); }, 1500);
+};
+for (const segnale of ['SIGINT', 'SIGTERM'] as const) process.on(segnale, chiudi);
+// Su Windows non ci sono segnali: il programma con l'icona chiude questo canale quando si esce.
+if (process.env.CHIUDI_CON_STDIN === '1') process.stdin.on('end', chiudi).on('error', chiudi).resume();

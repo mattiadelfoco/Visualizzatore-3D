@@ -1,5 +1,5 @@
 import type { Context } from 'hono';
-import { IMPOSTAZIONI_BASE, type Impostazioni, type Ruolo } from '../shared/tipi.ts';
+import { IMPOSTAZIONI_BASE, type Impostazioni, type Ruolo, type StatoCollegamento, type StatoCopie } from '../shared/tipi.ts';
 import { oggiInSvizzera } from '../shared/date.ts';
 import type { Db } from './db.ts';
 import type { Immagine, LetturaGrezza } from './lettura.ts';
@@ -23,13 +23,17 @@ export interface Piattaforma {
   dopo(fn: () => Promise<void>): void;
   adesso(): Date;
   https: boolean;
-  /** se c'è, serve per creare il primo titolare: così un estraneo che trova l'indirizzo non arriva prima */
-  codiceAvvio?: string;
+  /** programma sul PC dell'ufficio: come lo raggiungono i telefoni */
+  collegamento?: { stato(): StatoCollegamento; prova(): void; fisso(indirizzo?: string): void; spegni(): void };
+  copie?: { stato(): StatoCopie; scegli(cartella: string): void; adesso(): void };
+  /** l'app Android si può scaricare da qui */
+  app?: boolean;
   demo?: { utente(): number };
 }
 
 export interface UtenteCorrente { id: number; nome: string; cognome: string; username: string; ruolo: Ruolo; in_mensile: number }
-export type Env = { Variables: { io: UtenteCorrente } };
+/** `fuori`: la richiesta arriva da internet attraverso il collegamento, non dal PC dell'ufficio */
+export type Env = { Variables: { io: UtenteCorrente }; Bindings: { fuori?: boolean } };
 export type C = Context<Env>;
 
 export class Errore extends Error {

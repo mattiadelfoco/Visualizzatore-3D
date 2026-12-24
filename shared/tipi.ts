@@ -41,6 +41,21 @@ export const TIPI_ASSENZA = {
 export type TipoAssenza = keyof typeof TIPI_ASSENZA;
 export type StatoAssenza = 'richiesta' | 'approvata' | 'rifiutata';
 
+/** Il passaggio fra i telefoni e il PC dell'ufficio. */
+export interface StatoCollegamento {
+  modo: 'prova' | 'fisso' | null;
+  /** `accesso`: si aspetta che la persona scelga il dominio nella pagina di Cloudflare */
+  fase: 'spento' | 'avvio' | 'accesso' | 'attivo' | 'errore';
+  indirizzo: string | null;
+  /** l'indirizzo fisso già preparato, anche se adesso è spento */
+  fisso: string | null;
+  accesso?: string;
+  errore?: string;
+  /** l'ultima volta che l'indirizzo è stato chiamato da internet */
+  controllo?: { ok: boolean; quando: string };
+}
+export interface StatoCopie { dati: string; cartella: string; ultima: string | null; errore: string | null; consigliata: string | null }
+
 export interface Impostazioni {
   azienda: { nome: string; indirizzo: string; idi: string; telefono: string; email: string };
   orario: {

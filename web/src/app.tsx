@@ -1,4 +1,4 @@
-import { CalendarOff, CarFront, ChartColumn, CircleCheck, FileClock, FolderKanban, House, KeyRound, LogOut, Menu, NotebookText, ReceiptText, Settings, Table2, Users, Building, X } from 'lucide-react';
+import { CalendarOff, CarFront, ChartColumn, CircleCheck, FileClock, FolderKanban, House, KeyRound, LogOut, Menu, NotebookText, ReceiptText, Settings, Smartphone, Table2, Users, Building, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ambiente } from './ambiente.ts';
 import { chiama, dimentica, rinfresca, uscito, useDati, useRotta, vai } from './api.ts';
@@ -9,12 +9,13 @@ import { Bollettini, DettaglioBollettino, NuovoBollettino } from './pagine/bolle
 import { PaginaConferme } from './pagine/conferme.tsx';
 import { PaginaImpostazioni, PaginaRegistro, PaginaReport } from './pagine/direzione.tsx';
 import { Configura, Entra, Invito } from './pagine/ingresso.tsx';
+import { PaginaTelefoni } from './pagine/telefoni.tsx';
 import { Altro, CambiaPassword, esci, GuscioTecnico, Mese, MieAssenze, MieiAppuntamenti, Oggi } from './pagine/tecnico.tsx';
 import { PaginaAppuntamenti, PaginaCruscotto, PaginaMensile } from './pagine/ufficio.tsx';
 import { Avvisi, Bottone, Caricamento, ContestoSessione, Link, useSessione, Vuoto, type Sessione } from './ui/base.tsx';
 import type { Cruscotto } from '../../shared/tipi.ts';
 
-type Entrata = { tipo: 'attesa' } | { tipo: 'errore'; testo: string } | { tipo: 'configura'; serveCodice: boolean } | { tipo: 'entra'; azienda: string } | { tipo: 'dentro' };
+type Entrata = { tipo: 'attesa' } | { tipo: 'errore'; testo: string } | { tipo: 'configura' } | { tipo: 'entra'; azienda: string } | { tipo: 'dentro' };
 
 export function App() {
   const { parti } = useRotta(), [e, setE] = useState<Entrata>({ tipo: 'attesa' }), dentroOra = useRef(false);
@@ -22,8 +23,8 @@ export function App() {
   const controlla = async () => {
     try { await chiama('GET', '/io'); setE({ tipo: 'dentro' }); rinfresca(); } catch (x) {
       if ((x as { stato?: number }).stato !== 401) { setE({ tipo: 'errore', testo: (x as Error).message }); return; }
-      const s = await chiama<{ daConfigurare: boolean; serveCodice: boolean; azienda: string }>('GET', '/stato').catch(() => ({ daConfigurare: false, serveCodice: false, azienda: '' }));
-      setE(s.daConfigurare ? { tipo: 'configura', serveCodice: s.serveCodice } : { tipo: 'entra', azienda: s.azienda });
+      const s = await chiama<{ daConfigurare: boolean; azienda: string }>('GET', '/stato').catch(() => ({ daConfigurare: false, azienda: '' }));
+      setE(s.daConfigurare ? { tipo: 'configura' } : { tipo: 'entra', azienda: s.azienda });
     }
   };
   useEffect(() => {
@@ -37,7 +38,7 @@ export function App() {
   if (parti[0] === 'invito' && parti[1]) dentro = <Invito token={parti[1]} fatto={() => void controlla()} />;
   else if (e.tipo === 'attesa') dentro = <Caricamento />;
   else if (e.tipo === 'errore') dentro = <main className="stretta"><Vuoto azione={<Bottone tono="primario" onClick={() => { setE({ tipo: 'attesa' }); void controlla(); }}>Riprova</Bottone>}>{e.testo}</Vuoto></main>;
-  else if (e.tipo === 'configura') dentro = <Configura serveCodice={e.serveCodice} fatto={() => void controlla()} />;
+  else if (e.tipo === 'configura') dentro = <Configura fatto={() => void controlla()} />;
   else if (e.tipo === 'entra') dentro = <Entra azienda={e.azienda} entrato={() => void controlla()} />;
   else dentro = <Dentro />;
   return <>{dentro}<Avvisi /></>;
@@ -84,7 +85,7 @@ function Ufficio() {
   const voce = (a: string, nome: string, I: typeof House, conto = 0) => <Link a={a} aria-current={(a === '/' ? percorso === '/' : parti[0] === a.slice(1)) ? 'page' : undefined}><I size={20} aria-hidden />{nome}{conto > 0 && <span className="conto">{conto}</span>}</Link>;
   const pagine: Record<string, ReactNode> = {
     '': <PaginaCruscotto />, bollettini: bollettini(parti), mensile: <PaginaMensile />, appuntamenti: <PaginaAppuntamenti />, conferme: <PaginaConferme />, assenze: <PaginaAssenze />, clienti: <PaginaClienti />, commesse: <PaginaCommesse />, personale: <PaginaPersonale />, mezzi: <PaginaMezzi />, report: <PaginaReport />,
-    ...(s.titolare ? { impostazioni: <PaginaImpostazioni /> } : {}), registro: <PaginaRegistro />,
+    ...(s.titolare ? { impostazioni: <PaginaImpostazioni /> } : {}), registro: <PaginaRegistro />, ...(s.telefoni ? { telefoni: <PaginaTelefoni /> } : {}),
   };
   return (
     <div className="guscio ufficio">
@@ -94,7 +95,7 @@ function Ufficio() {
         {voce('/', 'Oggi', House)}{voce('/conferme', 'Da confermare', CircleCheck, c && c.daCompletare + c.daApprovare + c.destinazioni + c.oreDaConfermare)}{voce('/appuntamenti', 'Appuntamenti', NotebookText)}
         <span className="gruppo" />{voce('/mensile', 'Mensile', Table2)}{voce('/bollettini', 'Bollettini', ReceiptText)}{voce('/assenze', 'Assenze', CalendarOff, c?.richiesteAssenza)}{voce('/report', 'Report', ChartColumn)}
         <span className="gruppo" />{voce('/clienti', 'Clienti', Building)}{voce('/commesse', 'Commesse', FolderKanban)}{voce('/personale', 'Personale', Users)}{voce('/mezzi', 'Mezzi e scadenze', CarFront)}
-        <span className="gruppo" />{voce('/registro', 'Registro', FileClock)}{s.titolare && voce('/impostazioni', 'Impostazioni', Settings)}
+        <span className="gruppo" />{s.telefoni && voce('/telefoni', 'Telefoni', Smartphone)}{voce('/registro', 'Registro', FileClock)}{s.titolare && voce('/impostazioni', 'Impostazioni', Settings)}
         {!s.demo && <span className="fine"><a href="#password" onClick={(e) => { e.preventDefault(); setPassword(true); }}><KeyRound size={20} aria-hidden />Cambia password</a><a href="#esci" onClick={(e) => { e.preventDefault(); void esci(); }}><LogOut size={20} aria-hidden />Esci{coda.length > 0 && ` (${coda.length} da inviare)`}</a></span>}
       </nav>
       <div>{pagine[parti[0] ?? ''] ?? nonTrovata}</div>

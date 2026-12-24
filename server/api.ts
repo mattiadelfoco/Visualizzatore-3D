@@ -99,7 +99,7 @@ export function creaApi(p: Piattaforma) {
     const token = casuale();
     db.run('DELETE FROM sessioni WHERE scade < ?', s.ora());
     db.run('INSERT INTO sessioni (token_hash, utente_id, creata, scade) VALUES (?,?,?,?)', await sha256(token), id, s.ora(), new Date(p.adesso().getTime() + GIORNI_SESSIONE * 864e5).toISOString());
-    setCookie(c, BISCOTTO, token, { httpOnly: true, sameSite: 'Lax', secure: p.https, path: '/', maxAge: GIORNI_SESSIONE * 86400 });
+    setCookie(c, BISCOTTO, token, { httpOnly: true, sameSite: 'Lax', secure: p.https || !!c.env?.fuori, path: '/', maxAge: GIORNI_SESSIONE * 86400 });
   };
 
   // Freno ai tentativi di password: per nome utente, con attesa crescente.
@@ -114,12 +114,12 @@ export function creaApi(p: Piattaforma) {
     tentativi.set(chiave, { n, fino: n < 5 ? 0 : p.adesso().getTime() + Math.min(2 ** (n - 5) * 15, 900) * 1000 });
   };
 
-  app.get('/stato', (c) => c.json({ daConfigurare: vuoto(), serveCodice: vuoto() && !!p.codiceAvvio, azienda: s.impostazioni().azienda.nome, demo: !!p.demo }));
+  app.get('/stato', (c) => c.json({ daConfigurare: vuoto(), azienda: s.impostazioni().azienda.nome, demo: !!p.demo, app: !!p.app }));
 
   app.post('/configura', async (c) => {
-    const d = await corpo(c, z.object({ azienda: pieno('Scrivi il nome dell’azienda'), nome: pieno('Scrivi il nome', 80), cognome: pieno('Scrivi il cognome', 80), username: zUsername, password: zPassword, codice: z.string().trim().max(100).optional() }));
+    const d = await corpo(c, z.object({ azienda: pieno('Scrivi il nome dell’azienda'), nome: pieno('Scrivi il nome', 80), cognome: pieno('Scrivi il cognome', 80), username: zUsername, password: zPassword }));
     if (!vuoto()) throw new Errore(403, 'Il programma è già configurato.');
-    if (p.codiceAvvio && await sha256(d.codice ?? '') !== await sha256(p.codiceAvvio)) throw new Errore(403, 'Il codice di avvio non è giusto. È quello mostrato alla fine dell’installazione.');
+    if (c.env?.fuori) throw new Errore(403, 'Il primo avvio si fa sul PC dell’ufficio.');
     const hash = await p.password.cifra(d.password);
     if (!vuoto()) throw new Errore(403, 'Il programma è già configurato.');
     const id = db.run(`INSERT INTO utenti (nome, cognome, username, ruolo, password_hash, in_mensile, saldo_dal, creato_il) VALUES (?,?,?,'titolare',?,0,?,?)`, d.nome, d.cognome, d.username, hash, s.oggi(), s.ora()).id;
@@ -147,7 +147,7 @@ export function creaApi(p: Piattaforma) {
     if (!i) throw new Errore(404, 'Questo invito è scaduto o già usato: chiedine uno nuovo all’ufficio.');
     return i;
   };
-  app.get('/invito/:token', async (c) => { const i = await invito(c.req.param('token')); return c.json({ nome: i.nome, username: i.username, azienda: s.impostazioni().azienda.nome }); });
+  app.get('/invito/:token', async (c) => { const i = await invito(c.req.param('token')); return c.json({ nome: i.nome, username: i.username, azienda: s.impostazioni().azienda.nome, app: !!p.app }); });
   app.post('/invito/:token', async (c) => {
     const i = await invito(c.req.param('token'));
     const { password } = await corpo(c, z.object({ password: zPassword }));
@@ -194,7 +194,7 @@ export function creaApi(p: Piattaforma) {
   app.get('/io', (c) => {
     const io = c.get('io'), imp = s.impostazioni();
     return c.json({
-      io: { ...io, in_mensile: !!io.in_mensile }, oggi: s.oggi(), demo: !!p.demo, letturaAttiva: p.lettore.attivo(), azienda: imp.azienda.nome, orario: imp.orario, supplementi: imp.supplementi, giorniIndietro: imp.bollettini.giorniIndietro,
+      io: { ...io, in_mensile: !!io.in_mensile }, oggi: s.oggi(), demo: !!p.demo, letturaAttiva: p.lettore.attivo(), azienda: imp.azienda.nome, telefoni: !!p.collegamento, orario: imp.orario, supplementi: imp.supplementi, giorniIndietro: imp.bollettini.giorniIndietro,
       colleghi: db.all('SELECT id, nome, cognome, colore, ruolo, attivo, in_mensile FROM utenti ORDER BY cognome, nome').map((u) => ({ ...u, attivo: !!u.attivo, in_mensile: !!u.in_mensile })),
     });
   });
@@ -584,7 +584,8 @@ export function creaApi(p: Piattaforma) {
     db.run('DELETE FROM inviti WHERE utente_id = ?', id);
     db.run('INSERT INTO inviti (token_hash, utente_id, scade) VALUES (?,?,?)', await sha256(token), id, new Date(p.adesso().getTime() + GIORNI_INVITO * 864e5).toISOString());
     s.annota(c.get('io'), 'invito creato', 'utente', id);
-    return c.json({ token, giorni: GIORNI_INVITO });
+    // Sul PC dell'ufficio l'indirizzo della finestra vale solo lì: il link deve portare quello raggiungibile dai telefoni.
+    return c.json({ token, giorni: GIORNI_INVITO, ...(p.collegamento ? { indirizzo: p.collegamento.stato().indirizzo } : {}) });
   });
 
   // ---- schermate riassuntive ----
@@ -671,6 +672,32 @@ export function creaApi(p: Piattaforma) {
     s.annota(c.get('io'), chiave ? 'chiave AI salvata' : 'chiave AI tolta', 'impostazioni', null);
     return c.json({ ok: true });
   });
+  // ---- collegamento dei telefoni e copie di sicurezza (programma sul PC dell'ufficio) ----
+
+  const collegamento = () => { if (!p.collegamento) throw new Errore(404, 'Il collegamento dei telefoni si gestisce dal programma sul PC dell’ufficio.'); return p.collegamento; };
+  const copie = () => { if (!p.copie) throw new Errore(404, 'Le copie si gestiscono dal programma sul PC dell’ufficio.'); return p.copie; };
+  // La cartella delle copie è sul disco del PC: da un telefono non si sceglie.
+  const soloQui = (c: C) => { soloTitolare(c); if (c.env?.fuori) throw new Errore(403, 'Si cambia solo dal PC dell’ufficio.'); };
+  app.get('/telefoni', (c) => { soloUfficio(c); return c.json({ ...collegamento().stato(), app: !!p.app }); });
+  app.post('/telefoni/prova', (c) => { soloQui(c); collegamento().prova(); s.annota(c.get('io'), 'acceso per prova', 'collegamento', null); return c.json({ ok: true }); });
+  app.post('/telefoni/fisso', async (c) => {
+    soloQui(c);
+    const { indirizzo } = await corpo(c, z.object({ indirizzo: z.string().trim().toLowerCase().transform((x) => x.replace(/^https?:\/\//, '').replace(/\/.*$/, '')).pipe(z.string().max(200).regex(/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.){2,}[a-z]{2,}$/, 'Scrivi un indirizzo come ore.tuaditta.ch, con un nome davanti al dominio.')).optional() }));
+    collegamento().fisso(indirizzo);
+    s.annota(c.get('io'), 'indirizzo fisso acceso', 'collegamento', null, indirizzo ? { indirizzo } : undefined);
+    return c.json({ ok: true });
+  });
+  app.post('/telefoni/spegni', (c) => { soloQui(c); collegamento().spegni(); s.annota(c.get('io'), 'spento', 'collegamento', null); return c.json({ ok: true }); });
+  app.get('/copie', (c) => { soloTitolare(c); return c.json(copie().stato()); });
+  app.put('/copie', async (c) => {
+    soloQui(c);
+    const { cartella } = await corpo(c, z.object({ cartella: z.string().trim().max(500) }));
+    copie().scegli(cartella);
+    s.annota(c.get('io'), cartella ? 'cartella scelta' : 'cartella tolta', 'copia di sicurezza', null, cartella ? { cartella } : undefined);
+    return c.json({ ok: true });
+  });
+  app.post('/copie', (c) => { soloQui(c); copie().adesso(); return c.json({ ok: true }); });
+
   app.get('/registro', (c) => {
     soloUfficio(c);
     const q = c.req.query(), id = numeri(q.id);

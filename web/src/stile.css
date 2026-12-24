@@ -404,7 +404,7 @@ tfoot td { font-weight: 500; background: var(--carta-2); }
 .definizioni dt { color: var(--testo-2); } .definizioni dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 
 .ingresso { min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem 1rem; }
-.ingresso form { background: var(--carta); border: 1px solid var(--riga); border-radius: 10px; padding: 2rem 1.75rem 1.75rem; width: min(100%, 24rem); display: grid; gap: 1rem; }
+.ingresso :is(form, .foglio-ingresso) { background: var(--carta); border: 1px solid var(--riga); border-radius: 10px; padding: 2rem 1.75rem 1.75rem; width: min(100%, 24rem); display: grid; gap: 1rem; }
 .riga-demo { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; justify-content: space-between; padding: .4rem 1rem; background: var(--carta-2); border-bottom: 1px solid var(--riga); font-size: .875rem; color: var(--testo-2); }
 .riga-demo select { min-height: 36px; border-radius: 6px; border: 1px solid var(--riga-forte); background: var(--carta); color: var(--testo); padding: 0 .5rem; }
 .fogli-prova { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin-bottom: .6rem; }
@@ -413,3 +413,12 @@ tfoot td { font-weight: 500; background: var(--carta-2); }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } .gira { animation: none !important; } }
 @media print { .barra, .piedi, .azioni, .avvisi, .testa-mobile { display: none !important; } .ufficio { display: block; } body { background: #fff; } }
+
+/* invito e collegamento dei telefoni */
+.invito { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.qr { width: 100%; max-width: 15rem; height: auto; border: 1px solid var(--riga); border-radius: var(--r); }
+@media (max-width: 36rem) { .invito { grid-template-columns: 1fr; justify-items: center; } }
+.passi { margin: 0; padding: 0; list-style: none; counter-reset: passo; display: grid; gap: 1.5rem; }
+.passi > li { counter-increment: passo; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: .75rem 0; }
+.passi > li::before { content: counter(passo); font-size: 1.125rem; color: var(--accento); }
+.passi > li > :not(p) { grid-column: 1 / -1; }

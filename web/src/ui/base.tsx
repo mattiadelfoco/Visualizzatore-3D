@@ -7,7 +7,7 @@ import { vai } from '../api.ts';
 // ---- sessione ----
 
 export interface Sessione {
-  io: Pick<Utente, 'id' | 'nome' | 'cognome' | 'username' | 'ruolo' | 'in_mensile'>; oggi: string; demo: boolean; letturaAttiva: boolean; azienda: string; orario: Impostazioni['orario']; supplementi: Impostazioni['supplementi']; giorniIndietro: number;
+  io: Pick<Utente, 'id' | 'nome' | 'cognome' | 'username' | 'ruolo' | 'in_mensile'>; oggi: string; demo: boolean; letturaAttiva: boolean; /** programma sul PC dell'ufficio: qui si gestisce il collegamento dei telefoni */ telefoni?: boolean; azienda: string; orario: Impostazioni['orario']; supplementi: Impostazioni['supplementi']; giorniIndietro: number;
   colleghi: (UtenteBreve & { in_mensile: boolean })[];
 }
 export const ContestoSessione = createContext<Sessione>(null!);

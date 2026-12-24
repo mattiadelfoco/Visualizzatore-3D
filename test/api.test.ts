@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { creaApi } from '../server/api.ts';
-import { apriDb } from '../server/node/sqlite.ts';
 import { bollettino, JPG, lettura, programma, voce } from './aiuto.ts';
 
 type P = Awaited<ReturnType<typeof programma>>;
@@ -78,19 +76,6 @@ describe('dalla foto al mensile', () => {
     await p.titolare('POST', `/bollettini/${r.dati.id}/annulla`);
     expect((await p.titolare('GET', '/interventi?dal=2026-12-21&al=2026-12-27')).dati[0].stato).toBe('pianificato');
     expect((await mese(mario.id)).totali.lavorati).toBe(0);
-  });
-});
-
-describe('primo avvio', () => {
-  it('con il codice di avvio, senza codice giusto nessuno diventa titolare', async () => {
-    const api = creaApi({ db: apriDb(':memory:'), file: { salva: async () => {}, leggi: async () => null }, lettore: { attivo: () => false, leggi: async () => { throw new Error(); } }, password: { cifra: async (x) => x, verifica: async () => true }, dopo: () => {}, adesso: () => new Date(), https: true, codiceAvvio: 'abcdef123456' });
-    const configura = async (codice?: string) => (await api.app.request('/configura', { method: 'POST', headers: { 'X-IdroOre': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ azienda: 'X', nome: 'X', cognome: 'X', username: 'capo', password: '12345678', codice }) })).status;
-    expect(await (await api.app.request('/stato')).json()).toMatchObject({ daConfigurare: true, serveCodice: true });
-    expect(await configura()).toBe(403);
-    expect(await configura('abcdef12345')).toBe(403);
-    expect(await configura('abcdef123456')).toBe(200);
-    expect(await configura('abcdef123456')).toBe(403);
-    expect(await (await api.app.request('/stato')).json()).toMatchObject({ daConfigurare: false, serveCodice: false });
   });
 });
 

@@ -29,10 +29,16 @@ export async function installa() {
   if ((await invito.userChoice).outcome === 'accepted') { invito = null; avvisa(); }
 }
 
+/** Dentro l'app Android il browser si presenta con questo nome in fondo. */
+export const nellApp = /IdroOreApp\//.test(navigator.userAgent);
+export const suAndroid = () => /android/i.test(navigator.userAgent) && !nellApp;
+/** Apre l'app Android su questa pagina; se non è installata non succede niente. */
+export const linkApp = (pagina: string) => `intent://apri?u=${encodeURIComponent(pagina)}#Intent;scheme=idroore;package=ch.idroore.app;end`;
+
 /** `pulsante`: il browser la installa con un tocco. `android` e `iphone`: va fatto dal menu. `null`: è già un'app, oppure siamo al computer. */
 export type Installazione = 'pulsante' | 'android' | 'iphone' | null;
 function stato(): Installazione {
-  if (!ambiente.coda || installata || matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone) return null;
+  if (!ambiente.coda || installata || nellApp || matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone) return null;
   if (invito) return 'pulsante';
   if (/android/i.test(navigator.userAgent)) return 'android';
   return /iphone|ipad/i.test(navigator.userAgent) ? 'iphone' : null;
