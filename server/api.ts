@@ -12,7 +12,7 @@ import { preparaDb, tx, type Valore } from './db.ts';
 import { excelMensile, pdfBollettino, pdfMensile } from './esporta.ts';
 import { Mensili } from './mensile.ts';
 
-const BISCOTTO = 'idroore';
+const BISCOTTO = 'mexia';
 const GIORNI_SESSIONE = 120;
 const GIORNI_INVITO = 7;
 
@@ -87,7 +87,7 @@ export function creaApi(p: Piattaforma) {
 
   // Un altro sito non può aggiungere questa intestazione: blocca le richieste fatte a nome dell'utente.
   app.use('*', async (c, next) => {
-    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !c.req.header('X-IdroOre')) throw new Errore(403, 'Richiesta non autorizzata.');
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !c.req.header('X-MexiA')) throw new Errore(403, 'Richiesta non autorizzata.');
     await next();
   });
   app.use('*', bodyLimit({ maxSize: MAX_FOTO * 3, onError: () => { throw new Errore(413, 'Troppo pesante: carica meno foto alla volta.'); } }));

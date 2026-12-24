@@ -57,7 +57,8 @@ main.stretta { max-width: 42rem; margin: 0 auto; }
 .marchio { font-weight: 500; }
 
 .ufficio .testa-mobile, .testa-tecnico { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: calc(.35rem + env(safe-area-inset-top, 0px)) .5rem .35rem 1rem; min-height: 56px; background: var(--carta); border-bottom: 1px solid var(--riga); position: sticky; top: 0; z-index: 12; }
-.testa-tecnico .marchio, .testa-mobile .marchio { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.testa-tecnico .marchio, .testa-mobile .marchio { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.25; }
+.testa-tecnico .marchio small, .testa-mobile .marchio small { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
 .testa-tecnico .fila { flex-wrap: nowrap; }
 .testa-tecnico a { display: grid; place-items: center; width: 44px; height: 44px; text-decoration: none; }
 

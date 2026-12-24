@@ -8,7 +8,7 @@ import { creaCopie } from '../server/node/copie.ts';
 import { programma } from './aiuto.ts';
 
 const cartelle: string[] = [], daChiudere: (() => void)[] = [];
-const cartella = () => { const c = mkdtempSync(join(tmpdir(), 'idroore-')); cartelle.push(c); return c; };
+const cartella = () => { const c = mkdtempSync(join(tmpdir(), 'mexia-')); cartelle.push(c); return c; };
 afterEach(() => { daChiudere.splice(0).forEach((f) => f()); cartelle.splice(0).forEach((c) => rmSync(c, { recursive: true, force: true })); delete process.env.FINTO; });
 
 function collegamento(dove = cartella(), verifica = async (_: string) => true) {
@@ -77,9 +77,9 @@ describe('copie di sicurezza', () => {
     return { dati, foto, copie: creaCopie({ dati, foto, collegamento: carte, oggi: () => '2026-12-24', backup: (d) => writeFileSync(d, 'database') }) };
   };
   it('mette database e foto nella seconda cartella, e poi solo le foto nuove', () => {
-    const { copie, foto } = prepara(), dest = join(cartella(), 'IdroOre copia');
+    const { copie, foto } = prepara(), dest = join(cartella(), 'MexiA copia');
     copie.scegli(dest);
-    expect(readFileSync(join(dest, 'idroore.db'), 'utf8')).toBe('database');
+    expect(readFileSync(join(dest, 'mexia.db'), 'utf8')).toBe('database');
     expect(readFileSync(join(dest, 'foto', '2026-12', 'a.jpg'), 'utf8')).toBe('foto a');
     expect(readFileSync(join(dest, 'collegamento', '.cloudflared', 'cert.pem'), 'utf8')).toBe('carta');
     writeFileSync(join(foto, '2026-12', 'b.jpg'), 'foto b');
@@ -94,7 +94,7 @@ describe('copie di sicurezza', () => {
     copie.giornaliera();
     expect(existsSync(dest)).toBe(false);
     expect(copie.stato().errore).toContain('è collegata?');
-    expect(readdirSync(join(dati, 'copie'))).toEqual(['idroore-2026-12-24.db']);
+    expect(readdirSync(join(dati, 'copie'))).toEqual(['mexia-2026-12-24.db']);
     expect(() => copie.scegli(join(dati, 'dentro'))).toThrow('dentro quella dei dati');
   });
 });
@@ -104,7 +104,7 @@ describe('richieste che arrivano da internet', () => {
     const x = await programma();
     let acceso = '';
     const api = creaApi({ ...x.p, collegamento: { stato: () => ({ modo: 'fisso', fase: 'attivo', indirizzo: 'https://ore.ditta.ch', fisso: 'ore.ditta.ch' }), prova: () => { acceso = 'prova'; }, fisso: (i) => { acceso = i ?? ''; }, spegni: () => { acceso = ''; } }, copie: { stato: () => ({ dati: '', cartella: '', ultima: null, errore: null, consigliata: null }), scegli: () => {}, adesso: () => {} } });
-    const chiedi = (url: string, corpo: unknown, fuori: boolean, biscotto = '') => api.app.request(url, { method: 'POST', body: JSON.stringify(corpo), headers: { 'X-IdroOre': '1', 'Content-Type': 'application/json', Cookie: biscotto } }, { fuori });
+    const chiedi = (url: string, corpo: unknown, fuori: boolean, biscotto = '') => api.app.request(url, { method: 'POST', body: JSON.stringify(corpo), headers: { 'X-MexiA': '1', 'Content-Type': 'application/json', Cookie: biscotto } }, { fuori });
     const da = async (fuori: boolean) => { const r = await chiedi('/entra', { username: 'giorgio', password: 'segreta123' }, fuori); return r.headers.get('set-cookie')!; };
     expect(await da(true)).toContain('Secure');
     const qui = await da(false);
@@ -121,7 +121,7 @@ describe('richieste che arrivano da internet', () => {
   it('il primo avvio da internet è rifiutato', async () => {
     const { p } = await programma();
     p.db.run('DELETE FROM sessioni'); p.db.run('DELETE FROM registro'); p.db.run('DELETE FROM utenti');
-    const r = (fuori: boolean) => creaApi(p).app.request('/configura', { method: 'POST', headers: { 'X-IdroOre': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ azienda: 'X', nome: 'A', cognome: 'B', username: 'capo', password: 'segreta123' }) }, { fuori });
+    const r = (fuori: boolean) => creaApi(p).app.request('/configura', { method: 'POST', headers: { 'X-MexiA': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ azienda: 'X', nome: 'A', cognome: 'B', username: 'capo', password: 'segreta123' }) }, { fuori });
     expect((await r(true)).status).toBe(403);
     expect((await r(false)).status).toBe(200);
     expect((await r(false)).status).toBe(403);

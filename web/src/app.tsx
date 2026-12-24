@@ -15,7 +15,7 @@ import { PaginaAppuntamenti, PaginaCruscotto, PaginaMensile } from './pagine/uff
 import { Avvisi, Bottone, Caricamento, ContestoSessione, Link, useSessione, Vuoto, type Sessione } from './ui/base.tsx';
 import type { Cruscotto } from '../../shared/tipi.ts';
 
-type Entrata = { tipo: 'attesa' } | { tipo: 'errore'; testo: string } | { tipo: 'configura' } | { tipo: 'entra'; azienda: string } | { tipo: 'dentro' };
+type Entrata = { tipo: 'attesa' } | { tipo: 'errore'; testo: string } | { tipo: 'configura'; azienda: string } | { tipo: 'entra'; azienda: string } | { tipo: 'dentro' };
 
 export function App() {
   const { parti } = useRotta(), [e, setE] = useState<Entrata>({ tipo: 'attesa' }), dentroOra = useRef(false);
@@ -24,7 +24,7 @@ export function App() {
     try { await chiama('GET', '/io'); setE({ tipo: 'dentro' }); rinfresca(); } catch (x) {
       if ((x as { stato?: number }).stato !== 401) { setE({ tipo: 'errore', testo: (x as Error).message }); return; }
       const s = await chiama<{ daConfigurare: boolean; azienda: string }>('GET', '/stato').catch(() => ({ daConfigurare: false, azienda: '' }));
-      setE(s.daConfigurare ? { tipo: 'configura' } : { tipo: 'entra', azienda: s.azienda });
+      setE(s.daConfigurare ? { tipo: 'configura', azienda: s.azienda } : { tipo: 'entra', azienda: s.azienda });
     }
   };
   useEffect(() => {
@@ -38,7 +38,7 @@ export function App() {
   if (parti[0] === 'invito' && parti[1]) dentro = <Invito token={parti[1]} fatto={() => void controlla()} />;
   else if (e.tipo === 'attesa') dentro = <Caricamento />;
   else if (e.tipo === 'errore') dentro = <main className="stretta"><Vuoto azione={<Bottone tono="primario" onClick={() => { setE({ tipo: 'attesa' }); void controlla(); }}>Riprova</Bottone>}>{e.testo}</Vuoto></main>;
-  else if (e.tipo === 'configura') dentro = <Configura fatto={() => void controlla()} />;
+  else if (e.tipo === 'configura') dentro = <Configura azienda={e.azienda} fatto={() => void controlla()} />;
   else if (e.tipo === 'entra') dentro = <Entra azienda={e.azienda} entrato={() => void controlla()} />;
   else dentro = <Dentro />;
   return <>{dentro}<Avvisi /></>;
@@ -89,9 +89,9 @@ function Ufficio() {
   };
   return (
     <div className="guscio ufficio">
-      <header className="testa-mobile"><span className="marchio">{s.azienda || 'IdroOre'}</span><button type="button" className="icona" aria-label="Apri il menu" aria-expanded={aperto} onClick={() => setAperto(true)}><Menu /></button></header>
+      <header className="testa-mobile"><span className="marchio">MexiA<small>{s.azienda}</small></span><button type="button" className="icona" aria-label="Apri il menu" aria-expanded={aperto} onClick={() => setAperto(true)}><Menu /></button></header>
       <nav className={`barra ${aperto ? 'aperta' : ''}`} aria-label="Menu">
-        <span className="marchio"><span>{s.azienda || 'IdroOre'}<small>{s.io.nome} {s.io.cognome}</small></span><button type="button" className="icona" aria-label="Chiudi il menu" onClick={() => setAperto(false)}><X /></button></span>
+        <span className="marchio"><span>MexiA<small>{s.azienda}</small><small>{s.io.nome} {s.io.cognome}</small></span><button type="button" className="icona" aria-label="Chiudi il menu" onClick={() => setAperto(false)}><X /></button></span>
         {voce('/', 'Oggi', House)}{voce('/conferme', 'Da confermare', CircleCheck, c && c.daCompletare + c.daApprovare + c.destinazioni + c.oreDaConfermare)}{voce('/appuntamenti', 'Appuntamenti', NotebookText)}
         <span className="gruppo" />{voce('/mensile', 'Mensile', Table2)}{voce('/bollettini', 'Bollettini', ReceiptText)}{voce('/assenze', 'Assenze', CalendarOff, c?.richiesteAssenza)}{voce('/report', 'Report', ChartColumn)}
         <span className="gruppo" />{voce('/clienti', 'Clienti', Building)}{voce('/commesse', 'Commesse', FolderKanban)}{voce('/personale', 'Personale', Users)}{voce('/mezzi', 'Mezzi e scadenze', CarFront)}

@@ -63,7 +63,7 @@ export function GuscioTecnico({ children }: { children: ReactNode }) {
   const voce = (a: string, nome: string, I: typeof House) => <Link a={a} aria-current={(a === '/' ? percorso === '/' : percorso.startsWith(a)) ? 'page' : undefined}><I size={22} aria-hidden />{nome}</Link>;
   return (
     <div className="guscio telefono">
-      <header className="testa-tecnico"><span className="marchio">{s.azienda}</span><span className="fila">{coda.length > 0 && <Etichetta tono="manca">{coda.length} da inviare</Etichetta>}<Link a="/altro" aria-label="Il mio profilo" aria-current={percorso === '/altro' ? 'page' : undefined}><CircleUserRound size={24} aria-hidden /></Link></span></header>
+      <header className="testa-tecnico"><span className="marchio">MexiA<small>{s.azienda}</small></span><span className="fila">{coda.length > 0 && <Etichetta tono="manca">{coda.length} da inviare</Etichetta>}<Link a="/altro" aria-label="Il mio profilo" aria-current={percorso === '/altro' ? 'page' : undefined}><CircleUserRound size={24} aria-hidden /></Link></span></header>
       {children}
       <nav className="piedi" aria-label="Menu"><div>
         {voce('/', 'Oggi', House)}{voce('/appuntamenti', 'Agenda', NotebookText)}

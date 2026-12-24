@@ -23,7 +23,7 @@ const PORTA_FUORI = Number(process.env.PORTA_FUORI ?? 0), CLOUDFLARED = process.
 const FOTO = join(DATI, 'foto'), PAGINE = resolve(process.env.PAGINE ?? './dist/web');
 mkdirSync(FOTO, { recursive: true });
 
-const db = apriDb(join(DATI, 'idroore.db'));
+const db = apriDb(join(DATI, 'mexia.db'));
 const collegamento = CLOUDFLARED && PORTA_FUORI ? creaCollegamento({ programma: [CLOUDFLARED], cartella: join(DATI, 'collegamento'), porta: PORTA_FUORI }) : undefined;
 const copie = creaCopie({ dati: DATI, foto: FOTO, collegamento: join(DATI, 'collegamento'), backup: (d) => db.backup(d), oggi: oggiInSvizzera });
 const cifra = promisify(scrypt) as (p: string, s: Buffer, n: number, o: object) => Promise<Buffer>;
@@ -55,7 +55,7 @@ const piattaforma: Piattaforma = {
   https: HTTPS,
   collegamento,
   copie: collegamento && copie,
-  app: existsSync(join(PAGINE, 'IdroOre.apk')),
+  app: existsSync(join(PAGINE, 'MexiA.apk')),
 };
 
 const { app: api, bollettini, servizi } = creaApi(piattaforma);
@@ -78,7 +78,7 @@ web.get('/salute', (c) => c.json({ ok: !!db.get('SELECT 1') }));
 web.route('/api', api as unknown as Hono);
 if (existsSync(PAGINE)) {
   web.use('/assets/*', async (c, next) => { await next(); if (c.res.ok) c.header('Cache-Control', 'public, max-age=31536000, immutable'); });
-  web.use('/IdroOre.apk', async (c, next) => { await next(); if (c.res.ok) { c.header('Content-Type', 'application/vnd.android.package-archive'); c.header('Content-Disposition', 'attachment; filename="IdroOre.apk"'); } });
+  web.use('/MexiA.apk', async (c, next) => { await next(); if (c.res.ok) { c.header('Content-Type', 'application/vnd.android.package-archive'); c.header('Content-Disposition', 'attachment; filename="MexiA.apk"'); } });
   web.use('*', serveStatic({ root: PAGINE, onFound: (p, c) => { if (/(index\.html|sw\.js|webmanifest)$/.test(p)) c.header('Cache-Control', 'no-cache'); } }));
   // Un file che non c'è più (vecchia versione rimasta su un telefono) deve dare 404, non la pagina.
   web.get('/assets/*', (c) => c.text('Non trovato', 404));
@@ -91,7 +91,7 @@ setInterval(copie.giornaliera, 3600_000).unref();
 
 // Dal PC si entra su PORTA; quello che arriva dai telefoni passa da PORTA_FUORI ed è segnato come esterno.
 const ascolto = process.env.ASCOLTO || undefined;
-const server = [serve({ fetch: web.fetch, port: PORTA, hostname: ascolto }, () => console.log(`IdroOre è pronto su http://localhost:${PORTA} (dati in ${DATI})`))];
+const server = [serve({ fetch: web.fetch, port: PORTA, hostname: ascolto }, () => console.log(`MexiA è pronto su http://localhost:${PORTA} (dati in ${DATI})`))];
 if (collegamento) {
   server.push(serve({ fetch: (r, env) => web.fetch(r, { ...env, fuori: true }), port: PORTA_FUORI, hostname: '127.0.0.1' }));
   collegamento.riprendi();

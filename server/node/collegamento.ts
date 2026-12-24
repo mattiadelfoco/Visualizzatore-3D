@@ -103,7 +103,7 @@ export function creaCollegamento(o: Opzioni): NonNullable<Piattaforma['collegame
       if (!existsSync(certificato)) return sbaglia(r.codice === -1 ? `Non riesco ad avviare il collegamento: ${r.testo}` : 'L’accesso a Cloudflare non è stato completato: riprova e scegli il dominio nella pagina che si apre.');
     }
     metti({ fase: 'avvio', accesso: undefined });
-    const nome = `idroore-${randomBytes(4).toString('hex')}`, provvisorio = join(o.cartella, `${nome}.json`);
+    const nome = `mexia-${randomBytes(4).toString('hex')}`, provvisorio = join(o.cartella, `${nome}.json`);
     const c = await esegui(['tunnel', 'create', '--credentials-file', provvisorio, nome]);
     if (!vivo()) return;
     let tunnel = '';

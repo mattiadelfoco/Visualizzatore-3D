@@ -27,7 +27,7 @@ const ascolta = new Set<() => void>();
 const avvisa = () => { elenco = [...elenco]; ascolta.forEach((f) => f()); };
 export const useCoda = () => useSyncExternalStore((f) => { ascolta.add(f); return () => { ascolta.delete(f); }; }, () => elenco);
 
-const apri = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('idroore', 1); r.onupgradeneeded = () => r.result.createObjectStore('coda', { keyPath: 'uuid' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const apri = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('mexia', 1); r.onupgradeneeded = () => r.result.createObjectStore('coda', { keyPath: 'uuid' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 async function con<T>(modo: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const d = await apri();
   try { return await new Promise<T>((ok, no) => { const t = d.transaction('coda', modo), r = f(t.objectStore('coda')); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); }); } finally { d.close(); }

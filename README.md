@@ -1,6 +1,6 @@
-# IdroOre
+# MexiA
 
-Programma per ore, presenze e bollettini di un'azienda di impianti sanitari e riscaldamento in Ticino.
+Il programma di S.I.A.B. Sagl per ore, presenze e bollettini di impianti sanitari e riscaldamento in Ticino.
 
 È un programma per il PC Windows dell'ufficio, con un'app Android per i tecnici. I dati stanno sul PC della ditta: nessun server da affittare e nessun abbonamento.
 
@@ -49,7 +49,7 @@ Il programma segnala anche quando si superano i limiti della Legge sul lavoro: 5
 
 Serve un PC con Windows 10 o 11 che resti acceso e collegato a internet durante il lavoro.
 
-1. Apri `IdroOre-Setup.exe`. Il programma non ha una firma a pagamento, quindi Windows può mostrare "PC protetto da Windows": scegli *Ulteriori informazioni*, poi *Esegui comunque*.
+1. Apri `MexiA-Setup.exe`. Il programma non ha una firma a pagamento, quindi Windows può mostrare "PC protetto da Windows": scegli *Ulteriori informazioni*, poi *Esegui comunque*.
 2. Al primo avvio crea l'accesso di chi gestisce tutto.
 3. In *Impostazioni* incolla la chiave per leggere le foto e scegli dove tenere la copia di sicurezza (vedi sotto).
 4. In *Telefoni* accendi il collegamento.
@@ -57,7 +57,7 @@ Serve un PC con Windows 10 o 11 che resti acceso e collegato a internet durante 
 
 Quando si chiude la finestra il programma resta acceso accanto all'orologio, per ricevere i dati. Da quell'icona si riapre, si trova la cartella dei dati e si chiude davvero. Parte da solo insieme a Windows e non lascia addormentare il PC; tutte e due le cose si possono togliere dal menu dell'icona.
 
-Per aggiornarlo si apre il nuovo `IdroOre-Setup.exe`. I dati restano, anche se si disinstalla.
+Per aggiornarlo si apre il nuovo `MexiA-Setup.exe`. I dati restano, anche se si disinstalla.
 
 ## Collegare i telefoni
 
@@ -87,9 +87,9 @@ Tutto sta in una cartella del PC, `dati`, che si apre dal menu dell'icona. Il pr
 
 Per passare a un altro PC, o ripartire dopo un guasto:
 
-1. installa IdroOre sul PC nuovo e aprilo una volta; dal menu dell'icona apri la cartella dei dati, poi chiudi IdroOre;
-2. nella cartella copia `idroore.db`, `foto` e `collegamento` presi dalla copia di sicurezza, sostituendo quelli che ci sono;
-3. riapri IdroOre. L'indirizzo dei telefoni resta lo stesso, quindi i tecnici non devono fare niente. Il PC vecchio deve restare spento.
+1. installa MexiA sul PC nuovo e aprilo una volta; dal menu dell'icona apri la cartella dei dati, poi chiudi MexiA;
+2. nella cartella copia `mexia.db`, `foto` e `collegamento` presi dalla copia di sicurezza, sostituendo quelli che ci sono;
+3. riapri MexiA. L'indirizzo dei telefoni resta lo stesso, quindi i tecnici non devono fare niente. Il PC vecchio deve restare spento.
 
 I documenti sull'orario di lavoro vanno conservati almeno 5 anni (art. 73 OLL 1). Il programma non cancella niente da solo: chi lascia l'azienda si disattiva, le sue ore restano.
 

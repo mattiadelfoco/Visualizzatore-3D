@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Costruisce IdroOre-Setup.exe su Linux. Servono node, go, python3 con Pillow e i pacchetti nsis e gcc-mingw-w64-x86-64.
-#   bash windows/costruisci.sh [cartella di lavoro]      l'installatore finisce in dist/IdroOre-Setup.exe
+# Costruisce MexiA-Setup.exe su Linux. Servono node, go, python3 con Pillow e i pacchetti nsis e gcc-mingw-w64-x86-64.
+#   bash windows/costruisci.sh [cartella di lavoro]      l'installatore finisce in dist/MexiA-Setup.exe
 set -euo pipefail
 cd "$(dirname "$0")/.."
 L=${1:-$PWD/dist/windows}
@@ -18,24 +18,24 @@ echo "$NODE_SHA  $L/scaricati/node-$NODE.exe" | sha256sum -c --quiet
 if [ ! -f "$L/scaricati/cloudflared-$CF_NOME.exe" ]; then
   go mod download "github.com/cloudflare/cloudflared@$CF"
   M=$(go env GOMODCACHE)/github.com/cloudflare/cloudflared@$CF
-  (cd "$M" && GOFLAGS=-mod=readonly GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=$CF_NOME -X github.com/cloudflare/cloudflared/cmd/cloudflared/updater.BuiltForPackageManager=IdroOre" -o "$L/scaricati/cloudflared-$CF_NOME.exe" ./cmd/cloudflared)
+  (cd "$M" && GOFLAGS=-mod=readonly GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=$CF_NOME -X github.com/cloudflare/cloudflared/cmd/cloudflared/updater.BuiltForPackageManager=MexiA" -o "$L/scaricati/cloudflared-$CF_NOME.exe" ./cmd/cloudflared)
   cp "$M/LICENSE" "$L/scaricati/LICENSE-cloudflared.txt"
 fi
 
 npx vite build --logLevel warn
 npx esbuild server/node/main.ts --bundle --platform=node --format=esm --target=node24 --minify-whitespace --legal-comments=eof --banner:js="import{createRequire as __r}from'node:module';const require=__r(import.meta.url);" --outfile="$L/programma/server.mjs" --log-level=warning
 cp -r dist/web "$L/programma/web"
-rm -f "$L/programma/web/IdroOre.apk"
-if [ -f dist/IdroOre.apk ]; then cp dist/IdroOre.apk "$L/programma/web/"; else echo 'Attenzione: manca dist/IdroOre.apk (vedi android/costruisci.sh)' >&2; fi
+rm -f "$L/programma/web/MexiA.apk"
+if [ -f dist/MexiA.apk ]; then cp dist/MexiA.apk "$L/programma/web/"; else echo 'Attenzione: manca dist/MexiA.apk (vedi android/costruisci.sh)' >&2; fi
 cp "$L/scaricati/node-$NODE.exe" "$L/programma/node.exe"
 cp "$L/scaricati/cloudflared-$CF_NOME.exe" "$L/programma/cloudflared.exe"
 cp "$L/scaricati/"LICENSE-*.txt "$L/programma/licenze/"
 
-node windows/icona.mjs web/public/icona-512.png "$L/idroore.ico"
-cp windows/idroore.manifest "$L/"
-x86_64-w64-mingw32-windres -I "$L" -DVERSIONE="\\\"$VERSIONE\\\"" -DVERSIONE_NUM="${VERSIONE//./,}" windows/idroore.rc -O coff -o "$L/idroore.res"
-x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -municode -mwindows -static -s windows/idroore.c "$L/idroore.res" -o "$L/programma/IdroOre.exe" -lws2_32 -lshell32 -lole32 -luuid -ladvapi32
+node windows/icona.mjs web/public/icona-512.png "$L/mexia.ico"
+cp windows/mexia.manifest "$L/"
+x86_64-w64-mingw32-windres -I "$L" -DVERSIONE="\\\"$VERSIONE\\\"" -DVERSIONE_NUM="${VERSIONE//./,}" windows/mexia.rc -O coff -o "$L/mexia.res"
+x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -municode -mwindows -static -s windows/mexia.c "$L/mexia.res" -o "$L/programma/MexiA.exe" -lws2_32 -lshell32 -lole32 -luuid -ladvapi32
 
 # VELOCE=1 comprime meno: per le prove.
-makensis -V2 ${VELOCE:+-DVELOCE} -INPUTCHARSET UTF8 -DVERSIONE="$VERSIONE" -DCOSTRUZIONE="$L" -DUSCITA="$PWD/dist/IdroOre-Setup.exe" windows/installa.nsi
-ls -la dist/IdroOre-Setup.exe
+makensis -V2 ${VELOCE:+-DVELOCE} -INPUTCHARSET UTF8 -DVERSIONE="$VERSIONE" -DCOSTRUZIONE="$L" -DUSCITA="$PWD/dist/MexiA-Setup.exe" windows/installa.nsi
+ls -la dist/MexiA-Setup.exe

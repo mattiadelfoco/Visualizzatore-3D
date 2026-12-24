@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ch.idroore.app">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ch.mexia.app">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
         android:allowBackup="false"
         android:icon="@mipmap/icona"
-        android:label="IdroOre"
+        android:label="MexiA"
         android:theme="@style/Tema"
         android:usesCleartextTraffic="false">
         <activity
@@ -18,17 +18,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- idroore://apri?u=https://ore.ditta.ch/invito/… : il pulsante "Apri l'app" della pagina di invito -->
+            <!-- mexia://apri?u=https://ore.ditta.ch/invito/… : il pulsante "Apri l'app" della pagina di invito -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:host="apri" android:scheme="idroore" />
+                <data android:host="apri" android:scheme="mexia" />
             </intent-filter>
         </activity>
         <provider
             android:name=".Archivio"
-            android:authorities="ch.idroore.app.archivio"
+            android:authorities="ch.mexia.app.archivio"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

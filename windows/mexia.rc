@@ -1,6 +1,6 @@
 #include <windows.h>
-1 ICON "idroore.ico"
-1 RT_MANIFEST "idroore.manifest"
+1 ICON "mexia.ico"
+1 RT_MANIFEST "mexia.manifest"
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION VERSIONE_NUM,0
 PRODUCTVERSION VERSIONE_NUM,0
@@ -8,8 +8,10 @@ FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
   BLOCK "StringFileInfo" BEGIN BLOCK "081004B0" BEGIN
-    VALUE "FileDescription", "IdroOre"
-    VALUE "ProductName", "IdroOre"
+    VALUE "CompanyName", "S.I.A.B. Sagl"
+    VALUE "LegalCopyright", "S.I.A.B. Sagl"
+    VALUE "FileDescription", "MexiA"
+    VALUE "ProductName", "MexiA"
     VALUE "FileVersion", VERSIONE
     VALUE "ProductVersion", VERSIONE
   END END

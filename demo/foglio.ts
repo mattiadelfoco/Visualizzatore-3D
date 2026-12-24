@@ -23,8 +23,8 @@ export async function disegna(f: Foglio): Promise<Blob> {
   g.fillStyle = carta; g.fillRect(0, 0, 930, 1290);
   g.shadowColor = 'transparent'; g.strokeStyle = RIGA; g.lineWidth = 1.5;
 
-  scrivi('Fontana Impianti Sagl', 44, 82, '500 34px Figtree, sans-serif', '#17596b');
-  stampa('Sanitari, riscaldamento, ventilazione. 6928 Manno', 44, 110, 17);
+  scrivi('S.I.A.B. Sagl', 44, 82, '500 34px Figtree, sans-serif', '#17596b');
+  stampa('Sanitari, riscaldamento, ventilazione', 44, 110, 17);
   scrivi(`N. ${f.numero}`, 760, 82, '500 30px Figtree, sans-serif', '#a04a1c');
   stampa('Data', 44, 190); mano(f.data, 98, 190); linea(44, 202, 440, 202);
   stampa('Luogo', 470, 190); mano(f.luogo, 535, 190, 345); linea(470, 202, 886, 202);

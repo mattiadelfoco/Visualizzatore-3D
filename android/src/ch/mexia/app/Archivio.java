@@ -1,4 +1,4 @@
-package ch.idroore.app;
+package ch.mexia.app;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -21,7 +21,7 @@ public class Archivio extends ContentProvider {
     }
 
     static Uri indirizzo(File f) {
-        return new Uri.Builder().scheme("content").authority("ch.idroore.app.archivio").appendPath(f.getName()).build();
+        return new Uri.Builder().scheme("content").authority("ch.mexia.app.archivio").appendPath(f.getName()).build();
     }
 
     private File file(Uri u) throws FileNotFoundException {

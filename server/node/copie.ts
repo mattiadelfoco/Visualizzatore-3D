@@ -7,7 +7,7 @@ import { Errore, type Piattaforma } from '../contesto.ts';
 
 interface Opzioni { dati: string; foto: string; /** carte del collegamento: su un PC nuovo tengono lo stesso indirizzo */ collegamento?: string; backup(dest: string): void; oggi(): string }
 interface Salvato { cartella: string; ultima?: string; errore?: string }
-const GIORNO = /^idroore-\d{4}-\d{2}-\d{2}\.db$/;
+const GIORNO = /^mexia-\d{4}-\d{2}-\d{2}\.db$/;
 
 export function creaCopie(o: Opzioni): NonNullable<Piattaforma['copie']> & { giornaliera(): void } {
   const vicine = join(o.dati, 'copie'), file = join(o.dati, 'copie.json');
@@ -42,27 +42,27 @@ export function creaCopie(o: Opzioni): NonNullable<Piattaforma['copie']> & { gio
       mkdirSync(giorni, { recursive: true });
       foto(o.foto, join(s.cartella, 'foto'));
       if (o.collegamento && existsSync(o.collegamento)) cpSync(o.collegamento, join(s.cartella, 'collegamento'), { recursive: true });
-      database(giorni, `idroore-${o.oggi()}.db`);
-      copyFileSync(join(giorni, `idroore-${o.oggi()}.db`), join(s.cartella, 'idroore.db.tmp'));
-      renameSync(join(s.cartella, 'idroore.db.tmp'), join(s.cartella, 'idroore.db'));
+      database(giorni, `mexia-${o.oggi()}.db`);
+      copyFileSync(join(giorni, `mexia-${o.oggi()}.db`), join(s.cartella, 'mexia.db.tmp'));
+      renameSync(join(s.cartella, 'mexia.db.tmp'), join(s.cartella, 'mexia.db'));
       sfoltisci(giorni);
       salva({ cartella: s.cartella, ultima: new Date().toISOString() });
     } catch (e) { salva({ ...s, errore: (e as Error).message }); throw e; }
   };
 
   return {
-    stato: (): StatoCopie => ({ dati: o.dati, cartella: s.cartella, ultima: s.ultima ?? null, errore: s.errore ?? null, consigliata: process.env.OneDrive && existsSync(process.env.OneDrive) ? join(process.env.OneDrive, 'IdroOre copia') : null }),
+    stato: (): StatoCopie => ({ dati: o.dati, cartella: s.cartella, ultima: s.ultima ?? null, errore: s.errore ?? null, consigliata: process.env.OneDrive && existsSync(process.env.OneDrive) ? join(process.env.OneDrive, 'MexiA copia') : null }),
     scegli(cartella) {
       if (!cartella) { salva({ cartella: '' }); return; }
       const c = resolve(cartella);
-      if (!isAbsolute(cartella)) throw new Errore(400, 'Scrivi il percorso completo, per esempio E:\\IdroOre copia.');
+      if (!isAbsolute(cartella)) throw new Errore(400, 'Scrivi il percorso completo, per esempio E:\\MexiA copia.');
       if (!relative(o.dati, c).startsWith('..') && !isAbsolute(relative(o.dati, c))) throw new Errore(400, 'Questa cartella è dentro quella dei dati: scegline una su un altro disco.');
       const prima = s;
       try { mkdirSync(c, { recursive: true }); s = { cartella: c }; fuori(); } catch (e) { salva(prima); throw new Errore(400, `Non riesco a scrivere in questa cartella: ${(e as Error).message}`); }
     },
     adesso() { try { fuori(); } catch (e) { throw new Errore(400, `Copia non riuscita: ${(e as Error).message}`); } },
     giornaliera() {
-      const nome = `idroore-${o.oggi()}.db`;
+      const nome = `mexia-${o.oggi()}.db`;
       if (!existsSync(join(vicine, nome))) try { database(vicine, nome); sfoltisci(vicine); } catch (e) { console.error('Copia di sicurezza non riuscita:', e); }
       if (s.cartella) try { fuori(); } catch (e) { console.error('Copia nella seconda cartella non riuscita:', (e as Error).message); }
     },

@@ -1,4 +1,4 @@
-// IdroOre.exe: l'icona accanto all'orologio. Tiene acceso il programma vero (node.exe con server.mjs),
+// MexiA.exe: l'icona accanto all'orologio. Tiene acceso il programma vero (node.exe con server.mjs),
 // lo riavvia se si ferma e apre la finestra. Opzioni: /sfondo parte senza finestra, /chiudi ferma quello aperto.
 #define _WIN32_WINNT 0x0A00
 #include <winsock2.h>
@@ -18,7 +18,7 @@
 #define WM_FERMO (WM_APP + 4)
 enum { M_APRI = 1, M_CARTELLA, M_AVVIO, M_SVEGLIO, M_CHIUDI };
 
-static const wchar_t *CLASSE = L"IdroOreVassoio", *RUN = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", *CHIAVE = L"Software\\IdroOre";
+static const wchar_t *CLASSE = L"MexiAVassoio", *RUN = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", *CHIAVE = L"Software\\MexiA";
 static wchar_t qui[LUNGO], casa[LUNGO], dati[LUNGO];
 static HWND finestra;
 static HANDLE lavoro, processo, canale;
@@ -130,7 +130,7 @@ static DWORD WINAPI guardia(void *x) {
 static void icona(DWORD azione) {
   NOTIFYICONDATAW n = { .cbSize = sizeof n, .hWnd = finestra, .uID = 1, .uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP, .uCallbackMessage = WM_VASSOIO };
   n.hIcon = LoadIconW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1));
-  wcscpy(n.szTip, L"IdroOre: riceve i dati dai telefoni");
+  wcscpy(n.szTip, L"MexiA: riceve i dati dai telefoni");
   Shell_NotifyIconW(azione, &n);
 }
 static BOOL spuntato(const wchar_t *k, const wchar_t *v) { return RegGetValueW(HKEY_CURRENT_USER, k, v, RRF_RT_ANY, NULL, NULL, NULL) == ERROR_SUCCESS; }
@@ -139,13 +139,13 @@ static void applicaSveglio(void) { SetThreadExecutionState(ES_CONTINUOUS | (sveg
 
 static void menu(void) {
   HMENU m = CreatePopupMenu();
-  AppendMenuW(m, MF_STRING, M_APRI, L"Apri IdroOre");
+  AppendMenuW(m, MF_STRING, M_APRI, L"Apri MexiA");
   AppendMenuW(m, MF_STRING, M_CARTELLA, L"Apri la cartella dei dati");
   AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-  AppendMenuW(m, MF_STRING | (spuntato(RUN, L"IdroOre") ? MF_CHECKED : 0), M_AVVIO, L"Parti insieme a Windows");
+  AppendMenuW(m, MF_STRING | (spuntato(RUN, L"MexiA") ? MF_CHECKED : 0), M_AVVIO, L"Parti insieme a Windows");
   AppendMenuW(m, MF_STRING | (sveglio() ? MF_CHECKED : 0), M_SVEGLIO, L"Non far addormentare il PC");
   AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-  AppendMenuW(m, MF_STRING, M_CHIUDI, L"Chiudi IdroOre");
+  AppendMenuW(m, MF_STRING, M_CHIUDI, L"Chiudi MexiA");
   SetMenuDefaultItem(m, M_APRI, FALSE);
   POINT p;
   GetCursorPos(&p);
@@ -160,8 +160,8 @@ static void scegli(int cosa) {
     case M_APRI: apri(); break;
     case M_CARTELLA: ShellExecuteW(NULL, L"open", dati, NULL, NULL, SW_SHOWNORMAL); break;
     case M_AVVIO:
-      if (spuntato(RUN, L"IdroOre")) RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, L"IdroOre");
-      else { metti(c, L"\"%ls\\IdroOre.exe\" /sfondo", qui); RegSetKeyValueW(HKEY_CURRENT_USER, RUN, L"IdroOre", REG_SZ, c, (DWORD)((wcslen(c) + 1) * sizeof(wchar_t))); }
+      if (spuntato(RUN, L"MexiA")) RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, L"MexiA");
+      else { metti(c, L"\"%ls\\MexiA.exe\" /sfondo", qui); RegSetKeyValueW(HKEY_CURRENT_USER, RUN, L"MexiA", REG_SZ, c, (DWORD)((wcslen(c) + 1) * sizeof(wchar_t))); }
       break;
     case M_SVEGLIO:
       if (RegCreateKeyW(HKEY_CURRENT_USER, CHIAVE, &k) == ERROR_SUCCESS) {
@@ -171,7 +171,7 @@ static void scegli(int cosa) {
       applicaSveglio();
       break;
     case M_CHIUDI:
-      if (MessageBoxW(finestra, L"Se chiudi IdroOre i telefoni non possono più mandare i dati a questo PC finché non lo riapri. Nel frattempo i dati restano sui telefoni.\n\nVuoi chiuderlo?", L"IdroOre", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) DestroyWindow(finestra);
+      if (MessageBoxW(finestra, L"Se chiudi MexiA i telefoni non possono più mandare i dati a questo PC finché non lo riapri. Nel frattempo i dati restano sui telefoni.\n\nVuoi chiuderlo?", L"MexiA", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) DestroyWindow(finestra);
   }
 }
 
@@ -185,8 +185,8 @@ static LRESULT CALLBACK messaggi(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_FERMO: {
       wchar_t t[LUNGO];
       pronto = FALSE;
-      metti(t, L"IdroOre non riesce a partire. Forse un altro programma usa la stessa porta (%d), oppure manca un file: prova a riavviare il PC o a installarlo di nuovo. I dati non si toccano.\n\nI dettagli sono in %ls\\registro.log", PORTA, casa);
-      MessageBoxW(h, t, L"IdroOre", MB_OK | MB_ICONERROR);
+      metti(t, L"MexiA non riesce a partire. Forse un altro programma usa la stessa porta (%d), oppure manca un file: prova a riavviare il PC o a installarlo di nuovo. I dati non si toccano.\n\nI dettagli sono in %ls\\registro.log", PORTA, casa);
+      MessageBoxW(h, t, L"MexiA", MB_OK | MB_ICONERROR);
       DestroyWindow(h);
       return 0;
     }
@@ -199,7 +199,7 @@ static LRESULT CALLBACK messaggi(HWND h, UINT m, WPARAM w, LPARAM l) {
 int WINAPI wWinMain(HINSTANCE io, HINSTANCE prima, PWSTR argomenti, int mostra) {
   (void)prima; (void)mostra;
   BOOL chiudi = wcsstr(argomenti, L"/chiudi") != NULL, sfondo = wcsstr(argomenti, L"/sfondo") != NULL;
-  HANDLE unico = CreateMutexW(NULL, FALSE, L"Local\\IdroOre");
+  HANDLE unico = CreateMutexW(NULL, FALSE, L"Local\\MexiA");
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND altra = FindWindowW(CLASSE, NULL);
     if (altra) {
@@ -216,7 +216,7 @@ int WINAPI wWinMain(HINSTANCE io, HINSTANCE prima, PWSTR argomenti, int mostra) 
   *wcsrchr(qui, L'\\') = 0;
   wchar_t *locale;
   if (SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &locale) != S_OK) return 1;
-  metti(casa, L"%ls\\IdroOre", locale);
+  metti(casa, L"%ls\\MexiA", locale);
   metti(dati, L"%ls\\dati", casa);
   CoTaskMemFree(locale);
   SHCreateDirectoryExW(NULL, dati, NULL);
@@ -231,7 +231,7 @@ int WINAPI wWinMain(HINSTANCE io, HINSTANCE prima, PWSTR argomenti, int mostra) 
 
   WNDCLASSW c = { .lpfnWndProc = messaggi, .hInstance = io, .lpszClassName = CLASSE };
   RegisterClassW(&c);
-  finestra = CreateWindowExW(0, CLASSE, L"IdroOre", 0, 0, 0, 0, 0, NULL, NULL, io, NULL);
+  finestra = CreateWindowExW(0, CLASSE, L"MexiA", 0, 0, 0, 0, 0, NULL, NULL, io, NULL);
   rinascita = RegisterWindowMessageW(L"TaskbarCreated");
   icona(NIM_ADD);
   applicaSveglio();

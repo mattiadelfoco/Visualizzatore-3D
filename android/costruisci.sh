@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Costruisce dist/IdroOre.apk su Ubuntu o Debian, senza Android Studio.
+# Costruisce dist/MexiA.apk su Ubuntu o Debian, senza Android Studio.
 # Servono: default-jdk-headless aapt apksigner zipalign dalvik-exchange libandroid-23-java, python3 con Pillow.
 # La chiave di firma sta fuori dal progetto (CHIAVE). Va conservata: senza, un aggiornamento chiede di togliere prima l'app.
 set -euo pipefail
 cd "$(dirname "$0")"
 unset JAVA_TOOL_OPTIONS
-CHIAVE=${CHIAVE:-$HOME/idroore-chiave-app.jks} PASSWORD=${CHIAVE_PASSWORD:-idroore}
+CHIAVE=${CHIAVE:-$HOME/mexia-chiave-app.jks} PASSWORD=${CHIAVE_PASSWORD:-mexia}
 SDK=/usr/lib/android-sdk/platforms/android-23/android.jar
 VERSIONE=$(node -p "require('../package.json').version") NUMERO=${NUMERO:-$(git rev-list --count HEAD)}
 L=../dist/android; rm -rf "$L"; mkdir -p "$L/res" "$L/classi" "$L/gen"
@@ -31,9 +31,9 @@ javac -nowarn -Xlint:-options --release 8 -classpath "$SDK" -d "$L/classi" $(fin
 dalvik-exchange --dex --min-sdk-version=24 --output="$L/classes.dex" "$L/classi"
 (cd "$L" && aapt add base.apk classes.dex >/dev/null)
 zipalign -f -p 4 "$L/base.apk" "$L/allineato.apk"
-[ -f "$CHIAVE" ] || keytool -genkeypair -keystore "$CHIAVE" -storepass "$PASSWORD" -alias idroore -keyalg RSA -keysize 3072 -validity 12000 -dname 'CN=IdroOre' 2>/dev/null
+[ -f "$CHIAVE" ] || keytool -genkeypair -keystore "$CHIAVE" -storepass "$PASSWORD" -alias mexia -keyalg RSA -keysize 3072 -validity 12000 -dname 'CN=MexiA, O=S.I.A.B. Sagl, C=CH' 2>/dev/null
 chmod 600 "$CHIAVE"
-apksigner sign --ks "$CHIAVE" --ks-pass "pass:$PASSWORD" --out ../dist/IdroOre.apk "$L/allineato.apk"
-rm -f ../dist/IdroOre.apk.idsig
-apksigner verify --min-sdk-version 24 --verbose ../dist/IdroOre.apk | head -5
-ls -la ../dist/IdroOre.apk
+apksigner sign --ks "$CHIAVE" --ks-pass "pass:$PASSWORD" --out ../dist/MexiA.apk "$L/allineato.apk"
+rm -f ../dist/MexiA.apk.idsig
+apksigner verify --min-sdk-version 24 --verbose ../dist/MexiA.apk | head -5
+ls -la ../dist/MexiA.apk

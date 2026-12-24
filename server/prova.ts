@@ -38,7 +38,7 @@ export async function datiDiProva(s: Servizi, bol: Bollettini, passwordHash: str
   const db = s.db, oggi = s.oggi(), r = caso(7), scegli = <T>(a: T[]) => a[Math.floor(r() * a.length)];
   const lavorativi = intervallo(aggiungiGiorni(oggi, 1), aggiungiGiorni(oggi, 14)).filter((d) => giornoSettimana(d) < 5 && !nonLavorativo(d));
   const anno = oggi.slice(0, 4), scorso = spostaMese(oggi.slice(0, 7), -1);
-  s.scriviImpostazione('azienda', { nome: 'Fontana Impianti Sagl', indirizzo: 'Via Cantonale 12, 6928 Manno', idi: 'CHE-000.000.000 IVA', telefono: '091 000 01 00', email: 'ufficio@example.com' });
+  s.scriviImpostazione('azienda', { nome: 'S.I.A.B. Sagl', indirizzo: 'Via di prova 1, 6900 Lugano', idi: 'CHE-000.000.000 IVA', telefono: '091 000 01 00', email: 'ufficio@example.com' });
 
   const persona = (nome: string, cognome: string, username: string, ruolo: string, colore: string, extra: Record<string, string | number | null> = {}) => {
     const d: Record<string, string | number | null> = { nome, cognome, username, ruolo, colore, password_hash: passwordHash, saldo_dal: `${scorso}-01`, creato_il: s.ora(), ...extra };

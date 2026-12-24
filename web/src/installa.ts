@@ -30,10 +30,10 @@ export async function installa() {
 }
 
 /** Dentro l'app Android il browser si presenta con questo nome in fondo. */
-export const nellApp = /IdroOreApp\//.test(navigator.userAgent);
+export const nellApp = /MexiAApp\//.test(navigator.userAgent);
 export const suAndroid = () => /android/i.test(navigator.userAgent) && !nellApp;
 /** Apre l'app Android su questa pagina; se non è installata non succede niente. */
-export const linkApp = (pagina: string) => `intent://apri?u=${encodeURIComponent(pagina)}#Intent;scheme=idroore;package=ch.idroore.app;end`;
+export const linkApp = (pagina: string) => `intent://apri?u=${encodeURIComponent(pagina)}#Intent;scheme=mexia;package=ch.mexia.app;end`;
 
 /** `pulsante`: il browser la installa con un tocco. `android` e `iphone`: va fatto dal menu. `null`: è già un'app, oppure siamo al computer. */
 export type Installazione = 'pulsante' | 'android' | 'iphone' | null;

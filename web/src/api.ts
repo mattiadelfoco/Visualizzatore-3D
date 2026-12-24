@@ -5,7 +5,7 @@ export class ErroreApi extends Error { constructor(public stato: number, m: stri
 export const senzaRete = (e: unknown) => e instanceof ErroreApi && e.stato === 0;
 
 export async function chiama<T = any>(metodo: string, url: string, corpo?: unknown): Promise<T> {
-  const init: RequestInit = { method: metodo, headers: metodo === 'GET' ? {} : { 'X-IdroOre': '1' } };
+  const init: RequestInit = { method: metodo, headers: metodo === 'GET' ? {} : { 'X-MexiA': '1' } };
   if (corpo instanceof FormData) init.body = corpo;
   else if (corpo !== undefined) { init.body = JSON.stringify(corpo); (init.headers as Record<string, string>)['Content-Type'] = 'application/json'; }
   let r: Response;

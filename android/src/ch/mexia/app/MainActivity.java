@@ -1,4 +1,4 @@
-package ch.idroore.app;
+package ch.mexia.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
 
     private boolean daCollegamento(Intent i) {
         Uri d = i == null ? null : i.getData();
-        if (d == null || !"idroore".equals(d.getScheme())) return false;
+        if (d == null || !"mexia".equals(d.getScheme())) return false;
         Uri u = leggiLink(d.getQueryParameter("u"));
         if (u == null) { chiediUfficio("Questo link non è un invito valido: chiedine uno nuovo all’ufficio."); return true; }
         collega(u);
@@ -176,10 +176,10 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setUserAgentString(s.getUserAgentString() + " IdroOreApp/1");
+        s.setUserAgentString(s.getUserAgentString() + " MexiAApp/1");
         CookieManager.getInstance().setAcceptCookie(true);
         web.setBackgroundColor(0xFFF7F8F8);
-        web.addJavascriptInterface(new Ponte(), "IdroOreAndroid");
+        web.addJavascriptInterface(new Ponte(), "MexiAAndroid");
         web.setWebViewClient(new Pagine());
         web.setWebChromeClient(new Finestre());
     }

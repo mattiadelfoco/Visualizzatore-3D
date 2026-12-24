@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "IdroOre: bollettini e ore",
-  "short_name": "IdroOre",
+  "name": "MexiA: bollettini e ore",
+  "short_name": "MexiA",
   "description": "Bollettini, ore, appuntamenti e assenze della ditta.",
   "lang": "it",
   "start_url": "/",

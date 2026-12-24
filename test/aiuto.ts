@@ -25,7 +25,7 @@ export async function programma(adesso = '2026-12-23T10:00:00Z') {
   function client() {
     let biscotto = '';
     return async (metodo: string, url: string, corpo?: unknown) => {
-      const r = await api.app.request(url, { method: metodo, body: corpo instanceof FormData ? corpo : corpo === undefined ? undefined : JSON.stringify(corpo), headers: { ...(metodo === 'GET' ? {} : { 'X-IdroOre': '1' }), ...(corpo && !(corpo instanceof FormData) ? { 'Content-Type': 'application/json' } : {}), ...(biscotto ? { Cookie: biscotto } : {}) } });
+      const r = await api.app.request(url, { method: metodo, body: corpo instanceof FormData ? corpo : corpo === undefined ? undefined : JSON.stringify(corpo), headers: { ...(metodo === 'GET' ? {} : { 'X-MexiA': '1' }), ...(corpo && !(corpo instanceof FormData) ? { 'Content-Type': 'application/json' } : {}), ...(biscotto ? { Cookie: biscotto } : {}) } });
       const s = r.headers.get('set-cookie');
       if (s) biscotto = s.split(';')[0];
       const tipo = r.headers.get('content-type') ?? '';

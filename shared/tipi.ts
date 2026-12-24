@@ -86,7 +86,7 @@ export interface Impostazioni {
 }
 
 export const IMPOSTAZIONI_BASE: Impostazioni = {
-  azienda: { nome: '', indirizzo: '', idi: '', telefono: '', email: '' },
+  azienda: { nome: 'S.I.A.B. Sagl', indirizzo: '', idi: '', telefono: '', email: '' },
   orario: {
     standard: [480, 480, 480, 480, 480, 0, 0],
     arrotondamento: 0,
