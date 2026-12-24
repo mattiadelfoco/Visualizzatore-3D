@@ -563,7 +563,8 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
                 x = Prova(tipo, u, l, sporge, a.z0, a.z1, {})
             elif a.tipo == "porta":
                 x = Prova("porta" if a.profondita is not None else "vano", u, l, a.profondita or 0.10, a.z0, a.z1, {"mano": _maniglia(ctx, w, a)} if a.profondita is not None else {})
-            elif a.tipo == "finestra":
+            elif a.tipo == "finestra" or (a.tipo == "nicchia" and a.z0 > 0.5 and a.z1 - a.z0 > 0.6 and l > 0.4):
+                # Un vano così grande a mezz'altezza è una finestra di cui non è tornato il vetro.
                 x = Prova("finestra", u, l, a.profondita or 0.12, a.z0, a.z1, {})
             else:
                 continue
