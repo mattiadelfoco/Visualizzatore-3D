@@ -4,5 +4,6 @@ dist-demo/
 dati/
 dati-prova/
 .env
+*.jks
 *.log
 .DS_Store

@@ -71,13 +71,17 @@ describe('copie di sicurezza', () => {
     const dati = cartella(), foto = join(dati, 'foto');
     mkdirSync(join(foto, '2026-12'), { recursive: true });
     writeFileSync(join(foto, '2026-12', 'a.jpg'), 'foto a');
-    return { dati, foto, copie: creaCopie({ dati, foto, oggi: () => '2026-12-24', backup: (d) => writeFileSync(d, 'database') }) };
+    const carte = join(dati, 'collegamento');
+    mkdirSync(join(carte, '.cloudflared'), { recursive: true });
+    writeFileSync(join(carte, '.cloudflared', 'cert.pem'), 'carta');
+    return { dati, foto, copie: creaCopie({ dati, foto, collegamento: carte, oggi: () => '2026-12-24', backup: (d) => writeFileSync(d, 'database') }) };
   };
   it('mette database e foto nella seconda cartella, e poi solo le foto nuove', () => {
     const { copie, foto } = prepara(), dest = join(cartella(), 'IdroOre copia');
     copie.scegli(dest);
     expect(readFileSync(join(dest, 'idroore.db'), 'utf8')).toBe('database');
     expect(readFileSync(join(dest, 'foto', '2026-12', 'a.jpg'), 'utf8')).toBe('foto a');
+    expect(readFileSync(join(dest, 'collegamento', '.cloudflared', 'cert.pem'), 'utf8')).toBe('carta');
     writeFileSync(join(foto, '2026-12', 'b.jpg'), 'foto b');
     copie.adesso();
     expect(readdirSync(join(dest, 'foto', '2026-12')).sort()).toEqual(['a.jpg', 'b.jpg']);

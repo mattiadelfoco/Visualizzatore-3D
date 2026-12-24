@@ -25,7 +25,7 @@ mkdirSync(FOTO, { recursive: true });
 
 const db = apriDb(join(DATI, 'idroore.db'));
 const collegamento = CLOUDFLARED && PORTA_FUORI ? creaCollegamento({ programma: [CLOUDFLARED], cartella: join(DATI, 'collegamento'), porta: PORTA_FUORI }) : undefined;
-const copie = creaCopie({ dati: DATI, foto: FOTO, backup: (d) => db.backup(d), oggi: oggiInSvizzera });
+const copie = creaCopie({ dati: DATI, foto: FOTO, collegamento: join(DATI, 'collegamento'), backup: (d) => db.backup(d), oggi: oggiInSvizzera });
 const cifra = promisify(scrypt) as (p: string, s: Buffer, n: number, o: object) => Promise<Buffer>;
 const SCRYPT = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 

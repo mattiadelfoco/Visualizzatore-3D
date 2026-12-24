@@ -2,6 +2,8 @@
 
 Programma per ore, presenze e bollettini di un'azienda di impianti sanitari e riscaldamento in Ticino.
 
+È un programma per il PC Windows dell'ufficio, con un'app Android per i tecnici. I dati stanno sul PC della ditta: nessun server da affittare e nessun abbonamento.
+
 Il tecnico fotografa il bollettino. Il programma lo legge e mette le ore nel mensile, da solo. Se qualcosa non si legge bene (data, ore o nomi) non tira a indovinare: chiede conferma a chi ha fatto la foto.
 
 ## Che cosa fa
@@ -43,57 +45,51 @@ Il programma segnala anche quando si superano i limiti della Legge sul lavoro: 5
 
 > **Da controllare prima di usarlo per le paghe.** I valori vengono da riassunti pubblici del CCL svizzero della tecnica della costruzione e della Legge sul lavoro, non dal confronto con i testi ufficiali. Esiste inoltre un [CCL complementare ticinese](https://www.suissetec-ti.ch/fileadmin/user_upload/CCL_Cantonale.pdf) che può prevedere altro, per esempio su picchetto e feste. Falli confermare dalla fiduciaria o dalla Commissione paritetica.
 
-## Provarlo
+## Installarlo sul PC dell'ufficio
 
-Serve [Node.js](https://nodejs.org) 22 o più recente.
+Serve un PC con Windows 10 o 11 che resti acceso e collegato a internet durante il lavoro.
 
-```bash
-npm ci && npm run build
-```
+1. Apri `IdroOre-Setup.exe`. Il programma non ha una firma a pagamento, quindi Windows può mostrare "PC protetto da Windows": scegli *Ulteriori informazioni*, poi *Esegui comunque*.
+2. Al primo avvio crea l'accesso di chi gestisce tutto.
+3. In *Impostazioni* incolla la chiave per leggere le foto e scegli dove tenere la copia di sicurezza (vedi sotto).
+4. In *Telefoni* accendi il collegamento.
+5. In *Personale* aggiungi i tecnici e manda a ognuno il suo invito. Per ogni dipendente scrivi da quale data il programma deve contare, le vacanze ancora da fare e le ore da recuperare a quella data.
 
-```bash
-npm run prova
-```
+Quando si chiude la finestra il programma resta acceso accanto all'orologio, per ricevere i dati. Da quell'icona si riapre, si trova la cartella dei dati e si chiude davvero. Parte da solo insieme a Windows e non lascia addormentare il PC; tutte e due le cose si possono togliere dal menu dell'icona.
 
-Poi apri http://localhost:3000. Utenti di prova: `titolare`, `ufficio`, `mrossi`; la password è sempre `idraulico`.
+Per aggiornarlo si apre il nuovo `IdroOre-Setup.exe`. I dati restano, anche se si disinstalla.
 
-## Metterlo in funzione
+## Collegare i telefoni
 
-Servono:
+I telefoni mandano i dati con la rete mobile o il Wi-Fi, da qualsiasi posto. Il PC apre un collegamento cifrato verso Cloudflare e i telefoni passano da lì: non si tocca il router. Se il PC è spento, i dati aspettano sul telefono e partono quando torna acceso.
 
-- un server Ubuntu o Debian con almeno 2 GB di memoria, meglio se in Svizzera, con le porte TCP 80 e 443 aperte in entrata;
-- un indirizzo, per esempio `ore.tuaditta.ch`, con un record DNS di tipo A che porta all'IP del server. Per una prova si può anche farne a meno: il programma ne usa uno provvisorio.
+**Per provare.** *Telefoni, Accendi per prova*: funziona subito, senza iscrizioni. L'indirizzo cambia ogni volta e Cloudflare lo offre solo per le prove.
 
-1. Entra nel server e lancia l'installazione. Prepara tutto, certificato HTTPS compreso, e chiede solo l'indirizzo:
+**Per lavorarci ogni giorno** serve un indirizzo fisso:
 
-```bash
-curl -fsSLo installa.sh https://raw.githubusercontent.com/mattiadelfoco/Visualizzatore-3D/claude/wizardly-mendel-l4x4tv/installa.sh && sudo bash installa.sh
-```
-
-2. Alla fine stampa un link con un codice. Aprilo e crea l'accesso del titolare: senza quel codice nessun altro può farlo.
-3. In *Impostazioni* incolla la chiave per leggere le foto (vedi sotto).
-4. In *Personale* aggiungi le persone e manda a ognuna il suo invito: aprendolo sceglie la propria password.
-5. Per ogni dipendente scrivi da quale data il programma deve contare, le vacanze ancora da fare e le ore da recuperare a quella data.
-
-Per aggiornare si rilancia lo stesso comando. I dati restano.
+1. Crea un accesso su [dash.cloudflare.com](https://dash.cloudflare.com). Il piano gratuito basta.
+2. Compra lì un dominio, oppure usane uno che la ditta ha già. Attenzione: portare su Cloudflare un dominio che serve già per sito ed email va fatto con chi lo gestisce. Un dominio nuovo è più semplice.
+3. In *Telefoni* scrivi l'indirizzo, per esempio `ore.tuaditta.ch`, e premi *Collega questo indirizzo*. Si apre Cloudflare: scegli il dominio e conferma. Il resto lo fa il programma.
 
 ### L'app sul telefono
 
-Non passa dal Play Store: si installa dal link. Su Android, in Chrome, il programma mostra *Installa l'app*; se non compare, menu con i tre puntini, *Aggiungi a schermata Home*, *Installa*. Su iPhone, in Safari: *Condividi*, *Aggiungi alla schermata Home*.
+Il tecnico apre l'invito, o inquadra il codice, e trova due pulsanti: *Scarica l'app* e *Apri l'app*. L'app non passa dal Play Store, quindi Android chiede una volta il permesso di installarla. Funziona da Android 7. Chi non vuole installarla, o ha un iPhone, continua nel browser.
 
 ## Lettura automatica delle foto
 
-La fa Claude, di Anthropic. Crea una chiave su [platform.claude.com](https://platform.claude.com) e incollala in *Impostazioni, Lettura automatica*, oppure nel file `.env`. Si paga a consumo, nell'ordine di qualche centesimo per bollettino. Senza chiave il programma funziona lo stesso, ma le ore si scrivono a mano guardando la foto.
+La fa Claude, di Anthropic. Crea una chiave su [platform.claude.com](https://platform.claude.com) e incollala in *Impostazioni, Lettura automatica*. Si paga a consumo, nell'ordine di qualche centesimo per bollettino. Senza chiave il programma funziona lo stesso, ma le ore si scrivono a mano guardando la foto.
 
 Il modello predefinito richiede che Anthropic conservi i dati per 30 giorni.
 
 ## Copie di sicurezza e conservazione
 
-Il programma salva ogni giorno una copia del database e tiene le ultime 30, ma sullo stesso server. Portale regolarmente altrove, insieme alle foto:
+Tutto sta in una cartella del PC, `dati`, che si apre dal menu dell'icona. Il programma ne salva ogni giorno una copia del database e tiene le ultime 30, ma sullo stesso disco: se il PC si rompe non bastano. In *Impostazioni, Copia di sicurezza* scegli una seconda cartella su una chiavetta, un disco di rete o OneDrive. Ogni ora ci finisce tutto, foto comprese.
 
-```bash
-docker compose cp idroore:/dati ./copia-idroore
-```
+Per passare a un altro PC, o ripartire dopo un guasto:
+
+1. installa IdroOre sul PC nuovo e aprilo una volta; dal menu dell'icona apri la cartella dei dati, poi chiudi IdroOre;
+2. nella cartella copia `idroore.db`, `foto` e `collegamento` presi dalla copia di sicurezza, sostituendo quelli che ci sono;
+3. riapri IdroOre. L'indirizzo dei telefoni resta lo stesso, quindi i tecnici non devono fare niente. Il PC vecchio deve restare spento.
 
 I documenti sull'orario di lavoro vanno conservati almeno 5 anni (art. 73 OLL 1). Il programma non cancella niente da solo: chi lascia l'azienda si disattiva, le sue ore restano.
 
@@ -108,8 +104,24 @@ Il programma contiene dati personali, anche delicati (malattie, infortuni). Info
 | `shared/` | regole: ore, festività, limiti di legge, riconoscimento dei nomi |
 | `server/` | API, database SQLite, lettura delle foto, Excel e PDF |
 | `web/` | app per telefono e computer |
+| `windows/` | programma con l'icona e installatore |
+| `android/` | app dei tecnici |
 | `demo/` | prova online: lo stesso server dentro il browser, con dati inventati |
+
+Provarlo con dati inventati, con [Node.js](https://nodejs.org) 22 o più recente:
+
+```bash
+npm ci && npm run build && npm run prova
+```
+
+Poi apri http://localhost:3000. Utenti: `titolare`, `ufficio`, `mrossi`; la password è sempre `idraulico`.
 
 ```bash
 npm run typecheck && npm test
+```
+
+Costruire app e installatore su Ubuntu (i pacchetti necessari sono scritti in cima ai due file):
+
+```bash
+bash android/costruisci.sh && bash windows/costruisci.sh
 ```

@@ -1,11 +1,11 @@
 // Copie di sicurezza. Ogni giorno una copia del database resta accanto ai dati (le ultime 30); se è stata scelta una seconda
 // cartella (chiavetta, disco di rete, OneDrive) lì finisce tutto, foto comprese.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { StatoCopie } from '../../shared/tipi.ts';
 import { Errore, type Piattaforma } from '../contesto.ts';
 
-interface Opzioni { dati: string; foto: string; backup(dest: string): void; oggi(): string }
+interface Opzioni { dati: string; foto: string; /** carte del collegamento: su un PC nuovo tengono lo stesso indirizzo */ collegamento?: string; backup(dest: string): void; oggi(): string }
 interface Salvato { cartella: string; ultima?: string; errore?: string }
 const GIORNO = /^idroore-\d{4}-\d{2}-\d{2}\.db$/;
 
@@ -41,6 +41,7 @@ export function creaCopie(o: Opzioni): NonNullable<Piattaforma['copie']> & { gio
       if (!existsSync(s.cartella)) throw new Error('La cartella non si trova: è collegata?');
       mkdirSync(giorni, { recursive: true });
       foto(o.foto, join(s.cartella, 'foto'));
+      if (o.collegamento && existsSync(o.collegamento)) cpSync(o.collegamento, join(s.cartella, 'collegamento'), { recursive: true });
       database(giorni, `idroore-${o.oggi()}.db`);
       copyFileSync(join(giorni, `idroore-${o.oggi()}.db`), join(s.cartella, 'idroore.db.tmp'));
       renameSync(join(s.cartella, 'idroore.db.tmp'), join(s.cartella, 'idroore.db'));

@@ -14,7 +14,7 @@ export async function chiama<T = any>(metodo: string, url: string, corpo?: unkno
   if (!r.ok) {
     const d = json ? await r.json().catch(() => ({})) : {};
     if (r.status === 401 && !/^\/(entra|invito)/.test(url)) uscito.forEach((f) => f());
-    throw new ErroreApi(r.status, d.errore ?? 'Il server non risponde: riprova tra poco.', d);
+    throw new ErroreApi(r.status, d.errore ?? 'L’ufficio non risponde: riprova tra poco.', d);
   }
   return (json ? r.json() : r.blob()) as Promise<T>;
 }

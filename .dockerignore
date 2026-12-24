@@ -1,8 +1,0 @@
-node_modules
-dist
-dist-demo
-dati
-dati-prova
-.git
-.env
-*.log
