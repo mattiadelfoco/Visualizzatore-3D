@@ -160,3 +160,78 @@ def scarta_riflessi(punti: np.ndarray, origine: np.ndarray, vicini: int = 11, mi
     _, idx = cKDTree(versori).query(versori, k=vicini + 1, workers=-1)
     simili = np.abs(r[idx[:, 1:]] - r[:, None]) < 0.04 + 0.06 * r[:, None]
     return simili.sum(1) >= minimi
+
+
+# --- Pulizia per sensori rumorosi -----------------------------------------------------
+
+
+def stima_rumore(p: np.ndarray, campioni: int = 4000) -> float:
+    """Scarto tipico dei punti dalla superficie locale (metri)."""
+    if len(p) < 5000:
+        return 0.0
+    rng = np.random.default_rng(0)
+    base = p if len(p) < 1_500_000 else p[rng.choice(len(p), 1_500_000, replace=False)]
+    albero = cKDTree(base)
+    q = base[rng.choice(len(base), campioni, replace=False)]
+    vicini = albero.query_ball_point(q, 0.05, workers=-1)
+    scarti = []
+    for v in vicini:
+        if len(v) < 25:
+            continue
+        x = base[v if len(v) < 150 else rng.choice(v, 150, replace=False)]
+        x = x - x.mean(0)
+        scarti.append(np.sqrt(max(np.linalg.eigvalsh(x.T @ x / len(x))[0], 0)))
+    return float(np.percentile(scarti, 40)) if len(scarti) > 200 else 0.0
+
+
+def leviga(p: np.ndarray, rumore: float, passo: float = 0.012, giri: int = 2) -> np.ndarray:
+    """Riporta i punti sulla superficie media locale.
+
+    Ogni cella vale quanto i punti che contiene, così pochi ritorni sbagliati non pesano.
+    Il piano locale si adatta in modo robusto: vicino a uno spigolo conta il lato più popolato.
+    """
+    q, peso = _celle(p, np.ones(len(p)), passo)
+    raggio = float(np.clip(4.5 * rumore, 0.03, 0.055))
+    for giro in range(giri):
+        albero = cKDTree(q)
+        quanti, prove = (36, 2) if giro == 0 else (72, 3)
+        nuovo, somma = q.astype(np.float32), np.zeros(len(q), np.float32)
+        qf, pf = q.astype(np.float32), peso.astype(np.float32)
+        for i in range(0, len(q), 40_000):
+            b = slice(i, i + 40_000)
+            d, j = albero.query(q[b], k=quanti, distance_upper_bound=raggio, workers=-1)
+            ok = np.isfinite(d)
+            j = np.where(ok, j, 0)
+            w0 = np.where(ok, pf[j] * (1 - (np.where(ok, d, raggio) / raggio) ** 2), 0.0).astype(np.float32)
+            somma[b] = w0.sum(1)
+            x = qf[j] - qf[b][:, None]
+            w = w0
+            for _ in range(prove):
+                s = np.maximum(w.sum(1), 1e-9)
+                c = np.matmul(w[:, None], x)[:, 0] / s[:, None]
+                y = x - c[:, None]
+                cov = np.matmul((y * w[..., None]).transpose(0, 2, 1), y) / s[:, None, None]
+                normale = np.linalg.eigh(cov)[1][:, :, 0]
+                dist = np.matmul(y, normale[..., None])[..., 0]
+                w = w0 / (1 + (dist / np.float32(1.5 * rumore)) ** 2) ** 2
+            mossa = np.einsum("ni,ni->n", c, normale)
+            nuovo[b] = qf[b] + normale * np.clip(mossa, -3.5 * rumore, 3.5 * rumore)[:, None]
+        if giro == 0:  # celle quasi vuote rispetto a ciò che hanno intorno: ritorni sbagliati
+            zona = albero.query(q, k=20, workers=-1)[1]
+            tieni = (somma > 0.06 * np.median(somma)) & (somma > 0.12 * np.median(somma[zona], axis=1))
+            nuovo, peso = nuovo[tieni], peso[tieni]
+        # Le celle attraversate dal rumore sono finite sulla stessa superficie: se ne tiene una.
+        q, peso = _celle(nuovo.astype(float), peso, passo)
+    return q
+
+
+def _celle(p, peso, passo):
+    """Media pesata dei punti di ogni cella."""
+    k = np.floor((p - p.min(0)) / passo).astype(np.int64)
+    dim = k.max(0) + 1
+    chiave = (k[:, 0] * dim[1] + k[:, 1]) * dim[2] + k[:, 2]
+    ordine = np.argsort(chiave, kind="stable")
+    chiave, p, peso = chiave[ordine], p[ordine], peso[ordine]
+    inizio = np.flatnonzero(np.r_[True, np.diff(chiave) > 0])
+    s = np.add.reduceat(peso, inizio)
+    return np.add.reduceat(p * peso[:, None], inizio, axis=0) / s[:, None], s

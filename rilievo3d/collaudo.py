@@ -16,8 +16,8 @@ from .simulatore import in_coordinate_scanner
 
 # Errori tipici degli strumenti: rumore sul singolo punto e scostamento costante (metri).
 STRUMENTI = {
-    "professionale": dict(rumore=0.002, scostamento=0.002, riprese=1),
-    "unitree-l2": dict(rumore=0.010, scostamento=0.010, riprese=4),
+    "professionale": dict(rumore=0.002, scostamento=0.002, riprese=1, passo=0.15, divergenza=0.0004),
+    "unitree-l2": dict(rumore=0.010, scostamento=0.010, riprese=4, passo=0.20, divergenza=0.003),
 }
 NOMI_ATTESI = {
     "Mobile lavabo": "Lavabo", "Water": "Sanitario", "Bidet": "Sanitario", "Termoarredo": "Termosifone",
@@ -31,7 +31,7 @@ def scansiona_bagno(b: Bagno, strumento: str, seme: int):
     errore = float(rng.uniform(-1, 1)) * st["scostamento"]
     giro = float(rng.uniform(0, 360))
     if st["riprese"] == 1:
-        s = b.scena.scansiona(b.scanner, "ripresa", 0.36, st["rumore"], seme=seme, errore_distanza=errore)
+        s = b.scena.scansiona(b.scanner, "ripresa", st["passo"], st["rumore"], seme=seme, errore_distanza=errore, divergenza=st["divergenza"])
         return [in_coordinate_scanner(s, giro, 0.8)], Opzioni(), errore
     riprese, rotazioni = [], []
     for k in range(st["riprese"]):
@@ -39,7 +39,7 @@ def scansiona_bagno(b: Bagno, strumento: str, seme: int):
         a = np.radians(ang - giro)
         asse = np.array([np.cos(a), np.sin(a), 0])
         o = np.array(b.scanner) + asse * 0.03
-        s = b.scena.scansiona(o, f"ripresa {k + 1}", 0.5, st["rumore"], semisfera=asse, seme=seme * 10 + k, errore_distanza=errore)
+        s = b.scena.scansiona(o, f"ripresa {k + 1}", st["passo"], st["rumore"], semisfera=asse, seme=seme * 10 + k, errore_distanza=errore, divergenza=st["divergenza"])
         riprese.append(in_coordinate_scanner(s, giro - ang, 0.8))
         rotazioni.append(ang)
     return riprese, Opzioni("automatico", rotazioni), errore

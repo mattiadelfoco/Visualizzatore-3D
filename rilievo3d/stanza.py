@@ -173,7 +173,7 @@ def contorno_stanza(p, nn, altezza, soffitto, stazioni, raggi):
     c = np.array(Polygon(unione.exterior).simplify(0.004).exterior.coords)[:-1]
     if Polygon(c).exterior.is_ccw is False:
         c = c[::-1]
-    c = _senza_allineati(c)
+    c = _al_picco(_senza_allineati(c), p, nn, altezza)
     if len(c) < 3 or Polygon(c).area < 1:
         raise ErroreRilievo("Il contorno della stanza non è chiuso: lo scanner deve essere dentro la stanza e vedere le pareti.")
     return c
@@ -256,6 +256,41 @@ class _ProvaMuro:
         sotto = sotto[contains_xy(cella, sotto[:, 0], sotto[:, 1])]
         visti = len(np.unique((sotto[:, :2] / 0.08).astype(int), axis=0)) * 0.08**2
         return visti > 0.35 * cella.area
+
+
+def _al_picco(c, p, nn, altezza):
+    """Porta ogni parete dove si addensano davvero i punti, se è finita su una cornice o un battiscopa."""
+    c = np.asarray(c, float)
+    k = len(c)
+    rette = []
+    for i in range(k):
+        a, b = c[i], c[(i + 1) % k]
+        lung = np.hypot(*(b - a))
+        u = (b - a) / lung
+        n = np.array([-u[1], u[0]])
+        d = float(a @ n)
+        q = p[:, :2] - a
+        t, s = q @ u, q @ n
+        ok = (t > 0.03) & (t < lung - 0.03) & (np.abs(s) < 0.08) & (np.abs(nn[:, :2] @ n) > 0.9) & (p[:, 2] > 0.15) & (p[:, 2] < altezza - 0.05)
+        if ok.sum() > 60:
+            bordi = np.arange(-0.08, 0.0801, 0.004)
+            # Contano le celle coperte, non i punti: una zona fitta non deve vincere da sola.
+            celle = np.c_[np.digitize(s[ok], bordi), (t[ok] / 0.06).astype(int), (p[ok, 2] / 0.06).astype(int)]
+            h = np.bincount(np.unique(celle, axis=0)[:, 0], minlength=len(bordi) + 1)
+            h = np.convolve(h, [1, 1, 1], "same")
+            qui = h[np.digitize(0.0, bordi)]
+            m = int(h.argmax())
+            if h[m] > 2.0 * max(qui, 1):
+                centro = bordi[max(m - 1, 0)] + 0.002
+                vicini = ok & (np.abs(s - centro) < 0.012)
+                d += float(np.median(s[vicini]))
+        rette.append((n, d))
+    fuori = c.copy()
+    for i in range(k):
+        (n1, d1), (n2, d2) = rette[i - 1], rette[i]
+        if abs(n1[0] * n2[1] - n1[1] * n2[0]) > 0.17:
+            fuori[i] = np.linalg.solve(np.array([n1, n2]), [d1, d2])
+    return fuori
 
 
 def _senza_allineati(c):

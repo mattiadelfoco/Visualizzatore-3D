@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Callable
@@ -11,7 +12,8 @@ import numpy as np
 from scipy.spatial import cKDTree
 from shapely.geometry import Polygon
 
-from .geometria import direzione_dominante, mat4, normali, riduci, rot_z, scarta_riflessi
+from .assestamento import assesta
+from .geometria import direzione_dominante, leviga, mat4, normali, riduci, rot_z, scarta_riflessi, stima_rumore
 from .linee import Visibilita
 from .modello import Apertura, ErroreRilievo, Oggetto, Parete, Prisma, Rilievo, Scansione
 from .oggetti import nome_da_forma, numera, trova_oggetti
@@ -20,6 +22,9 @@ from .stanza import (
     contorno_stanza, gradino_rivestimento, pareti_da_contorno, quota_soffitto, rumore_pareti, trova_aperture,
 )  # fmt: skip
 from .superfici import Superficie, assegna, completa, misura, superficie_stanza
+
+
+RUMORE_ALTO = 0.0045  # metri: oltre, le forme piccole non si distinguono e si usa solo il catalogo
 
 
 @dataclass
@@ -45,7 +50,11 @@ def _prepara(s: Scansione, correzione: float, massimo=6_000_000) -> Scansione:
     if s.origine is None:
         return s
     ok = scarta_riflessi(s.punti, s.origine)
-    return Scansione(s.nome, s.punti[ok], s.origine, None if s.colori is None else s.colori[ok], s.punti[~ok])
+    buoni = s.punti[ok]
+    rumore = stima_rumore(buoni)
+    if rumore > RUMORE_ALTO:  # sensori come l'L2: prima si ripulisce la nuvola
+        return Scansione(s.nome, leviga(buoni, rumore), s.origine, None, s.punti[~ok], rumore)
+    return Scansione(s.nome, buoni, s.origine, None if s.colori is None else s.colori[ok], s.punti[~ok], rumore)
 
 
 def _leggera(s: Scansione, massimo=900_000) -> Scansione:
@@ -53,7 +62,7 @@ def _leggera(s: Scansione, massimo=900_000) -> Scansione:
     if len(s.punti) <= massimo:
         return s
     k = np.sort(np.random.default_rng(0).choice(len(s.punti), massimo, replace=False))
-    return Scansione(s.nome, s.punti[k], s.origine, None, s.scartati)
+    return Scansione(s.nome, s.punti[k], s.origine, None, s.scartati, s.rumore)
 
 
 @dataclass
@@ -75,8 +84,10 @@ def elabora(
     if not scansioni:
         raise ErroreRilievo("Nessuna scansione da elaborare.")
     avvisi: list[str] = []
+    taratura = 0.0
     avanzamento(2, "Elimino i riflessi")
-    scansioni = [_prepara(s, opz.correzione) for s in scansioni]
+    with ThreadPoolExecutor(min(4, len(scansioni))) as gruppo:
+        scansioni = list(gruppo.map(lambda s: _prepara(s, opz.correzione), scansioni))
 
     avanzamento(12, "Metto a piombo e unisco le riprese")
     scansioni, note = unisci(scansioni, opz.modo, opz.rotazioni or None)
@@ -107,6 +118,18 @@ def elabora(
             "e il retro degli oggetti è stimato."
         )
     contorno = contorno_stanza(p, nn, altezza, soffitto, [o for o, _ in raggi], raggi)
+
+    if raggi:
+        avanzamento(30, "Assesto le riprese sui piani della stanza")
+        intere, taratura, _ = assesta(intere, contorno, altezza, soffitto)
+        scansioni = [_leggera(s) for s in intere]
+        p, _ = riduci(np.vstack([s.punti for s in scansioni]), 0.025)
+        nn, planarita = normali(p)
+        ok = planarita < 0.12
+        p, nn = p[ok], nn[ok]
+        altezza, soffitto = quota_soffitto(p, nn)
+        raggi = [(s.origine, s.punti) for s in scansioni if s.origine is not None]
+        contorno = contorno_stanza(p, nn, altezza, soffitto, [o for o, _ in raggi], raggi)
 
     # Origine nello spigolo in basso a sinistra, lato più lungo in orizzontale.
     t = np.eye(4)
@@ -148,14 +171,15 @@ def elabora(
         grezzi = grezzi[np.random.default_rng(0).choice(len(grezzi), 2_000_000, replace=False)]
     dubbi = [s.scartati for s in scansioni if s.scartati is not None and len(s.scartati)]
     oggetti = trova_oggetti(grezzi, poligono, altezza, pareti, raggi, rumore, np.vstack(dubbi) if dubbi else None)
-    if rumore > 0.008:
+    if max(s.rumore for s in intere) > RUMORE_ALTO:
         avvisi.append(
-            f"Rumore dello scanner elevato (±{rumore * 1000:.0f} mm sul singolo punto): "
+            f"Rumore dello scanner elevato (±{max(s.rumore for s in intere) * 1000:.0f} mm sul singolo punto): "
             "verifica le misure con il metro laser prima di usarle in cantiere."
         )
     avanzamento(58, "Ricostruisco la superficie vera, punto per punto")
     vis = Visibilita(intere)
-    sup = superficie_stanza(intere, contorno, altezza, pareti, rumore)
+    grezzo = max((s.rumore for s in intere), default=0.0)
+    sup = superficie_stanza(intere, contorno, altezza, pareti, rumore) if grezzo <= RUMORE_ALTO else None
     if sup is not None:
         avanzamento(85, "Misuro forme, curve e sporgenze")
         assegna(sup, oggetti)
@@ -171,7 +195,7 @@ def elabora(
     ril = Rilievo(
         contorno=[(float(x), float(y)) for x, y in contorno], altezza=float(altezza), soffitto_rilevato=soffitto, pareti=pareti,
         oggetti=oggetti, stazioni=[tuple(float(v) for v in o) for o, _ in raggi], area=float(poligono.area),
-        perimetro=float(poligono.length), rumore=rumore, avvisi=avvisi, allineamento=note,
+        perimetro=float(poligono.length), rumore=max(rumore, grezzo), avvisi=avvisi, allineamento=note, taratura=taratura,
     )  # fmt: skip
     return Esito(ril, sup, vis, [_leggera(s, 600_000) for s in intere])
 

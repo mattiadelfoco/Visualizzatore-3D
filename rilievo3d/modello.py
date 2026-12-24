@@ -20,13 +20,14 @@ class Scansione:
     origine: np.ndarray | None = None  # posizione dello scanner; None = sconosciuta
     colori: np.ndarray | None = None  # (N, 3) uint8
     scartati: np.ndarray | None = None  # ritorni isolati: riflessi, ma anche vetri
+    rumore: float = 0.0  # scarto tipico del singolo punto, misurato sulla nuvola originale
 
     def trasformata(self, m: np.ndarray) -> "Scansione":
         """Applica una matrice 4x4."""
         r, t = m[:3, :3], m[:3, 3]
         o = None if self.origine is None else r @ self.origine + t
         dubbi = None if self.scartati is None else self.scartati @ r.T + t
-        return Scansione(self.nome, self.punti @ r.T + t, o, self.colori, dubbi)
+        return Scansione(self.nome, self.punti @ r.T + t, o, self.colori, dubbi, self.rumore)
 
 
 @dataclass
@@ -128,6 +129,7 @@ class Rilievo:
     rumore: float  # scarto tipico dei punti dai piani delle pareti
     avvisi: list[str] = field(default_factory=list)
     allineamento: list[dict] = field(default_factory=list)
+    taratura: float = 0.0  # errore di distanza dello scanner, stimato e già corretto
 
     @property
     def volume(self) -> float:
