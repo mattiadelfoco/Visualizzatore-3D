@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 unset JAVA_TOOL_OPTIONS
-CHIAVE=${CHIAVE:-$HOME/mexia-chiave-app.jks} PASSWORD=${CHIAVE_PASSWORD:-mexia}
+CHIAVE=${CHIAVE:-$HOME/mexia-chiave-app.jks} PASSWORD=${CHIAVE_PASSWORD:-mexia-app}
 SDK=/usr/lib/android-sdk/platforms/android-23/android.jar
 VERSIONE=$(node -p "require('../package.json').version") NUMERO=${NUMERO:-$(git rev-list --count HEAD)}
 L=../dist/android; rm -rf "$L"; mkdir -p "$L/res" "$L/classi" "$L/gen"
