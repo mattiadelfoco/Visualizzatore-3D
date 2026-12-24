@@ -145,16 +145,8 @@ class Mappa:
         return self.a0 + (np.asarray(colonna) + 0.5) * self.px, self.b0 + (np.asarray(riga) + 0.5) * self.px
 
 
-def proietta(sup: Superficie, vista: Vista, limiti, px=0.002, minima=0.0, massima=np.inf) -> Mappa:
-    """Ciò che si vede guardando lungo la vista, fra due profondità."""
-    a0, b0, a1, b1 = limiti
-    nc, nr = int(np.ceil((a1 - a0) / px)), int(np.ceil((b1 - b0) / px))
-    q = vista.proietta(sup.vertici)
-    asse = np.stack([vista.destra, vista.alto, vista.verso], 1)
-    nn = sup.normali @ asse
-    f = sup.triangoli
-    dentro = (q[:, 2] >= minima) & (q[:, 2] <= massima)
-    f = f[dentro[f].all(1)]
+def rasterizza(q, f, a0, b0, nr, nc, px):
+    """Per ogni punto della griglia, profondità e indice del triangolo più vicino a chi guarda."""
     prof = np.full(nr * nc, np.inf)
     quale = np.full(nr * nc, -1)
     if len(f):
@@ -184,6 +176,20 @@ def proietta(sup: Superficie, vista: Vista, limiti, px=0.002, minima=0.0, massim
             primo = ordine[primo]
             meglio = zz[primo] < prof[cc]
             prof[cc[meglio]], quale[cc[meglio]] = zz[primo][meglio], t[primo][meglio]
+    return prof, quale
+
+
+def proietta(sup: Superficie, vista: Vista, limiti, px=0.002, minima=0.0, massima=np.inf) -> Mappa:
+    """Ciò che si vede guardando lungo la vista, fra due profondità."""
+    a0, b0, a1, b1 = limiti
+    nc, nr = int(np.ceil((a1 - a0) / px)), int(np.ceil((b1 - b0) / px))
+    q = vista.proietta(sup.vertici)
+    asse = np.stack([vista.destra, vista.alto, vista.verso], 1)
+    nn = sup.normali @ asse
+    f = sup.triangoli
+    dentro = (q[:, 2] >= minima) & (q[:, 2] <= massima)
+    f = f[dentro[f].all(1)]
+    prof, quale = rasterizza(q, f, a0, b0, nr, nc, px)
     norm = np.zeros((nr * nc, 3))
     ogg = np.full(nr * nc, -1)
     pieni = quale >= 0

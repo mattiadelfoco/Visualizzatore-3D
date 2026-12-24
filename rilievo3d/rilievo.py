@@ -204,7 +204,12 @@ def elabora(
         oggetti=oggetti, stazioni=[tuple(float(v) for v in o) for o, _ in raggi], area=float(poligono.area),
         perimetro=float(poligono.length), rumore=max(rumore, grezzo), avvisi=avvisi, allineamento=note, taratura=taratura,
     )  # fmt: skip
-    return Esito(ril, sup, vis, [_leggera(s, 600_000) for s in intere])
+    esito = Esito(ril, sup, vis, [_leggera(s, 600_000) for s in intere])
+    avanzamento(94, "Riconosco gli elementi e li modello sulla scansione")
+    from .abbina import abbina
+
+    ril.elementi = abbina(esito)
+    return esito
 
 
 # --- Salvataggio -----------------------------------------------------------------------

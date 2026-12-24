@@ -91,7 +91,10 @@ def _vaso(l, y0, y1, z0, z1, sospeso, aperto=False, scarico=True, **forma) -> li
         return di(w - 2 * d, y0 + (d if y0 > 0 else 0), davanti - d, 0.028, min(w * f["tondo"], (davanti - y0) * 0.94), f["punta"])
 
     quote = np.linspace(0, 1, 15)
-    anelli = bordo(lambda d: sez(r_basso / h * 0.3, d), z0, r_basso, -1, 5)
+    anelli = []
+    for a in np.linspace(0, np.pi / 2, 6):  # spigolo arrotondato in basso, che segue già il fianco
+        su = r_basso * (1 - np.cos(a))
+        anelli.append(a_quota(sez(su / h, r_basso * (1 - np.sin(a))), z0 + su))
     anelli += [a_quota(sez(t), z0 + h * t) for t in quote if h * t > r_basso * 1.05 and h * (1 - t) > 0.012]
     anelli += bordo(lambda d: sez(1.0, d), z1, 0.007, 1, 4)
     if not aperto:
@@ -357,9 +360,17 @@ def lavabo_sospeso(l, p, z0, z1, **forma) -> list[Pezzo]:
     base = di(w, y0, y1, min(0.07, w * 0.3), min(w * f["tondo"], (y1 - y0) * 0.80), min(f["punta"], 3.2), m=40)
     c = np.array([0, y0 + (y1 - y0) * 0.5])
     anelli += bordo(lambda d: _allargato(base, 0.006 - d), z1, 0.006, 1, 3)[::-1]
+    # Lo spessore della ceramica: il catino non esce mai dal guscio di sotto.
+    fuori = s(1.0)
+    giro = np.argsort(np.arctan2(fuori[:, 1], fuori[:, 0]))
+    ang, lontano = np.arctan2(fuori[giro, 1], fuori[giro, 0]), np.hypot(*fuori[giro].T)
     for t in np.linspace(0.08, 1, 11):
-        anelli.append(a_quota((base - c) * (1 - f["conca"] * t ** f["fondo"]) + c, z1 - 0.006 - f["catino"] * np.sin(t * np.pi / 2) ** 0.85))
-    pezzi = [loft("ceramica", anelli, piega=50), *piletta(*c, anelli[-1][0, 2] - 0.001), *miscelatore(f["rubinetto"], z1, f["rub_h"], f["rub_s"])]
+        q = (base - c) * (1 - f["conca"] * t ** f["fondo"]) + c
+        k = np.hypot(*q.T) / np.interp(np.arctan2(q[:, 1], q[:, 0]), ang, lontano)
+        k = np.clip((k - f["base_l"]) / (1 - f["base_l"]), 0, 1)
+        guscio = z1 - h + h * (1 - (1 - k) ** (1 / f["curva"])) + 0.012
+        anelli.append(a_quota(q, np.minimum(np.maximum(z1 - 0.006 - f["catino"] * np.sin(t * np.pi / 2) ** 0.85, guscio), z1 - 0.007)))
+    pezzi = [loft("ceramica", anelli, piega=50), *piletta(*c, anelli[-1][:, 2].mean() - 0.001), *miscelatore(f["rubinetto"], z1, f["rub_h"], f["rub_s"])]
     if z0 < z1 - h - 0.06:  # semicolonna o colonna
         w = min(0.20, l * 0.36)
         q = [a_quota(di(w * (0.86 + 0.14 * t), 0, 0.215 * (0.80 + 0.20 * t), 0.015, w * 0.5), z) for t, z in zip(np.linspace(0, 1, 6), np.linspace(z0 + 0.012, z1 - h + 0.03, 6))]
