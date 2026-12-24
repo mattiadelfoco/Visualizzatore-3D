@@ -6,10 +6,10 @@ import { bbox, dimGeom, grips, hitDist, intersections, isClosed, move, moveGrip,
 export const CANCEL = Symbol('annulla');
 export interface Key { k: string; label: string }
 export type Answer =
-  | { t: 'pt'; p: V } | { t: 'num'; n: number } | { t: 'key'; k: string } | { t: 'enter' } | { t: 'str'; s: string } | { t: 'pick'; e: Entity; p: V };
+  | { t: 'pt'; p: V } | { t: 'num'; n: number } | { t: 'key'; k: string } | { t: 'enter' } | { t: 'str'; s: string } | { t: 'pick'; e: Entity; p: V } | { t: 'stroke'; pts: V[] };
 
 export interface Req {
-  kind: 'point' | 'value' | 'text' | 'pick' | 'select';
+  kind: 'point' | 'value' | 'text' | 'pick' | 'select' | 'stroke';
   prompt: string;
   keys?: Key[];
   def?: string;
@@ -23,12 +23,16 @@ export interface Req {
   enter?: boolean;
   /** Il punto serve solo a indicare un lato: niente snap. */
   free?: boolean;
+  /** Punto isolato: trascinando col dito o con la penna lo si aggiusta, non si disegna fino al punto successivo. */
+  one?: boolean;
   preview?: (p: V) => (NewEntity | Entity)[];
   filter?: (e: Entity) => boolean;
   mark?: (e: Entity, p: V) => NewEntity[];
 }
 
 const INK = '#14181f', BLUE = '#1746d1', RED = '#d3222a', SNAPC = '#0a8f4f';
+/** Raggio della lente, in pixel. */
+const LENS = 52;
 const SNAP_NAME: Record<SnapKind, string> = { end: 'Estremo', mid: 'Punto medio', cen: 'Centro', quad: 'Quadrante', int: 'Intersezione', perp: 'Perpendicolare', near: 'Vicino', grid: '' };
 export const it = (n: number, d = 2) => (Math.round(n * 10 ** d) / 10 ** d).toLocaleString('it-IT', { maximumFractionDigits: d, useGrouping: false });
 
@@ -36,7 +40,7 @@ export const it = (n: number, d = 2) => (Math.round(n * 10 ** d) / 10 ** d).toLo
 export const parseNum = (s: string) => { const t = s.trim().replace(',', '.'); return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? +t : null; };
 
 export function parsePoint(s: string, base: V | undefined, cursor: V, rel = false): V | null {
-  let t = s.replace(/\s+/g, '');
+  let t = s.replace(/\s+/g, '').replace(/^(@?[^x×]+)[x×]([^x×]+)$/i, '$1;$2');
   const at = t.startsWith('@');
   if (at) t = t.slice(1);
   const from = at || rel ? base ?? v(0, 0) : v(0, 0);
@@ -60,22 +64,35 @@ export class Editor {
   onReq: () => void = () => {};
   onCursor: (p: V) => void = () => {};
   onIdleEnter: () => void = () => {};
+  /** Le dita disegnano. Diventa falso alla prima penna: da lì in poi spostano solo il foglio. */
+  finger = true;
+  onPen: () => void = () => {};
+  onUndo: () => void = () => {};
+  onRedo: () => void = () => {};
+  /** Un tratto di penna cominciato senza scegliere uno strumento: lo prende il prossimo comando a mano libera. */
+  onStroke: () => void = () => {};
+  private pending: V[] | null = null;
+  private kind: 'mouse' | 'pen' | 'touch' = 'mouse';
+  private penOn = false; private penSeen = false; private penT = -1e9;
+  private palms = new Set<number>(); private tap = { n: 0, t: 0, moved: false }; private view0 = { x: 0, y: 0, k: 1 };
+  private stroke: V[] | null = null; private gone = new Set<number>(); private ghost: { pts: V[]; t: number } | null = null;
+  private hold = 0; private was = { w: 0, h: 0 };
   private res: ((a: Answer) => void) | null = null; private rej: ((e: unknown) => void) | null = null;
   private cur: V = v(0, 0); private raw: V = v(0, 0); private snap: Snap | null = null;
   private hover: Entity | null = null; private inside = false;
-  private down: { p: V; s: V; id: number; mode: 'pan' | 'box' | 'grip' | 'move' | 'req' | 'tap'; grip?: { e: Entity; i: number }; moved: boolean; view: { x: number; y: number }; add: boolean } | null = null;
+  private down: { p: V; s: V; id: number; mode: 'pan' | 'box' | 'grip' | 'move' | 'req' | 'tap' | 'stroke' | 'erase'; grip?: { e: Entity; i: number }; moved: boolean; aim?: boolean; from?: V; view: { x: number; y: number }; add: boolean } | null = null;
   private live: Entity[] | null = null;
   private touches = new Map<number, V>(); private pinch: { d: number; k: number; w: V } | null = null;
   private dirty = false;
 
   constructor(cv: HTMLCanvasElement, st: Store) {
     this.cv = cv; this.g = cv.getContext('2d')!; this.st = st;
-    new ResizeObserver(() => this.draw()).observe(cv);
+    new ResizeObserver(() => this.resized()).observe(cv);
     st.on(() => { this.hover = null; this.draw(); });
     cv.addEventListener('pointerdown', (e) => this.pd(e));
     cv.addEventListener('pointermove', (e) => this.pm(e));
     cv.addEventListener('pointerup', (e) => this.pu(e));
-    cv.addEventListener('pointercancel', (e) => { this.touches.delete(e.pointerId); this.pinch = null; this.down = null; this.live = null; this.draw(); });
+    cv.addEventListener('pointercancel', (e) => { if (this.palms.delete(e.pointerId)) return; if (e.pointerType === 'pen') { this.penOn = false; this.penT = performance.now(); } this.touches.delete(e.pointerId); if (!this.touches.size) this.pinch = null; this.drop(); });
     cv.addEventListener('pointerleave', () => { this.inside = false; this.hover = null; this.draw(); });
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     cv.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomAt(this.pos(e), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : e.deltaMode ? 0.05 : 0.0015))); }, { passive: false });
@@ -87,6 +104,14 @@ export class Editor {
   w2s(p: V): V { const { w, h } = this.size; return v(w / 2 + (p.x - this.view.x) * this.view.k, h / 2 - (p.y - this.view.y) * this.view.k); }
   s2w(p: V): V { const { w, h } = this.size; return v(this.view.x + (p.x - w / 2) / this.view.k, this.view.y - (p.y - h / 2) / this.view.k); }
   private pos(e: MouseEvent): V { const r = this.cv.getBoundingClientRect(); return v(e.clientX - r.left, e.clientY - r.top); }
+  /** Quando cambia lo spazio attorno (tastierino, pannelli) il disegno resta fermo sotto le dita: si allunga o si accorcia solo il bordo. */
+  private resized() {
+    const r = this.cv.getBoundingClientRect(), o = this.was; if (!r.width || !r.height) return;
+    if (o.w) { this.view.x += (r.width - o.w) / 2 / this.view.k; this.view.y -= (r.height - o.h) / 2 / this.view.k; }
+    this.was = { w: r.width, h: r.height }; this.draw();
+  }
+  /** Quanto allargare le tolleranze: il dito copre più del cursore, la penna poco di più. */
+  private get fat() { return this.kind === 'touch' ? 1.9 : this.kind === 'pen' ? 1.35 : 1; }
   zoomAt(s: V, f: number) {
     const w = this.s2w(s), { w: W, h: H } = this.size;
     this.view.k = Math.min(400, Math.max(0.3, this.view.k * f));
@@ -109,10 +134,11 @@ export class Editor {
     this.req = r; this.hover = null;
     this.track();
     this.onReq(); this.draw();
+    if (r.kind === 'stroke' && this.pending) { const pts = this.pending; this.pending = null; this.req = null; return Promise.resolve({ t: 'stroke', pts }); }
     return new Promise((res, rej) => { this.res = res; this.rej = rej; });
   }
   private done(a: Answer) { const f = this.res; this.req = null; this.res = this.rej = null; f?.(a); }
-  cancel() { const f = this.rej; this.req = null; this.res = this.rej = null; this.live = null; this.down = null; f?.(CANCEL); this.onReq(); this.draw(); }
+  cancel() { const f = this.rej; this.req = null; this.res = this.rej = null; this.drop(); f?.(CANCEL); this.onReq(); this.draw(); }
 
   /** Testo digitato nella riga di comando mentre un comando attende. Restituisce un errore o null. */
   submit(text: string): string | null {
@@ -129,19 +155,20 @@ export class Editor {
     if (key) { this.done({ t: 'key', k: key.k }); return null; }
     if (r.kind === 'value' || (r.kind === 'point' && r.num)) { const n = parseNum(t); if (n !== null) { this.done({ t: 'num', n }); return null; } }
     if (r.kind === 'point') { const p = parsePoint(t, r.base, this.cur, r.rel); if (p) { this.done({ t: 'pt', p }); return null; } return 'Coordinata non valida. Esempi: 20,10 oppure @20,10 oppure 20<45'; }
+    if (r.kind === 'stroke') return 'Disegna un tratto sul foglio.';
     if (r.kind === 'value') return 'Serve un numero.';
-    return 'Fai clic su un oggetto nel disegno.';
+    return 'Indica un oggetto nel disegno.';
   }
 
   // ------------------------------------------------------------ snap e selezione
   private near(p: V, px: number) { const m = px / this.view.k; return this.st.shown.filter((e) => boxHas(bbox(e), p, m)); }
 
   private track(skip?: number) {
-    const p = this.raw, r = this.req, base = r?.base, m = 11 / this.view.k;
+    const p = this.raw, r = this.req, base = r?.base, m = (11 * this.fat) / this.view.k, old = this.snap;
     this.snap = null;
-    if (r && (r.free || r.kind === 'pick' || r.kind === 'select')) { this.cur = p; return; }
+    if (r && (r.free || r.kind === 'pick' || r.kind === 'select' || r.kind === 'stroke')) { this.cur = p; return; }
     if (this.snapOn) {
-      const ents = this.near(p, 12).filter((e) => e.id !== skip), c: Snap[] = ents.flatMap(snapPoints);
+      const ents = this.near(p, 12 * this.fat).filter((e) => e.id !== skip), c: Snap[] = ents.flatMap(snapPoints);
       const close = ents.filter((e) => hitDist(e, p) < m).slice(0, 8);
       for (let i = 0; i < close.length; i++) for (let j = i + 1; j < close.length; j++) for (const q of intersections(close[i], close[j])) c.push({ p: q, k: 'int' });
       if (base) for (const e of close) for (const s of toPath(e)?.segs ?? []) {
@@ -151,7 +178,7 @@ export class Editor {
       }
       let bd = m;
       for (const s of c) { const d = dist(s.p, p) + (s.k === 'mid' || s.k === 'perp' ? 0.15 * m : 0); if (d < bd) { bd = d; this.snap = s; } }
-      if (this.snap) { this.cur = this.snap.p; return; }
+      if (this.snap) { this.cur = this.snap.p; if (this.kind === 'touch' && this.down && (!old || dist(old.p, this.snap.p) > 1e-9)) this.buzz(6); return; }
     }
     let q = p;
     const st = this.gridStep, R = (n: number) => Math.round(n / st) * st;
@@ -159,11 +186,20 @@ export class Editor {
     this.cur = v(+q.x.toFixed(6), +q.y.toFixed(6));
   }
 
+  private buzz(ms: number) { try { navigator.vibrate?.(ms); } catch { /* il browser non vibra */ } }
+  /** Estremo o centro già disegnato vicino a un punto, per attaccarci un tratto a mano libera. */
+  anchor(p: V, kinds: SnapKind[] = ['end']): V | null {
+    if (!this.snapOn) return null;
+    let bd = (13 * this.fat) / this.view.k, best: V | null = null;
+    for (const s of this.near(p, 13 * this.fat).flatMap(snapPoints)) { const d = dist(s.p, p); if (kinds.includes(s.k) && d < bd) { bd = d; best = s.p; } }
+    return best;
+  }
+
   /** Oggetto sotto il cursore: prima le linee vicine, poi il contorno chiuso più piccolo che contiene il punto. */
   hit(p: V, filter?: (e: Entity) => boolean, inner = true): Entity | null {
-    const m = 8 / this.view.k, ok = (e: Entity) => usable(this.st.doc, e) && (!filter || filter(e));
+    const m = (8 * this.fat) / this.view.k, ok = (e: Entity) => usable(this.st.doc, e) && (!filter || filter(e));
     let best: Entity | null = null, bd = m;
-    for (const e of this.near(p, 9)) { if (!ok(e)) continue; const d = hitDist(e, p); if (d < bd || (d === bd && best)) { bd = d; best = e; } }
+    for (const e of this.near(p, 8 * this.fat + 1)) { if (!ok(e)) continue; const d = hitDist(e, p); if (d < bd || (d === bd && best)) { bd = d; best = e; } }
     if (best || !inner) return best;
     let ba = Infinity;
     for (const e of this.near(p, 0)) {
@@ -191,78 +227,136 @@ export class Editor {
   }
 
   // ------------------------------------------------------------ puntatore
+  /** Lascia cadere il gesto in corso senza effetti. */
+  private drop() { clearTimeout(this.hold); this.down = null; this.live = null; this.stroke = null; this.gone.clear(); this.draw(); }
+
   private pd(e: PointerEvent) {
-    this.cv.setPointerCapture(e.pointerId);
-    const s = this.pos(e), p = this.s2w(s), touch = e.pointerType === 'touch';
-    this.raw = p; this.inside = true;
-    if (touch) {
-      this.touches.set(e.pointerId, s);
-      if (this.touches.size === 2) { const [a, b] = [...this.touches.values()]; this.pinch = { d: dist(a, b), k: this.view.k, w: this.s2w(v((a.x + b.x) / 2, (a.y + b.y) / 2)) }; this.down = null; this.live = null; return; }
+    const s = this.pos(e), p = this.s2w(s), kind = e.pointerType === 'touch' ? 'touch' : e.pointerType === 'pen' ? 'pen' : 'mouse', touch = kind === 'touch', now = performance.now();
+    // il palmo appoggiato mentre si scrive non deve disegnare né spostare il foglio
+    if (touch && (this.penOn || now - this.penT < 350 || (this.penSeen && Math.max(e.width, e.height) > 75))) { this.palms.add(e.pointerId); return; }
+    try { this.cv.setPointerCapture(e.pointerId); } catch { /* puntatore già rilasciato */ }
+    this.kind = kind; this.inside = true;
+    if (kind === 'pen') {
+      if (this.touches.size) { this.view = { ...this.view0 }; for (const i of this.touches.keys()) this.palms.add(i); this.touches.clear(); this.pinch = null; this.drop(); }
+      this.penOn = true; if (!this.penSeen) { this.penSeen = true; this.finger = false; this.onPen(); }
     }
-    const D = (mode: NonNullable<Editor['down']>['mode'], grip?: { e: Entity; i: number }) => { this.down = { p, s, id: e.pointerId, mode, grip, moved: false, view: { ...this.view }, add: e.shiftKey || e.ctrlKey || e.metaKey }; };
+    if (touch) {
+      if (!this.touches.size) { this.view0 = { ...this.view }; this.tap = { n: 0, t: now, moved: false }; }
+      this.touches.set(e.pointerId, s); this.tap.n = Math.max(this.tap.n, this.touches.size);
+      if (this.touches.size > 1) { this.drop(); if (this.touches.size === 2) { const [a, b] = [...this.touches.values()]; this.pinch = { d: Math.max(1, dist(a, b)), k: this.view.k, w: this.s2w(v((a.x + b.x) / 2, (a.y + b.y) / 2)) }; } return; }
+    }
+    this.raw = kind === 'pen' ? this.s2w(s) : p;
+    const r = this.req, D = (mode: NonNullable<Editor['down']>['mode'], grip?: { e: Entity; i: number }) => (this.down = { p, s, id: e.pointerId, mode, grip, moved: false, view: { ...this.view }, add: e.shiftKey || e.ctrlKey || e.metaKey } as NonNullable<Editor['down']>);
+    // l'altra estremità della penna cancella
+    if (kind === 'pen' && (e.button === 5 || e.buttons & 32) && (!r || r.kind === 'stroke')) { D('erase'); this.rub(); return; }
     if (e.button === 1 || e.button === 2) { D('pan'); return; }
     this.marks = [];
-    if (this.req && this.req.kind !== 'select') {
-      if (this.req.kind === 'pick') { const h = this.hit(p, this.req.filter); D('tap'); if (h) this.done({ t: 'pick', e: h, p }); return; }
-      if (this.req.kind !== 'point') { D('pan'); return; }
+    const wait = (go: () => void) => { clearTimeout(this.hold); this.hold = setTimeout(() => { if (this.down?.id === e.pointerId && !this.down.moved) { go(); this.buzz(12); this.draw(); } }, 380) as unknown as number; };
+    if (touch && !this.finger) { D('pan'); return; }
+    if (r?.kind === 'stroke') { D('stroke'); this.stroke = [p]; return; }
+    if (r && r.kind !== 'select') {
+      if (r.kind === 'pick') {
+        if (kind !== 'mouse') { this.hover = this.hit(p, r.filter); D(touch ? 'pan' : 'tap'); this.draw(); return; }
+        const h = this.hit(p, r.filter); D('tap'); if (h) this.done({ t: 'pick', e: h, p }); return;
+      }
+      if (r.kind !== 'point') { D('pan'); return; }
       this.track();
-      D('req');
-      // col dito il punto si conferma quando lo si alza, così si vede dove finisce
-      if (!touch) this.done({ t: 'pt', p: this.cur });
+      D('req').from = this.cur;
+      // con dito e penna il punto si conferma quando si alzano, così si vede dove finisce
+      if (kind === 'mouse') this.done({ t: 'pt', p: this.cur }); else if (touch) wait(() => { this.down!.aim = true; });
       this.draw();
       return;
     }
-    if (!this.req) {
-      const m = (touch ? 16 : 7) / this.view.k;
+    if (!r) {
+      const m = (touch ? 17 : 7 * this.fat) / this.view.k;
       for (const x of this.st.selected()) { const i = grips(x).findIndex((q) => dist(q, p) < m); if (i >= 0) { D('grip', { e: x, i }); return; } }
       const h = this.hit(p);
       if (h && this.st.sel.has(h.id) && !(e.shiftKey || e.ctrlKey)) { D('move', { e: h, i: 0 }); return; }
+      if (kind === 'pen') { D('stroke'); this.stroke = [p]; wait(() => { this.stroke = null; this.down!.mode = 'box'; }); return; }
     }
     D(touch ? 'pan' : 'box');
+    if (touch) wait(() => { this.down!.mode = 'box'; });
   }
 
   private pm(e: PointerEvent) {
-    const s = this.pos(e);
-    this.raw = this.s2w(s); this.inside = true;
-    if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
+    const s = this.pos(e), touch = e.pointerType === 'touch';
+    if (touch) {
+      if (!this.touches.has(e.pointerId)) return;
       this.touches.set(e.pointerId, s);
-      if (this.pinch && this.touches.size === 2) {
-        const [a, b] = [...this.touches.values()], c = v((a.x + b.x) / 2, (a.y + b.y) / 2), { w, h } = this.size;
-        this.view.k = Math.min(400, Math.max(0.3, (this.pinch.k * dist(a, b)) / this.pinch.d));
-        this.view.x = this.pinch.w.x - (c.x - w / 2) / this.view.k; this.view.y = this.pinch.w.y + (c.y - h / 2) / this.view.k;
-        this.draw(); return;
+      if (this.pinch) {
+        if (this.touches.size === 2) {
+          const [a, b] = [...this.touches.values()], c = v((a.x + b.x) / 2, (a.y + b.y) / 2), { w, h } = this.size, z = this.w2s(this.pinch.w);
+          if (!this.tap.moved && dist(z, c) < 9 && Math.abs(dist(a, b) - this.pinch.d) < 14) return;
+          this.tap.moved = true;
+          this.view.k = Math.min(400, Math.max(0.3, (this.pinch.k * dist(a, b)) / this.pinch.d));
+          this.view.x = this.pinch.w.x - (c.x - w / 2) / this.view.k; this.view.y = this.pinch.w.y + (c.y - h / 2) / this.view.k;
+          this.draw();
+        }
+        return;
       }
-    }
+    } else if (this.touches.size) return;
+    this.kind = touch ? 'touch' : e.pointerType === 'pen' ? 'pen' : 'mouse';
+    this.raw = this.s2w(s); this.inside = true;
     const d = this.down;
-    if (d && !d.moved && dist(s, d.s) > 5) d.moved = true;
+    if (d && d.id !== e.pointerId) return;
+    if (d && !d.moved && dist(s, d.s) > (touch ? 9 : 5)) { d.moved = true; if (!d.aim) clearTimeout(this.hold); }
+    if (d?.mode === 'stroke' && this.stroke) {
+      const all = e.getCoalescedEvents?.() ?? [];
+      for (const x of all.length ? all : [e]) { const q = this.s2w(this.pos(x)); if (dist(q, this.stroke[this.stroke.length - 1]) * this.view.k > 0.7) this.stroke.push(q); }
+      this.draw(); return;
+    }
+    if (d?.mode === 'erase') { this.rub(); return; }
     if (d?.moved) {
       if (d.mode === 'pan') { this.view.x = d.view.x - (s.x - d.s.x) / this.view.k; this.view.y = d.view.y + (s.y - d.s.y) / this.view.k; this.draw(); return; }
       if (d.mode === 'grip') { this.track(d.grip!.e.id); this.live = [moveGrip(d.grip!.e, d.grip!.i, this.cur)]; }
       if (d.mode === 'move') this.live = this.st.selected().map((x) => transform(x, move(this.dragDelta(d.p))));
+      // trascinare dal primo punto disegna subito: vale come dare il primo e poi il secondo
+      if (d.mode === 'req' && this.kind !== 'mouse' && d.from && !d.aim && this.req?.kind === 'point' && !this.req.base && !this.req.free && !this.req.one && dist(s, d.s) > 14) { const q = d.from; d.from = undefined; this.done({ t: 'pt', p: q }); }
     }
     if (d?.mode !== 'grip') this.track();
     if (!d) this.hover = !this.req ? this.hit(this.raw) : this.req.kind === 'pick' || this.req.kind === 'select' ? this.hit(this.raw, this.req.filter) : null;
     this.onCursor(this.cur);
     this.draw();
   }
+  /** Gomma: segna quello che tocca, si toglie tutto insieme quando si alza la penna. */
+  private rub() { const h = this.hit(this.raw, undefined, false); if (h) this.gone.add(h.id); this.draw(); }
   private dragDelta(from: V): V {
     const st = this.gridOn ? this.gridStep : 0.001, d = sub(this.raw, from);
     return v(+(Math.round(d.x / st) * st).toFixed(6), +(Math.round(d.y / st) * st).toFixed(6));
   }
 
   private pu(e: PointerEvent) {
-    const s = this.pos(e), d = this.down, touch = e.pointerType === 'touch';
-    this.raw = this.s2w(s);
-    if (touch) { this.touches.delete(e.pointerId); if (this.pinch) { if (!this.touches.size) this.pinch = null; return; } }
+    if (this.palms.delete(e.pointerId)) return;
+    const s = this.pos(e), d = this.down, touch = e.pointerType === 'touch', pen = e.pointerType === 'pen';
+    if (pen) { this.penOn = false; this.penT = performance.now(); }
+    if (touch) {
+      if (!this.touches.delete(e.pointerId)) return;
+      if (this.pinch) {
+        if (this.touches.size) return;
+        this.pinch = null;
+        // tocco con due dita: annulla; con tre: ripete
+        if (!this.tap.moved && performance.now() - this.tap.t < 350) { this.buzz(8); if (this.tap.n === 2) this.onUndo(); else if (this.tap.n === 3) this.onRedo(); }
+        return;
+      }
+    }
+    if (d && d.id !== e.pointerId) return;
+    this.raw = this.s2w(s); clearTimeout(this.hold);
     this.down = null;
     if (!d) return;
+    if (d.mode === 'stroke') {
+      const pts = this.stroke ?? []; this.stroke = null;
+      if (d.moved && pts.length > 1) { this.ghost = { pts, t: performance.now() }; if (this.req?.kind === 'stroke') this.done({ t: 'stroke', pts }); else if (!this.req) { this.pending = pts; this.onStroke(); } } else if (!this.req) this.click(d.p, d.add);
+      this.draw(); return;
+    }
+    if (d.mode === 'erase') { const ids = [...this.gone]; this.gone.clear(); if (ids.length) this.st.edit(() => this.st.remove(ids)); this.draw(); return; }
+    if (this.req?.kind === 'pick' && !d.moved && (d.mode === 'pan' || d.mode === 'tap') && (pen || (touch && this.finger))) { const h = this.hit(d.p, this.req.filter); this.hover = null; if (h) this.done({ t: 'pick', e: h, p: d.p }); this.draw(); return; }
     if (d.mode === 'pan' && !d.moved) {
       if (e.button === 2) { if (this.req) this.submit(''); else this.onIdleEnter(); return; }
       if (e.button === 1) return;
       this.click(d.p, d.add); return;
     }
     if (d.mode === 'req') {
-      if (touch) { this.track(); if (this.req?.kind === 'point') this.done({ t: 'pt', p: this.cur }); }
+      if (touch || pen) { this.track(); if (this.req?.kind === 'point') this.done({ t: 'pt', p: this.cur }); }
       // trascinare vale come due clic: comodo per rettangoli e cerchi
       else if (d.moved && dist(s, d.s) > 12 && this.req?.kind === 'point') { this.track(); this.done({ t: 'pt', p: this.cur }); }
     }
@@ -360,6 +454,7 @@ export class Editor {
       if (f.op === 'add') { g.fillStyle = '#fff'; g.fill('evenodd'); g.globalAlpha = 0.38; g.fillStyle = this.color; g.fill('evenodd'); g.globalAlpha = 1; } else { g.fillStyle = '#fff'; g.fill('evenodd'); this.hatchFill(e!); }
     }
     for (const e of ents) {
+      if (this.gone.has(e.id)) { g.globalAlpha = 0.22; this.entity(e, RED, 1.6); g.globalAlpha = 1; continue; }
       const s = this.st.sel.has(e.id), hov = this.hover?.id === e.id;
       if (hov) { g.globalAlpha = 0.25; this.entity(e, BLUE, 7); g.globalAlpha = 1; }
       const l = layerOf(doc, e);
@@ -368,7 +463,7 @@ export class Editor {
       g.globalAlpha = 1;
     }
     for (const f of doc.feats) if (f.kind === 'revolve' && f.axis && byId.has(f.ent)) this.entity({ t: 'line', a: f.axis[0], b: f.axis[1] }, RED, 1, [14, 4, 3, 4]);
-    if (!this.req) for (const e of this.st.sel.size <= 30 ? ents.filter((x) => this.st.sel.has(x.id)) : []) for (const q of grips(e)) { const s = this.w2s(q); g.fillStyle = '#fff'; g.strokeStyle = BLUE; g.lineWidth = 1.75; g.setLineDash([]); g.fillRect(s.x - 4, s.y - 4, 8, 8); g.strokeRect(s.x - 4, s.y - 4, 8, 8); }
+    if (!this.req) for (const e of this.st.sel.size <= 30 ? ents.filter((x) => this.st.sel.has(x.id)) : []) for (const q of grips(e)) { const s = this.w2s(q); g.fillStyle = '#fff'; g.strokeStyle = BLUE; g.lineWidth = 1.75; g.setLineDash([]); const z = this.kind === 'touch' ? 6 : 4; g.fillRect(s.x - z, s.y - z, 2 * z, 2 * z); g.strokeRect(s.x - z, s.y - z, 2 * z, 2 * z); }
 
     const r = this.req;
     if (r?.mark && this.hover) for (const e of r.mark(this.hover, this.raw)) this.entity(e, RED, 4);
@@ -380,6 +475,8 @@ export class Editor {
       if (this.snap && (r?.kind === 'point' || this.down?.mode === 'grip')) this.glyph(this.snap);
       this.cursor();
     }
+    if (this.stroke && this.stroke.length > 1) this.ink(this.stroke, 1);
+    if (this.ghost) { const f = (performance.now() - this.ghost.t) / 300; if (f < 1 && !matchMedia('(prefers-reduced-motion:reduce)').matches) { this.ink(this.ghost.pts, 0.55 * (1 - f)); this.draw(); } else this.ghost = null; }
     const d = this.down;
     if (d?.mode === 'box' && d.moved) {
       const p = d.s, q = this.w2s(this.raw), cross = q.x < p.x;
@@ -387,6 +484,11 @@ export class Editor {
       g.fillRect(p.x, p.y, q.x - p.x, q.y - p.y); g.strokeRect(p.x, p.y, q.x - p.x, q.y - p.y); g.setLineDash([]);
     }
     for (const p of this.marks) { const s = this.w2s(p); g.strokeStyle = RED; g.lineWidth = 2.5; g.setLineDash([]); g.beginPath(); g.arc(s.x, s.y, 11, 0, 7); g.stroke(); }
+  }
+
+  private ink(pts: V[], alpha: number) {
+    const g = this.g; g.globalAlpha = alpha; g.strokeStyle = BLUE; g.lineWidth = 2.5; g.setLineDash([]); g.beginPath();
+    pts.forEach((p, i) => { const q = this.w2s(p); if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }); g.stroke(); g.globalAlpha = 1;
   }
 
   private grid(a: V, b: V) {
@@ -421,6 +523,16 @@ export class Editor {
     g.stroke();
   }
 
+  /** Lente sopra il dito, che altrimenti copre proprio il punto che si sta scegliendo. */
+  private lens(c: V): V | null {
+    const d = this.down; if (this.kind !== 'touch' || !d || !(d.moved || d.aim)) return null;
+    const g = this.g, S = this.size, f = this.w2s(this.raw), q = this.cv.width / S.w, r = LENS / 2; let x = Math.min(S.w - LENS - 8, Math.max(LENS + 8, f.x)), y = f.y - LENS - 72;
+    if (y < LENS + 8) { y = LENS + 8; if (f.y < 2 * LENS + 60) x = f.x > S.w / 2 ? f.x - LENS - 60 : f.x + LENS + 60; }
+    g.save(); g.beginPath(); g.arc(x, y, LENS, 0, 7); g.fillStyle = '#fff'; g.fill(); g.clip(); g.drawImage(this.cv, (c.x - r) * q, (c.y - r) * q, 2 * r * q, 2 * r * q, x - LENS, y - LENS, 2 * LENS, 2 * LENS); g.restore();
+    g.strokeStyle = INK; g.lineWidth = 1.5; g.setLineDash([]); g.beginPath(); g.arc(x, y, LENS, 0, 7); g.stroke();
+    return v(x, y);
+  }
+
   private cursor() {
     const g = this.g, r = this.req;
     if (!r || r.kind !== 'point') return;
@@ -430,10 +542,11 @@ export class Editor {
     const lines: string[] = [];
     if (r.base && !r.free) { const d = sub(this.cur, r.base); lines.push(r.rel ? `${it(Math.abs(d.x))} × ${it(Math.abs(d.y))}` : r.num ? it(len(d)) : `${it(len(d))} < ${it(((angle(d) * 180) / Math.PI + 360) % 360, 1)}°`); } else if (!r.free) lines.push(`${it(this.cur.x)}, ${it(this.cur.y)}`);
     if (this.snap && SNAP_NAME[this.snap.k]) lines.push(SNAP_NAME[this.snap.k]);
+    const lens = this.lens(c);
     if (!lines.length) return;
     g.font = '500 14px Barlow, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
     const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 14, H = lines.length * 18 + 8, S = this.size;
-    const x = c.x + 20 + w > S.w ? c.x - 20 - w : c.x + 20, y = c.y + 18 + H > S.h ? c.y - 18 - H : c.y + 18;
+    const x = lens ? Math.min(S.w - w - 6, Math.max(6, lens.x - w / 2)) : c.x + 20 + w > S.w ? c.x - 20 - w : c.x + 20, y = lens ? lens.y + LENS - 14 : c.y + 18 + H > S.h ? c.y - 18 - H : c.y + 18;
     g.fillStyle = INK; g.fillRect(x, y, w, H); g.fillStyle = '#fff';
     lines.forEach((l, i) => g.fillText(l, x + 7, y + 5 + i * 18));
   }

@@ -17,6 +17,7 @@ import { icon } from './icons.ts';
 import { $, h, type Kid } from './dom.ts';
 import { Ask } from './ask.ts';
 import { isShot } from './attach.ts';
+import { Bench, installable } from './bench.ts';
 
 type Mode = 'ask' | 'draw' | 'solid' | 'print';
 
@@ -41,12 +42,15 @@ async function run(c: Command) {
   if (running === c) running = null;
   paintRail(); prompt(); ed.draw();
 }
+/** Le istruzioni scritte per mouse e tastiera, dette per chi usa le dita. */
+const tap = (s: string) => s.replace('poi premi Invio', 'poi Fatto').replace('Invio per finire', 'Fine per terminare').replace(/fai clic sul /i, 'tocca il ').replace('Fai clic su ', 'Tocca ').replace(/fai clic/i, 'tocca').replace('es. 60,40', 'es. 60×40');
 function prompt() {
   const r = ed.req, cv = $('cv');
-  $('prompt').textContent = r ? r.prompt + (r.def !== undefined && !/^[A-Z]$/.test(r.def) ? ` <${r.def}>` : '') + ':' : 'Scegli uno strumento o scrivi un comando:';
+  $('prompt').textContent = r ? (bench.touch ? tap(r.prompt) : r.prompt) + (r.def !== undefined && !/^[A-Z]$/.test(r.def) ? ` <${r.def}>` : '') + (bench.touch ? '' : ':') : 'Scegli uno strumento o scrivi un comando:';
   $('keys').replaceChildren(...(r?.keys ?? []).map((k) => h('button', { type: 'button', onclick: () => { ed.submit(k.k); focusCmd(); } }, k.label)));
   ($('cmd') as HTMLInputElement).placeholder = r ? (r.kind === 'text' ? 'testo' : r.rel ? '60,40' : r.kind === 'value' || r.num ? 'mm' : r.kind === 'point' ? 'x,y' : '') : 'es. linea, cerchio, estrudi';
   cv.className = r?.kind === 'point' ? 'point' : r ? 'pick' : '';
+  bench.ask();
 }
 const focusCmd = () => { if (mode === 'draw' && matchMedia('(pointer:fine)').matches) $('cmd').focus({ preventScroll: true }); };
 ed.onReq = prompt;
@@ -69,6 +73,12 @@ $('cmd').addEventListener('keydown', (e) => {
 });
 $('enter').onclick = () => { enter(); focusCmd(); };
 $('esc').onclick = () => escape();
+/** Annulla dentro un comando a passi torna indietro di un passo, senza uscirne. */
+function undo() { if (ed.req?.keys?.some((k) => k.k === 'A')) { ed.submit('A'); return; } if (ed.req) ed.cancel(); st.undo(); }
+ed.onUndo = undo; ed.onRedo = () => { if (!ed.req || ed.req.kind === 'stroke') st.redo(); };
+ed.onStroke = () => { run(COMMANDS.find((c) => c.id === 'sketch')!); };
+// aspetta che passi il messaggio sulla forma appena disegnata
+ed.onPen = () => { bench.paint(); setTimeout(() => say('Penna riconosciuta: ora disegna solo la penna e le dita spostano il foglio. Per disegnare anche col dito riaccendi «Dita».'), 1800); };
 function escape() { ($('cmd') as HTMLInputElement).value = ''; if (ed.req) ed.cancel(); else { st.select([]); ed.marks = []; ed.draw(); } }
 
 const inField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.id !== 'cmd'));
@@ -78,7 +88,7 @@ addEventListener('keydown', (e) => {
   if (m && k === 's') { e.preventDefault(); saveDialog(); return; }
   if (m && k === 'o') { e.preventDefault(); $('file').click(); return; }
   if (inField(e.target)) return;
-  if (m && k === 'z') { e.preventDefault(); if (ed.req) ed.cancel(); if (e.shiftKey) st.redo(); else st.undo(); return; }
+  if (m && k === 'z') { e.preventDefault(); if (e.shiftKey) { if (ed.req) ed.cancel(); st.redo(); } else undo(); return; }
   if (m && k === 'y') { e.preventDefault(); st.redo(); return; }
   if (mode !== 'draw') { if (e.key === 'Delete' && st.feat !== null) dropFeat(st.feat); return; }
   const cmd = $('cmd') as HTMLInputElement;
@@ -95,6 +105,7 @@ addEventListener('keydown', (e) => {
 function toggle(k: 'snapOn' | 'ortho' | 'gridOn') { ed[k] = !ed[k]; status(); ed.draw(); }
 function status() { for (const [id, k] of [['tsnap', 'snapOn'], ['tortho', 'ortho'], ['tgrid', 'gridOn']] as const) $(id).setAttribute('aria-pressed', String(ed[k])); }
 $('tsnap').onclick = () => toggle('snapOn'); $('tortho').onclick = () => toggle('ortho'); $('tgrid').onclick = () => toggle('gridOn');
+$('tfinger').onclick = () => { ed.finger = !ed.finger; bench.paint(); say(ed.finger ? 'Le dita disegnano. Per spostare il foglio usane due.' : 'Le dita spostano il foglio. Disegna solo la penna.'); };
 $('step').onchange = () => { ed.gridStep = +($('step') as HTMLSelectElement).value; ed.draw(); };
 
 const GROUPS = [['draw', 'Disegna'], ['solid', 'Volume'], ['edit', 'Modifica'], ['dim', 'Quote']] as const;
@@ -219,7 +230,7 @@ function drawPanel(): Kid[] {
   const s = st.selected();
   if (!st.doc.ents.length) return [h('section', {}, h('h2', {}, 'Dal foglio al pezzo'), h('ol', { class: 'steps' }, h('li', {}, 'Disegna un contorno chiuso sul piatto bianco, per esempio con Rettangolo.'), h('li', {}, 'Selezionalo e dagli un\'altezza con Estrudi. Con Foro lo scavi.'), h('li', {}, 'Premi «Salva e crea il codice»: ottieni il progetto e il G-code per la stampante.'))),
     h('section', {}, h('h2', {}, 'Oppure parti da un esempio'), h('div', { class: 'exs' }, ...EXAMPLES.map((x) => h('button', { type: 'button', onclick: () => loadExample(x.id) }, x.name, h('small', {}, x.tip))), h('button', { type: 'button', onclick: () => setMode('ask') }, 'Descrivilo a parole', h('small', {}, 'Oppure manda una foto o un PDF e lo costruisce Claude')), h('button', { type: 'button', onclick: () => $('file').click() }, 'Un tuo disegno', h('small', {}, 'File DXF di AutoCAD e altri CAD, o progetto .v3d')))), layersPanel()];
-  if (!s.length) return [volumes(), h('p', { class: 'muted' }, 'Fai clic su un oggetto per vederne le misure e modificarle.'), layersPanel()];
+  if (!s.length) return [volumes(), h('p', { class: 'muted' }, `${bench.touch ? 'Tocca' : 'Fai clic su'} un oggetto per vederne le misure e modificarle.`), layersPanel()];
   const out: Kid[] = [], one = s.length === 1 ? s[0] : null, closed = s.filter(isClosed);
   out.push(h('section', {}, h('h2', {}, one ? typeName(one) : `${s.length} oggetti selezionati`), h('div', { class: 'grid2' }, ...(one ? entityFields(one) : []), st.doc.layers.length > 1 ? layerSelect(s) : null)));
   const f = one && st.featsOf(one.id)[0];
@@ -245,7 +256,7 @@ function summary(): HTMLElement {
 const swatches = () => h('div', { class: 'cols', role: 'group', 'aria-label': 'Colore del filamento' }, ...[['#f2b705', 'Giallo'], ['#e2571e', 'Arancio'], ['#c62a3a', 'Rosso'], ['#3b6fe0', 'Blu'], ['#2e9a62', 'Verde'], ['#f1f1ee', 'Bianco'], ['#9aa3af', 'Grigio'], ['#3a4049', 'Nero']].map(([c, n]) => h('button', { type: 'button', c, title: n, 'aria-label': n, 'aria-pressed': String(st.doc.print.color === c), onclick: () => { st.doc.print.color = c; st.emit('sel'); paintBody(); } })));
 function solidPanel(): Kid[] {
   const f = st.doc.feats.find((x) => x.id === st.feat);
-  return [summary(), volumes(), f ? h('section', {}, h('h2', {}, featName(f)), featEditor(f)) : st.doc.feats.length ? h('p', { class: 'muted' }, 'Fai clic su una faccia del pezzo per modificarne il volume.') : null,
+  return [summary(), volumes(), f ? h('section', {}, h('h2', {}, featName(f)), featEditor(f)) : st.doc.feats.length ? h('p', { class: 'muted' }, `${bench.touch ? 'Tocca' : 'Fai clic su'} una faccia del pezzo per modificarne il volume.`) : null,
     h('section', {}, h('h2', {}, 'Colore del filamento'), swatches()),
     body && body.volume > 0 ? h('section', {}, h('h2', {}, 'Altri programmi'), h('p', { class: 'muted' }, 'Il file STL si apre in Cura, PrusaSlicer, Bambu Studio e negli altri slicer.'), h('button', { type: 'button', onclick: saveStl }, 'Scarica STL')) : null];
 }
@@ -301,6 +312,7 @@ function refresh() {
     p.replaceChildren(...(mode === 'ask' ? ask.panel() : mode === 'draw' ? drawPanel() : mode === 'solid' ? solidPanel() : printPanel()).filter((x): x is HTMLElement => !!x));
     p.scrollTop = top;
     if (id) { const n = document.getElementById(id) as HTMLInputElement | null; n?.focus({ preventScroll: true }); }
+    bench.paint();
     if (mode === 'ask') { const no = !body || body.volume <= 0; ask.paint(); $('drop').hidden = ask.working || !no; $('views').hidden = !v3.ok || (no && !ask.working); }
     ($('undo') as HTMLButtonElement).disabled = !st.canUndo; ($('redo') as HTMLButtonElement).disabled = !st.canRedo;
   });
@@ -333,8 +345,9 @@ v3.onPick = (id) => { if (mode === 'print' || (mode === 'ask' && ask.working)) r
 
 function setMode(m: Mode) {
   if (mode === 'draw' && m !== 'draw' && ed.req) ed.cancel();
-  mode = m; document.body.dataset.mode = m; $('composer').hidden = m !== 'ask'; $('drop').hidden = true;
+  mode = m; document.body.dataset.mode = m; bench.layout(); $('composer').hidden = m !== 'ask'; $('drop').hidden = true;
   for (const b of document.querySelectorAll<HTMLElement>('.modes button')) b.setAttribute('aria-current', String(b.dataset.mode === m));
+  $('panel').scrollTop = 0;
   $('big3d').hidden = m === 'draw'; $('views').hidden = m === 'draw' || !v3.ok; $('nogl').hidden = m === 'draw' || v3.ok; $('cv').hidden = m !== 'draw'; $('zoom').hidden = m !== 'draw';
   v3.mount(m === 'draw' ? $('mini') : $('big3d'));
   if (m === 'print' && result) showResult(); else { v3.setPreview(null); $('layers').hidden = true; }
@@ -397,7 +410,7 @@ async function doSave(o: { project?: boolean; gcode?: boolean; stl?: boolean; dx
     const n = await saveFiles(base, files);
     if (!n) return;
     if (o.project) st.saved = true;
-    say(`Salvato: ${n.join(', ')}.` + (o.gcode && result ? (hosted ? ' Estrai il file .gcode e copialo sulla scheda della stampante.' : ' Copia il file .gcode sulla scheda della stampante.') : ''));
+    say(`Salvato: ${n.join(', ')}.` + (o.gcode && result ? (n[0].endsWith('.zip') ? ' Estrai il file .gcode e copialo sulla scheda della stampante.' : ' Copia il file .gcode sulla scheda della stampante.') : ''));
   } catch (e) { say(e instanceof Error ? e.message : 'Il salvataggio non è riuscito.', true); }
 }
 const saveStl = () => doSave({ stl: true });
@@ -429,17 +442,17 @@ function confirmLoss(what: string, go: () => void) {
   form.onsubmit = (e) => { e.preventDefault(); dlg.close(); go(); };
   dlg.showModal();
 }
-function open(d: ReturnType<typeof newDoc>, m: Mode = 'draw') { if (ed.req) ed.cancel(); ed.marks = []; ask.reset(); st.load(d); setMode(m); ed.fit(!d.ents.length); }
+function open(d: ReturnType<typeof newDoc>, m: Mode = 'draw') { if (ed.req) ed.cancel(); ed.marks = []; ask.reset(); st.load(d); setMode(m); if (m === 'draw') bench.sheet('off'); ed.fit(!d.ents.length); }
 function loadExample(id: string) { const x = EXAMPLES.find((e) => e.id === id)!; confirmLoss(`Aprire «${x.name}»?`, () => { const d = x.make(); d.print = { ...d.print, ...structuredClone(st.doc.print) }; open(d); }); }
 
 $('save').onclick = saveDialog;
 $('undo').innerHTML = icon('undo'); $('redo').innerHTML = icon('redo');
-$('undo').onclick = () => { if (ed.req) ed.cancel(); st.undo(); }; $('redo').onclick = () => st.redo();
+$('undo').onclick = undo; $('redo').onclick = () => st.redo();
 $('zin').innerHTML = icon('plus', 20); $('zout').innerHTML = icon('minus', 20); $('zfit').innerHTML = icon('fit', 20);
 $('zin').onclick = () => ed.zoom(1.4); $('zout').onclick = () => ed.zoom(1 / 1.4); $('zfit').onclick = () => ed.fit();
 $('name').onchange = () => { const i = $('name') as HTMLInputElement; st.doc.name = i.value.trim() || 'Pezzo senza nome'; i.value = st.doc.name; st.emit('sel'); st.emit('print'); };
 $('new').onclick = () => confirmLoss('Iniziare un nuovo disegno?', () => { const d = newDoc(); d.print = structuredClone(st.doc.print); open(d, mode === 'ask' ? 'ask' : 'draw'); try { localStorage.removeItem('v3d.progetto'); } catch { /* niente da togliere */ } });
-$('open').onclick = () => $('file').click();
+$('open').onclick = () => $('file').click(); installable(say);
 /** Anteprima e scelte prima di importare un DXF. */
 function importDialog(text: string, file: string) {
   const base = file.replace(/\.[^.]*$/, '').slice(0, 80) || 'Disegno', first = readDxf(text), has = st.doc.ents.length > 0;
@@ -494,6 +507,7 @@ const ask: Ask = new Ask({
 });
 
 // ---------------------------------------------------------------- avvio
+const bench = new Bench({ ed, st, say, mode: () => mode, run, enter, undo, examples: () => { if (bench.phone) bench.sheet('half'); else setTimeout(() => menu(true)); } });
 if (!v3.ok) $('mini').hidden = true;
 status(); setMode('draw'); prompt();
 if (!st.resume()) { st.emit('print'); st.saved = true; } ed.fit(!st.doc.ents.length);

@@ -49,6 +49,8 @@ export async function saveFiles(base: string, files: OutFile[]): Promise<string[
       throw new Error('Il salvataggio non è riuscito. Riprova, oppure usa il file Visualizzatore3D.html sul computer.');
     }
   }
+  // sui telefoni il browser tiene solo il primo di più download: si fa un archivio
+  if (files.length > 1 && matchMedia('(pointer:coarse)').matches) { direct(base + '.zip', await zip(files)); return [base + '.zip']; }
   for (const f of files) { direct(f.name, new Blob([bytes(f.data)], { type: 'application/octet-stream' })); await new Promise((r) => setTimeout(r, 250)); }
   return files.map((f) => f.name);
 }

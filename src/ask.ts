@@ -221,7 +221,7 @@ export class Ask {
 
   // ------------------------------------------------------------ pannello
   private tick() { const e = document.getElementById('askrun'), r = this.run; if (e && r) { const s = Math.round((Date.now() - r.t0) / 1000); e.firstChild!.textContent = r.msg; e.lastChild!.textContent = s > 3 ? `${s} s` : ''; } }
-  private end() { setTimeout(() => { const p = $('panel'); p.scrollTop = p.scrollHeight; }, 60); }
+  private end() { if (this.log.length || this.run) setTimeout(() => { const p = $('panel'); p.scrollTop = p.scrollHeight; }, 60); }
   private card(c: Card, last: boolean): Kid {
     const bad = c.issues.length > 0;
     return h('div', { class: 'made' }, h('dl', {}, h('dt', {}, 'Misure'), h('dd', {}, c.size.map((x) => it(x)).join(' × ') + ' mm'), h('dt', {}, 'Volume'), h('dd', {}, it(c.volume, 2) + ' cm³'), ...(c.parts > 1 ? [h('dt', {}, 'Parti separate'), h('dd', {}, String(c.parts))] : []), ...(c.print.length ? [h('dt', {}, 'Stampa'), h('dd', {}, c.print.join(', '))] : [])),

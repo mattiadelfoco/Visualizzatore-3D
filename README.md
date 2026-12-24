@@ -25,13 +25,25 @@ Nella fase **Descrivi** scrivi che cosa ti serve, oppure alleghi una foto, uno s
 - **Ricalca la sagoma, senza Claude** trasforma un'immagine in una sagoma, in una targhetta in rilievo o in una foto a gradini. Funziona anche senza internet.
 - Gli oggetti fotografati vengono ricostruiti con forme semplici: non è una scansione 3D. Le foto HEIC vanno prima salvate in JPG.
 
+### Banco di lavoro: tablet e telefono
+
+Su un dispositivo a tocco il foglio occupa tutto lo schermo e gli attrezzi stanno sotto il pollice: vassoio con gli strumenti più usati, **Cassetto** con tutti gli altri, tastierino per le misure e le quattro fasi in basso. Girando il telefono, attrezzi e comandi passano di lato.
+
+- **A mano** (`ML`): un tratto diventa una linea, un arco, un cerchio, un'ellisse, un rettangolo o un poligono preciso. **Tieni il tratto** lo lascia com'è, **Tratto libero** non corregge niente. Se gli estremi si toccano, il contorno si chiude da solo ed è pronto da estrudere.
+- **Penna**: disegna subito, anche senza scegliere uno strumento. Dal primo tratto le dita spostano solo il foglio e il palmo appoggiato viene ignorato; per disegnare anche col dito riaccendi **Dita**. L'estremità gomma cancella.
+- **Dita**: due per spostare e ingrandire; un tocco con due annulla, con tre ripete. Con Linea, Rettangolo e Cerchio basta trascinare. Se prima tieni premuto, una lente mostra il punto coperto dal dito.
+
+Il telefono salva progetto e codice in un unico `.zip`.
+
+**Installarlo come app.** Serve che il programma stia su un sito `https`, per esempio con GitHub Pages: *Settings → Pages → Deploy from a branch*, ramo desiderato, cartella `/ (root)`. Poi, dal telefono, si apre l'indirizzo e si usa **Installa come app** nel menu (su iPhone e iPad: Condividi → Aggiungi alla schermata Home). Da quel momento si apre a tutto schermo e funziona senza internet. Il sito è visibile a chiunque; i disegni restano sul dispositivo.
+
 ### Comandi
 
 Gli strumenti si usano dai pulsanti oppure dalla riga di comando, con le abbreviazioni inglesi o italiane di AutoCAD.
 
 | Gruppo | Comandi |
 | --- | --- |
-| Disegna | Linea `L`, Polilinea `PL`, Rettangolo `REC`, Cerchio `C`, Arco `A`, Ellisse `EL`, Poligono `POL`, Asola `AS`, Testo `T` |
+| Disegna | A mano `ML`, Linea `L`, Polilinea `PL`, Rettangolo `REC`, Cerchio `C`, Arco `A`, Ellisse `EL`, Poligono `POL`, Asola `AS`, Testo `T` |
 | Volume | Estrudi `EXT`, Foro `FO`, Rivoluzione `REV` |
 | Modifica | Sposta `M`, Copia `CO`, Ruota `RO`, Scala `SC`, Specchio `MI`, Offset `O`, Taglia `TR`, Estendi `EX`, Raccordo `F`, Smusso `CHA`, Serie `AR`, Unisci `J`, Esplodi `X`, Cancella `E` |
 | Quote | Quota `DLI`, Allineata `DAL`, Raggio `DRA`, Misura `DI` |
@@ -73,12 +85,15 @@ npm run build   # rigenera Visualizzatore3D.html
 | --- | --- |
 | `src/geom.ts`, `src/entities.ts` | geometria 2D, entità, trasformazioni, punti di aggancio |
 | `src/commands.ts`, `src/editor2d.ts` | comandi CAD e foglio di disegno |
+| `src/sketch.ts` | dal tratto a mano libera alla forma precisa |
+| `src/bench.ts` | disposizione per tablet e telefono, tastierino, installazione come app |
 | `src/dxf.ts` | lettura e scrittura dei file DXF |
 | `src/solid.ts` | volumi, fori, smussi, STL |
 | `src/slicer.ts`, `src/gcode.ts` | strati, pareti, riempimenti, supporti, scrittura del codice |
 | `src/presets.ts` | stampanti, materiali, qualità |
 | `src/prompt.ts`, `src/recipe.ts` | istruzioni per Claude; dalla descrizione del pezzo ai volumi, con il controllo dei difetti |
 | `src/ask.ts`, `src/attach.ts`, `src/pdf.ts`, `src/trace.ts` | sezione Descrivi, allegati, lettura dei PDF, ricalco delle immagini |
+| `src/sw.js`, `app/`, `index.html` | versione installabile che funziona senza internet (`sw.js` lo genera `build.mjs`) |
 | `src/main.ts`, `src/view3d.ts` | interfaccia e vista 3D |
 
 Librerie: [Manifold](https://github.com/elalish/manifold) (Apache 2.0), [three.js](https://threejs.org) (MIT), [PDF.js](https://mozilla.github.io/pdf.js/) (Apache 2.0). Caratteri: Barlow (OFL 1.1), Droid Sans Bold per i testi estrusi (Apache 2.0, vedi `assets/font-NOTICE.txt`).

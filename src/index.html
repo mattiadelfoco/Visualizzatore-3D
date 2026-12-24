@@ -3,18 +3,25 @@
 <head>
 <meta charset="utf-8">
 <title>Visualizzatore 3D</title>
-<meta name="claude:search" content="A CAD program in Italian that runs in the browser: draw on a white print bed with AutoCAD-style tools, snaps, dimensions and a command line, layers, DXF import and export. Or describe a part in words, or give a photo, sketch, logo or PDF drawing, and Claude builds it. Preview the part in 3D and export G-code for a 3D printer. White sheet, black ink lines, yellow solids. Similar to AutoCAD, Tinkercad and a slicer like Cura.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="claude:search" content="A CAD program in Italian that runs in the browser: draw on a white print bed with AutoCAD-style tools, snaps, dimensions and a command line, layers, DXF import and export. Or describe a part in words, or give a photo, sketch, logo or PDF drawing, and Claude builds it. Works with a pen or fingers on tablets and phones: freehand strokes become clean shapes. Preview in 3D and export G-code for a 3D printer. White sheet, black ink lines, yellow solids. Similar to AutoCAD, Tinkercad and a slicer like Cura.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Visualizzatore">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' fill='%23f2b705'/%3E%3Cg stroke='%2314181f' stroke-width='18' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath fill='%23fff' d='M256 118 382 184 256 250 130 184z'/%3E%3Cpath fill='%23ffd34d' d='M130 184 256 250V398L130 332z'/%3E%3Cpath fill='%23c99700' d='M382 184 256 250V398L382 332z'/%3E%3Cpath fill='none' d='M196 184a60 31 0 1 0 120 0 60 31 0 1 0-120 0z'/%3E%3C/g%3E%3C/svg%3E">
 <style>/*CSS*/</style>
 </head>
 <body>
 <header id="top">
+  <button id="more" type="button" class="ico" title="File" aria-label="File" aria-expanded="false"></button>
   <input id="name" class="name" aria-label="Nome del progetto" maxlength="80" spellcheck="false" autocomplete="off">
-  <div class="files">
+  <div class="files" id="files">
     <button id="new" type="button">Nuovo</button>
     <button id="open" type="button" title="Apri un progetto (.v3d), un disegno AutoCAD (.dxf), una foto o un PDF">Apri</button>
     <button id="ex" type="button" aria-haspopup="menu" aria-expanded="false">Esempi</button>
     <div id="exmenu" class="menu" role="menu" hidden></div>
+    <button id="inst" type="button" hidden>Installa come app</button>
+    <span class="host"><claude-comment></claude-comment><claude-share></claude-share></span>
     <input id="file" type="file" accept=".v3d,.json,.dxf,.dwg,.pdf,image/*" hidden>
     <input id="afile" type="file" accept="image/*,.pdf,application/pdf" multiple hidden>
   </div>
@@ -34,6 +41,7 @@
   <div id="rail" class="rail" role="toolbar" aria-label="Strumenti di disegno" aria-orientation="vertical"></div>
   <section id="stage">
     <canvas id="cv" aria-label="Foglio di disegno"></canvas>
+    <div id="hint" class="hint" hidden><p>Disegna sul foglio</p><small>Un tratto a mano diventa una linea, un cerchio o un rettangolo preciso.<span class="fing"> Con due dita sposti e ingrandisci il foglio; un tocco con due dita annulla.</span></small><div class="row"><button type="button" class="go" id="hgo">Disegna a mano</button><button type="button" id="hex">Apri un esempio</button></div></div>
     <div id="big3d" class="three" hidden></div>
     <div id="drop" class="drop" hidden><p>Trascina qui una foto o un PDF</p><small>Disegni tecnici, schizzi a mano, loghi, foto di oggetti</small><button type="button" id="pickshot">Scegli un file</button></div>
     <div id="nogl" class="nogl" hidden>Questo browser non riesce a mostrare la grafica 3D. Disegno e codice per la stampante funzionano lo stesso.</div>
@@ -41,7 +49,7 @@
       <button type="button" data-view="iso">Assonometria</button><button type="button" data-view="top">Alto</button><button type="button" data-view="front">Fronte</button><button type="button" data-view="side">Lato</button>
     </div>
     <div id="zoom" class="float br">
-      <button type="button" id="zin" class="ico" title="Ingrandisci" aria-label="Ingrandisci"></button><button type="button" id="zout" class="ico" title="Riduci" aria-label="Riduci"></button><button type="button" id="zfit" class="ico" title="Inquadra tutto (ZE)" aria-label="Inquadra tutto"></button>
+      <button type="button" id="pull" class="ico" title="Mostra o nascondi il pannello delle misure" aria-label="Pannello delle misure"></button><button type="button" id="zin" class="ico" title="Ingrandisci" aria-label="Ingrandisci"></button><button type="button" id="zout" class="ico" title="Riduci" aria-label="Riduci"></button><button type="button" id="zfit" class="ico" title="Inquadra tutto (ZE)" aria-label="Inquadra tutto"></button>
     </div>
     <div id="layers" class="layers" hidden>
       <label for="layer">Strato</label><input id="layer" type="range" min="1" max="1" value="1"><output id="layerout" for="layer"></output>
@@ -50,22 +58,26 @@
     <div id="toast" role="status" aria-live="polite"></div>
   </section>
   <aside id="side">
+    <button type="button" id="grab" aria-label="Alza o abbassa il pannello"></button>
     <div id="panel"></div>
     <div id="composer" hidden></div>
     <div id="mini" class="three" aria-label="Anteprima 3D"></div>
   </aside>
 </main>
 <footer id="foot">
+  <div id="tray" role="toolbar" aria-label="Attrezzi a portata di mano"></div>
   <div class="cmd">
     <span id="prompt"></span><span id="keys"></span>
     <input id="cmd" aria-label="Riga di comando" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button id="enter" type="button">Invio</button><button id="esc" type="button">Esc</button>
   </div>
-  <div class="status">
+  <div id="pad" role="group" aria-label="Tastierino" hidden></div>
+  <div class="status" id="status">
     <output id="xy"></output>
     <button type="button" id="tsnap" title="Aggancia estremi, centri, incroci (F3)">Aggancio</button>
     <button type="button" id="tortho" title="Solo orizzontale e verticale (F8)">Orto</button>
     <button type="button" id="tgrid" title="Arrotonda alla griglia (F9)">Griglia</button>
+    <button type="button" id="tfinger" title="Se è spento le dita spostano il foglio e disegna solo la penna">Dita</button>
     <label class="step">Passo <select id="step"><option value="0.1">0,1 mm</option><option value="0.5">0,5 mm</option><option value="1" selected>1 mm</option><option value="5">5 mm</option><option value="10">10 mm</option></select></label>
   </div>
 </footer>

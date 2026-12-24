@@ -7,6 +7,7 @@ import {
 } from './geom.ts';
 import { bbox, chains, dimOffset, ellAt, ellParam, ellSpan, isClosed, isFull, isOpen, mirror, move, outline, rectPts, rotate, scale, toPath, transform, visible, type Ell, type Xf } from './entities.ts';
 import { insertFeature, region } from './solid.ts';
+import { recognize } from './sketch.ts';
 
 export interface Ctx { ed: Editor; st: Store; say: (m: string, bad?: boolean) => void }
 export interface Command { id: string; name: string; alias: string[]; group: 'draw' | 'edit' | 'dim' | 'solid'; tip: string; run: (c: Ctx) => Promise<void> }
@@ -35,12 +36,40 @@ async function selection(c: Ctx, prompt: string, filter?: (e: Entity) => boolean
     await c.ed.ask({ kind: 'select', prompt: `${prompt}, poi premi Invio`, filter, enter: true });
     const s = c.st.selected();
     if (s.length) return s;
-    c.say('Non hai selezionato niente. Fai clic sugli oggetti o trascina un riquadro.', true);
+    c.say('Non hai selezionato niente. Fai clic o tocca gli oggetti che ti servono.', true);
   }
 }
 const pick = async (c: Ctx, r: Omit<Req, 'kind'>) => { for (;;) { const a = await c.ed.ask({ kind: 'pick', ...r }); if (a.t === 'pick' || a.t === 'enter' || a.t === 'key') return a; } };
 
 // ---------------------------------------------------------------- disegno
+
+let asIs = false;
+/** Tratti a mano libera, uno dopo l'altro. Se gli estremi si toccano il contorno si chiude da solo. */
+async function sketch(c: Ctx) {
+  const made: number[] = []; let last: V[] | null = null, n = 0;
+  const put = (pts: V[], free: boolean) => {
+    const g = recognize(pts, { px: 1 / c.ed.view.k, grid: c.ed.gridOn ? c.ed.gridStep : 0, a: c.ed.anchor(pts[0]), b: c.ed.anchor(pts[pts.length - 1]), free });
+    if (!g) return false;
+    const e = g.e; let shut = false;
+    if (e.t === 'circle' || e.t === 'ellipse') e.c = c.ed.anchor(e.c, ['cen', 'end', 'mid']) ?? e.c;
+    c.st.edit(() => {
+      const a = c.st.add(e); made.push(a.id);
+      if (!isOpen(a)) return;
+      const ch = chains(c.st.doc.ents.filter((x) => isOpen(x) && x.lay === a.lay)).find((x) => x.closed && x.ids.length > 1 && x.ids.includes(a.id)), one = ch && pathToEntity(ch);
+      if (ch && one) { c.st.remove(ch.ids); made.push(c.st.add({ ...one, lay: a.lay }).id); shut = true; }
+    });
+    c.say(shut ? 'Contorno chiuso, pronto da estrudere.' : g.name[0].toUpperCase() + g.name.slice(1) + (isClosed(c.st.get(made[made.length - 1])!) ? ', pronto da estrudere.' : '.')); return true;
+  };
+  for (;;) {
+    const a: Answer = await c.ed.ask({ kind: 'stroke', enter: true, prompt: asIs ? 'Mano libera: il tratto resta com\'è' : 'Mano libera: disegna una forma', keys: [...(last ? [{ k: 'T', label: 'Tieni il tratto' }] : []), ...(n ? [{ k: 'A', label: 'Annulla ultimo' }] : []), asIs ? { k: 'F', label: 'Forme pulite' } : { k: 'L', label: 'Tratto libero' }] });
+    if (a.t === 'enter') { const id = made.filter((i) => c.st.get(i)).pop(); if (id !== undefined) c.st.select([id]); return; }
+    if (a.t === 'key') {
+      if (a.k === 'A') { c.st.undo(); n--; last = null; } else if (a.k === 'T' && last) { c.st.undo(); put(last, true); last = null; } else asIs = a.k === 'L';
+      continue;
+    }
+    if (a.t === 'stroke' && put(a.pts, asIs)) { n++; last = asIs ? null : a.pts; }
+  }
+}
 
 async function drawLine(c: Ctx) {
   const pts: V[] = [await point(c, { prompt: 'Linea: primo punto' })], ids: number[] = [];
@@ -168,7 +197,7 @@ async function slot(c: Ctx) {
 }
 
 async function text(c: Ctx) {
-  const p = await point(c, { prompt: 'Testo: punto in basso a sinistra' }), h = await value(c, 'Altezza delle lettere', 'text');
+  const p = await point(c, { prompt: 'Testo: punto in basso a sinistra', one: true }), h = await value(c, 'Altezza delle lettere', 'text');
   const a = await c.ed.ask({ kind: 'text', prompt: 'Scrivi il testo' });
   if (a.t === 'str') create(c, { t: 'text', p, h, rot: 0, s: a.s });
 }
@@ -390,7 +419,7 @@ async function arrayCmd(c: Ctx) {
   const s = await selection(c, 'Serie: seleziona gli oggetti da ripetere');
   const k = await c.ed.ask({ kind: 'value', prompt: 'Tipo di serie', def: 'R', keys: [{ k: 'R', label: 'Righe e colonne' }, { k: 'C', label: 'Circolare' }] });
   if (k.t === 'key' && k.k === 'C') {
-    const o = await point(c, { prompt: 'Centro della serie' }), n = await value(c, 'Numero totale di elementi', 'count', count(360));
+    const o = await point(c, { prompt: 'Centro della serie', one: true }), n = await value(c, 'Numero totale di elementi', 'count', count(360));
     c.st.edit(() => { for (let i = 1; i < n; i++) copyWith(c, s, rotate(o, (i * TAU) / n)); });
     return;
   }
@@ -440,7 +469,7 @@ const dimCmd = (kind: 'linear' | 'aligned') => async (c: Ctx) => {
     const dx = Math.max(x[0] - p.x, p.x - x[1], 0), dy = Math.max(y[0] - p.y, p.y - y[1], 0), h = Math.abs(a.y - b.y) < 1e-6 || (Math.abs(a.x - b.x) > 1e-6 && dy >= dx);
     return { t: 'dim', a, b, axis: h ? 'h' : 'v', off: dimOffset(a, b, p, h ? 'h' : 'v') };
   };
-  const p = await point(c, { prompt: 'Posizione della quota', preview: (q) => [mk(q)] });
+  const p = await point(c, { prompt: 'Posizione della quota', one: true, preview: (q) => [mk(q)] });
   c.st.edit(() => c.st.add(mk(p)));
 };
 async function radiusCmd(c: Ctx) {
@@ -521,6 +550,7 @@ async function revolveCmd(c: Ctx) {
 }
 
 export const COMMANDS: Command[] = [
+  { id: 'sketch', name: 'A mano', alias: ['ML', 'SK', 'SKETCH', 'MANO', 'MANOLIBERA'], group: 'draw', tip: 'Disegna a mano libera: il tratto diventa una forma precisa', run: sketch },
   { id: 'line', name: 'Linea', alias: ['L', 'LINE', 'LINEA'], group: 'draw', tip: 'Una serie di linee, punto dopo punto', run: drawLine },
   { id: 'pline', name: 'Polilinea', alias: ['PL', 'PLINE', 'PLINEA', 'POLILINEA'], group: 'draw', tip: 'Linee e archi in un unico oggetto', run: polyline },
   { id: 'rect', name: 'Rettangolo', alias: ['REC', 'RET', 'RT', 'RECTANG', 'RETTANGOLO'], group: 'draw', tip: 'Da due angoli opposti o dalle misure', run: rectangle },

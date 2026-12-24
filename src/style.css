@@ -56,7 +56,7 @@ body:not([data-mode=draw]) .rail,body:not([data-mode=draw]) #foot,body:not([data
 .layers input[type=range]{flex:1}
 .layers output{white-space:nowrap;min-width:128px;font-weight:500}
 .chk{display:flex;align-items:center;gap:7px;white-space:nowrap}
-#toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);max-width:min(560px,92%);background:var(--ink);color:#fff;border-radius:4px;padding:9px 15px;opacity:0;pointer-events:none;transition:opacity .15s}
+#toast{position:absolute;left:0;right:0;margin:auto;width:max-content;top:14px;max-width:min(560px,92%);z-index:9;background:var(--ink);color:#fff;border-radius:4px;padding:9px 15px;opacity:0;pointer-events:none;transition:opacity .15s}
 #toast.on{opacity:1}#toast.bad{background:var(--red)}
 
 #side{border-left:1px solid var(--line);display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
@@ -157,18 +157,111 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .copybox{position:fixed;left:-9999px}
 
 @media(max-width:1180px){#top .name{width:170px}.modes button{min-width:0;padding-inline:14px}.rail{grid-template-columns:1fr 1fr}#main{grid-template-columns:148px minmax(0,1fr) 292px}}
-@media(max-width:820px){
- #top{gap:6px;padding:6px 8px}#top .name{flex:1 1 120px;width:auto;font-size:16px}
- .right{order:1}.files{order:2}.modes{order:3;flex:1;margin:0}.modes button{flex:1;padding-inline:4px}.files button{padding:6px}.go span{display:none}.menu{right:auto;left:0}
- #main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) minmax(0,31vh)}
-  body[data-mode=solid] #main,body[data-mode=print] #main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,48vh)}
- body[data-mode=ask] #main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,64vh)}
- #side{grid-template-rows:minmax(0,1fr) auto!important}#composer{max-height:40vh;padding:8px 10px;gap:7px}#composer textarea{min-height:66px}.drop{padding:14px}.drop small{display:none}.drop button{margin-top:6px}.drop p{font-size:16px}
- .rail{display:flex;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:3px 6px}.rail h2{display:none}.rail button{flex:0 0 72px}
- #side{border-left:0;border-top:1px solid var(--line);grid-template-rows:minmax(0,1fr)}#mini,#zin,#zout{display:none}
- .layers{flex-wrap:wrap;gap:4px 12px;padding:6px 10px}.layers input[type=range]{flex:1 1 120px}
- #foot{gap:0}.cmd{flex:1 1 100%;padding:5px 8px;flex-wrap:wrap;gap:5px 8px}#prompt{flex:1 1 auto;white-space:normal}#cmd{flex:1 1 40%}
- .status{padding:0 8px 6px;flex:1;flex-wrap:nowrap;overflow-x:auto}.status>*{flex:none}#xy{min-width:0;margin:0 auto 0 0;text-align:left}
+
+/* ---- solo mouse e tastiera: niente vassoio, tastierino e maniglie */
+.modes svg,#more,#tray,#grab,#tfinger,#pull{display:none}
+.host{display:inline-flex;gap:4px;align-items:center;--claude-height:36px}
+.hint{position:absolute;inset:0;margin:auto;width:min(400px,88%);height:max-content;background:#fff;border:1px solid #98a1ae;border-radius:8px;padding:20px 22px;text-align:center;box-shadow:0 10px 28px rgba(20,24,31,.14)}
+.hint p{margin:0 0 4px;font-size:21px;font-weight:600}.hint small{display:block;color:var(--soft);font-size:15px;margin-bottom:14px}
+
+/* ---- banco con le dita o con la penna */
+html,body{overscroll-behavior:none}
+.touch{-webkit-tap-highlight-color:transparent}
+.touch button,.touch summary,.touch label,.touch #tray,.touch .rail{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.touch #cv,.touch #big3d,.touch #mini{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.touch button{min-height:44px}
+.touch input[type=text],.touch input:not([type]),.touch select{font-size:16px;min-height:44px}.touch textarea{font-size:16px}
+.touch .ico{width:44px;height:44px}
+.touch .f{font-size:15px}
+.touch .chk{min-height:44px}.touch input[type=checkbox],.touch input[type=radio]{width:22px;height:22px}
+.touch input[type=range]{height:36px}
+.touch input[type=color]{width:34px;height:34px}
+.touch .cols button{width:42px;height:42px;min-height:0}.touch .cols{gap:9px}
+.touch .vols li{grid-template-columns:22px minmax(0,1fr) auto auto}.touch .vols .ico{width:40px;height:44px}
+.touch .lays li{grid-template-columns:22px 34px minmax(0,1fr) 38px 38px 38px}.touch .lays .ico{width:38px;height:44px}
+.touch summary{padding:10px 0}
+body:not(.touch) .fing{display:none}
+.touch #tfinger{display:block}
+.touch .status button{min-height:44px;padding-inline:12px}
+.touch #enter,.touch #esc{min-height:44px;padding-inline:16px;flex:none}.touch #enter{background:var(--fil);border-color:#c99700;font-weight:600}
+.touch #keys button{min-height:44px;padding-inline:13px}
+.touch #cmd{min-height:44px;flex:0 1 150px}
+.touch .chips .ico,.touch .picked .ico{width:44px;height:44px}
+.touch .cmd:has(+#pad:not([hidden])) #enter{display:none}
+#pad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#pad button{font-size:21px;min-height:48px;padding:0;display:grid;place-items:center}#pad button:active{background:var(--tint)}
+
+/* tablet: attrezzi grandi a sinistra, misure a destra che si possono richiudere */
+.touch:not(.phone) .rail{grid-template-columns:1fr 1fr}
+.touch:not(.phone) .rail button{min-height:64px}
+.touch:not(.phone) #main{grid-template-columns:172px minmax(0,1fr) 312px}
+.touch:not(.phone)[data-mode=solid] #main,.touch:not(.phone)[data-mode=print] #main{grid-template-columns:minmax(0,1fr) 340px}
+.touch:not(.phone)[data-mode=ask] #main{grid-template-columns:minmax(0,1fr) 400px}
+.touch:not(.phone)[data-mode=draw] #pull{display:grid}
+.touch.noside:not(.phone)[data-mode=draw] #main{grid-template-columns:172px minmax(0,1fr)}
+.touch.noside:not(.phone)[data-mode=draw] #side{display:none}
+.touch:not(.phone) #pad{position:fixed;right:12px;bottom:calc(66px + env(safe-area-inset-bottom));z-index:16;width:300px;padding:10px;background:#fff;border:1px solid #98a1ae;border-radius:8px;box-shadow:0 10px 28px rgba(20,24,31,.2)}
+.touch:not(.phone):not(.asking) .cmd{visibility:hidden}.touch:not(.phone) .cmd{flex:1 1 300px}.touch:not(.phone) #prompt{white-space:normal;line-height:1.2;flex:1 1 90px}.touch:not(.phone) #keys button{padding-inline:10px}
+.touch:not(.phone){padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+
+@media(max-width:1120px){.touch:not(.phone) .go span{display:none}.touch:not(.phone) #top .name{width:150px}.touch:not(.phone) #top{gap:8px}}
+
+/* telefono: il foglio occupa tutto, le fasi stanno in basso sotto il pollice */
+.phone{--nav:58px;--l:env(safe-area-inset-left);--r:env(safe-area-inset-right);padding:env(safe-area-inset-top) var(--r) calc(var(--nav) + env(safe-area-inset-bottom)) var(--l)}
+.phone #top{flex-wrap:nowrap;gap:4px;padding:3px 6px}
+.phone #more{display:grid;border-color:transparent;flex:none}
+.phone #top .name{flex:1 1 60px;width:auto;font-size:17px;text-overflow:ellipsis}
+.phone .right{gap:2px;flex:none}.phone .go span{display:none}.phone #save{padding-inline:15px}
+.phone .files{display:none;position:fixed;top:calc(52px + env(safe-area-inset-top));left:calc(6px + var(--l));z-index:30;width:min(300px,80vw);padding:6px;background:#fff;border:1px solid #98a1ae;border-radius:8px;box-shadow:0 12px 32px rgba(20,24,31,.24)}
+.phone.filing .files{display:grid;gap:2px}.phone .files button{text-align:left;padding:10px 14px;font-size:16px}
+.phone .files .menu{position:static;width:auto;border:0;box-shadow:none;padding:0 0 0 12px}.phone .host{padding:4px 12px}
+.phone .modes{position:fixed;inset:auto 0 0;z-index:14;margin:0;height:calc(var(--nav) + env(safe-area-inset-bottom));padding:0 var(--r) env(safe-area-inset-bottom) var(--l);border:0;border-top:1px solid var(--line);border-radius:0;background:#fff}
+.phone .modes button{flex:1;min-width:0;padding:5px 2px 3px;display:grid;justify-items:center;align-content:center;gap:1px;font-size:13px;line-height:1.1;color:var(--soft)}
+.phone .modes button+button{border:0}.phone .modes svg{display:block}.phone .modes [aria-current=true]{background:none;color:var(--ink);font-weight:600;box-shadow:inset 0 3px var(--ink)}
+.phone.typing{--nav:0px}.phone.typing .modes{display:none}
+.phone #main,.phone[data-mode=solid] #main,.phone[data-mode=print] #main,.phone[data-mode=ask] #main{display:block;position:relative;overflow:hidden}
+.phone[data-sheet=min]{--sh:30px}.phone[data-sheet=half]{--sh:48%}.phone[data-mode=ask][data-sheet=half]{--sh:62%}.phone[data-sheet=max]{--sh:88%}.phone[data-sheet=off]{--sh:0px}
+.phone #stage{position:absolute;inset:0 0 var(--sh)}.phone[data-mode=draw] #stage{inset:0}
+.phone #side{position:absolute;inset:auto 0 0;height:var(--sh);z-index:6;background:#fff;border:0;border-top:1px solid #98a1ae;display:flex;flex-direction:column;overflow:hidden}
+.phone[data-mode=draw] #side{box-shadow:0 -8px 24px rgba(20,24,31,.14);transition:height .18s ease-out}.phone.drag #side{transition:none!important}.phone[data-sheet=off] #side{border:0;box-shadow:none;visibility:hidden}
+.phone #grab{display:block;flex:none;height:30px;min-height:0;border:0;border-radius:0;background:#fff;padding:0;touch-action:none;position:relative}
+.phone #grab::before{content:"";position:absolute;inset:0;margin:auto;width:46px;height:5px;border-radius:3px;background:#aab3c0}
+.phone #panel{flex:1 1 0;padding-top:2px}.phone #composer{flex:none;max-height:58%;padding:9px 12px;gap:8px}.phone #composer textarea{min-height:66px}
+.phone #mini,.phone #zin,.phone #zout{display:none}
+.phone .drop{padding:14px}.phone .drop small{display:none}.phone .drop button{margin-top:6px}.phone .drop p{font-size:17px}
+.phone .hint{padding:16px 18px}
+.phone .layers{flex-wrap:wrap;gap:0 14px;padding:2px 10px;left:8px;right:8px;bottom:8px}.phone .layers input[type=range]{flex:1 1 110px;min-width:90px}.phone .layers>label[for]{display:none}.phone .layers .chk{min-height:36px}.phone .layers output{min-width:0}
+.phone .float.tl{left:8px;top:8px}.phone .float.tl button{padding-inline:10px}.phone .br{right:8px;bottom:8px}
+.phone #foot{display:block;border-top:1px solid var(--line);z-index:7;background:#fff}
+.phone #tray{display:flex;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none;gap:2px;padding:4px 6px}#tray::-webkit-scrollbar{display:none}
+.phone.asking #tray{display:none}.phone.touch:not(.asking) .cmd{display:none}
+#tray button{flex:0 0 66px;min-height:56px;border-color:transparent;padding:4px 1px 3px;display:grid;justify-items:center;align-content:center;gap:1px;font-size:13px;line-height:1.15;font-weight:500}
+#tray button:first-child{position:sticky;left:-6px;z-index:1;border-radius:0;background:#fff;box-shadow:7px 0 7px -5px rgba(20,24,31,.22)}
+#tray span{display:block;height:24px}#tray [aria-pressed=true]{background:var(--tint)!important;color:var(--blue)}#tray .solid .hi{stroke:#a87800}
+.phone .cmd{flex-wrap:wrap;padding:6px 8px;gap:6px}.phone #prompt{flex:1 1 calc(100% - 110px);white-space:normal;line-height:1.25;font-size:16px;padding-left:4px}.phone #esc{border-color:transparent;color:var(--soft)}
+.phone #keys{flex:1 1 0;overflow-x:auto;scrollbar-width:none;order:1}.phone #keys button{flex:none}.phone #keys:empty{display:none}
+.phone #cmd{order:2;flex:0 1 116px;min-width:84px}.phone #keys:empty+#cmd{flex:1 1 116px}.phone #enter{order:4}.phone.touch .cmd::after{content:"";order:0;flex:0 0 100%;height:0;margin-top:-6px}
+.phone #pad{padding:0 8px 8px}
+.phone .rail{display:none}
+.phone.drawer .rail{display:grid;position:absolute;inset:auto 0 0;z-index:8;max-height:86%;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:2px;padding:4px 8px 12px;background:#fff;border:0;border-top:1px solid #98a1ae;box-shadow:0 -8px 24px rgba(20,24,31,.16);overscroll-behavior:contain}
+.phone .rail h2{margin:12px 6px 2px;font-size:15px}.phone .rail button{min-height:62px;font-size:13.5px}
+.phone .rail .status{grid-column:1/-1;flex-wrap:wrap;margin-top:12px;padding:10px 0 0;border-top:1px solid var(--line);gap:6px}.phone .rail .status button{border-color:var(--line);display:block;min-height:44px}.phone #xy{display:none}
+.phone:not(.touch) #tfinger{display:none!important}
+
+/* telefono coricato: fasi a sinistra, attrezzi e comandi a destra, pannello di lato */
+@media(orientation:landscape) and (max-height:520px){
+ .phone{--nav:0px;--col:64px;padding-left:calc(var(--col) + var(--l));grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto}
+ .phone #top{grid-column:1/-1;padding:0 6px}.phone #top button{min-height:40px}.phone #top .ico{height:40px}
+ .phone .modes,.phone.typing .modes{display:flex;inset:0 auto 0 0;width:calc(var(--col) + var(--l));height:auto;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) var(--l);border-top:0;border-right:1px solid var(--line)}
+ .phone .modes [aria-current=true]{box-shadow:inset 3px 0 var(--ink)}
+ .phone #foot{grid-column:2;border-top:0;border-left:1px solid var(--line);overflow-y:auto;scrollbar-width:none}
+ .phone #tray{display:grid;grid-template-columns:72px;overflow:visible;padding:4px}.phone.asking #foot{width:216px}.phone #prompt{flex-basis:100%}.phone #keys{flex:1 1 100%;flex-wrap:wrap}.phone #keys:empty{display:none}.phone #keys button{flex:1 0 auto}.phone #esc{order:3;border-color:var(--line);color:var(--ink);flex:1}.phone #enter{flex:1}.phone.touch .cmd::after{display:none}.phone #cmd,.phone #keys:empty+#cmd{flex:1 1 100%}
+ #tray button:first-child{position:sticky;left:auto;top:0;box-shadow:0 7px 7px -5px rgba(20,24,31,.22)}
+ .phone #pad{gap:4px}#pad button{min-height:44px}
+ .phone[data-sheet=off],.phone[data-sheet=min]{--sw:0px}.phone[data-sheet=half]{--sw:48%}.phone[data-sheet=max]{--sw:62%}
+ .phone:not([data-mode=draw])[data-sheet=min]{--sw:44%}
+ .phone #stage{inset:0 var(--sw) 0 0}.phone #side,.phone[data-mode=ask] #side{inset:0 0 0 auto;width:var(--sw);height:auto;border-top:0;border-left:1px solid #98a1ae;visibility:visible}
+ .phone[data-mode=draw][data-sheet=off] #side{display:none}.phone #grab{display:none}.phone #panel{padding-top:10px}
+ .phone.drawer .rail{max-height:100%}
 }
-@media(max-width:560px){.modes{flex:1 1 100%}.modes button{padding-inline:2px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

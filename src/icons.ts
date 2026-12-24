@@ -1,5 +1,8 @@
 /** Icone 24×24: tratto principale e, dopo "|", il tratto in evidenza. */
 const D: Record<string, string> = {
+  sketch: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3|M11 20c3-3 5 2 9-1.500',
+  drawer: 'M4 5h16v14H4zM4 12h16|M10 8.500h4M10 15.500h4', sheet: 'M4 5h16M4 10h16|M4 15h10M4 19h7', menu: 'M4 7h16M4 12h16M4 17h16|', side: 'M4 5h16v14H4z|M15 5v14', back: 'M9 5h11v14H9l-6-7z|M12 9.500l5 5M17 9.500l-5 5', ok: 'M5 12.500l4.500 4.500L19 7.500|',
+  ask: 'M4 5h16v11H11l-4 4v-4H4z|M8 9h8M8 12h5', draw: 'M4 20l1-4L16 5l3 3L8 19z|M14 7l3 3M12 20h8', solid: 'M4 8l8-4 8 4v8l-8 4-8-4z|M4 8l8 4 8-4M12 12v8', print: 'M5 4h14M5 4v16h14V4|M12 4v6M10.500 10h3L12 12.500zM8 17h8v-2H8z',
   line: 'M5 19 19 5|M3.5 17.5h3v3h-3zM17.5 3.5h3v3h-3z',
   pline: 'M4 18 9 8l6 6 5-9|M2.5 16.5h3v3h-3zM7.5 6.5h3v3h-3zM13.5 12.5h3v3h-3z',
   rect: 'M4 6h16v12H4z|M2.5 16.5h3v3h-3zM18.5 4.5h3v3h-3z',
