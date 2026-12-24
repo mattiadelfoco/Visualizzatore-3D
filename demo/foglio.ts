@@ -4,11 +4,11 @@ export interface Foglio { numero: string; data: string; cliente: string; luogo: 
 const L = 1100, A = 1450, BIRO = '#1d2f8f', GRIGIO = '#5d6480', RIGA = '#8c93ad';
 
 export async function disegna(f: Foglio): Promise<Blob> {
-  await Promise.all(['500 44px Caveat', '600 34px "Barlow Semi Condensed"', '500 18px Barlow'].map((x) => document.fonts.load(x)));
+  await Promise.all(['500 44px Caveat', '500 34px Figtree'].map((x) => document.fonts.load(x)));
   const c = document.createElement('canvas'); c.width = L; c.height = A;
   const g = c.getContext('2d')!;
   const scrivi = (t: string, x: number, y: number, font: string, colore: string, largo?: number) => { g.font = font; g.fillStyle = colore; g.fillText(t, x, y, largo); };
-  const stampa = (t: string, x: number, y: number, corpo = 18) => scrivi(t, x, y, `500 ${corpo}px Barlow, sans-serif`, GRIGIO);
+  const stampa = (t: string, x: number, y: number, corpo = 18) => scrivi(t, x, y, `500 ${corpo}px Figtree, sans-serif`, GRIGIO);
   const mano = (t: string, x: number, y: number, largo?: number, corpo = 44) => { g.save(); g.translate(x, y); g.rotate(((t.length * 7 + y) % 5 - 2) * 0.004); scrivi(t, 0, 0, `500 ${corpo}px Caveat, cursive`, BIRO, largo); g.restore(); };
   const linea = (x: number, y: number, x2: number, y2: number) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); };
   const riquadro = (x: number, y: number, l: number, a: number, fondo?: string) => { if (fondo) { g.fillStyle = fondo; g.fillRect(x, y, l, a); } g.strokeRect(x, y, l, a); };
@@ -23,15 +23,15 @@ export async function disegna(f: Foglio): Promise<Blob> {
   g.fillStyle = carta; g.fillRect(0, 0, 930, 1290);
   g.shadowColor = 'transparent'; g.strokeStyle = RIGA; g.lineWidth = 1.5;
 
-  scrivi('Fontana Impianti Sagl', 44, 82, '600 36px "Barlow Semi Condensed", sans-serif', '#1c2e7a');
+  scrivi('Fontana Impianti Sagl', 44, 82, '500 34px Figtree, sans-serif', '#17596b');
   stampa('Sanitari, riscaldamento, ventilazione. 6928 Manno', 44, 110, 17);
-  scrivi(`N. ${f.numero}`, 760, 82, '600 32px "Barlow Semi Condensed", sans-serif', '#c42828');
+  scrivi(`N. ${f.numero}`, 760, 82, '500 30px Figtree, sans-serif', '#a04a1c');
   stampa('Data', 44, 190); mano(f.data, 98, 190); linea(44, 202, 440, 202);
   stampa('Luogo', 470, 190); mano(f.luogo, 535, 190, 345); linea(470, 202, 886, 202);
   stampa('Cliente', 44, 262); mano(f.cliente, 118, 262, 760); linea(44, 274, 886, 274);
 
   const colonne = [44, 344, 524, 704, 886], alto = 58;
-  riquadro(44, 304, 842, 36, '#e4e8f4');
+  riquadro(44, 304, 842, 36, '#e6eef0');
   ['Operaio', 'Inizio', 'Fine', 'Ore'].forEach((t, i) => stampa(t, colonne[i] + 10, 329));
   for (let r = 0; r < 3; r++) { riquadro(44, 340 + r * alto, 842, alto); f.righe[r]?.forEach((t, i) => mano(t, colonne[i] + 14, 384 + r * alto)); }
   for (const x of colonne.slice(1, 4)) linea(x, 304, x, 340 + 3 * alto);
@@ -42,7 +42,7 @@ export async function disegna(f: Foglio): Promise<Blob> {
   for (const p of f.lavoro.split(' ')) { const prova = `${righe.at(-1)} ${p}`.trim(); if (g.measureText(prova).width > 800) righe.push(p); else righe[righe.length - 1] = prova; }
   righe.forEach((r, i) => mano(r, 60, 620 + i * 48));
 
-  riquadro(44, 804, 842, 36, '#e4e8f4'); stampa('Quantità', 54, 829); stampa('Materiale', 194, 829);
+  riquadro(44, 804, 842, 36, '#e6eef0'); stampa('Quantità', 54, 829); stampa('Materiale', 194, 829);
   for (let r = 0; r < 2; r++) { riquadro(44, 840 + r * alto, 842, alto); if (f.materiale[r]) { mano(f.materiale[r][0], 58, 884 + r * alto); mano(f.materiale[r][1], 200, 884 + r * alto); } }
   linea(184, 804, 184, 840 + 2 * alto);
 

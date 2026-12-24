@@ -57,8 +57,8 @@ export function PaginaCommesse() {
     <main>
       <Testata titolo="Commesse" sotto="Cantieri e lavori lunghi: le ore dei bollettini si sommano da sole"><Bottone tono="primario" onClick={() => setModulo({})}><Plus size={18} aria-hidden />Commessa</Bottone></Testata>
       {!dati ? <Caricamento errore={errore} /> : dati.length === 0 ? <Vuoto>Nessuna commessa.</Vuoto> : <div className="scorri"><table><thead><tr><th>Codice</th><th>Descrizione</th><th>Cliente</th><th className="n">Ore fatte</th><th className="n">Preventivate</th><th style={{ width: '22%' }}>Avanzamento</th><th /></tr></thead><tbody>{dati.map((c) => { const k = c.ore_preventivate ? (c.minuti ?? 0) / 60 / c.ore_preventivate : 0; return (
-        <tr key={c.id} className="apre" onClick={() => setModulo(c)}><td><button type="button" className="nudo">{c.codice}</button></td><td>{c.descrizione} {c.stato === 'chiusa' && <Etichetta tono="neutro">chiusa</Etichetta>}</td><td>{c.cliente}</td><td className="n">{ore(c.minuti ?? 0)}</td><td className="n">{c.ore_preventivate ? `${c.ore_preventivate}h` : ''}</td>
-          <td>{k > 0 && <div className="settimana"><div className="misura" role="img" aria-label={`${Math.round(k * 100)} per cento`}><i style={{ width: `${Math.min(100, k * 100)}%`, background: k > 1 ? 'var(--serie-3)' : undefined }} /></div><small>{Math.round(k * 100)}%{k > 1 && ', oltre il preventivo'}</small></div>}</td><td><Link a={`/bollettini?commessa=${c.id}`}>Bollettini</Link></td></tr>
+        <tr key={c.id} className="apre" onClick={() => setModulo(c)}><td style={{ whiteSpace: 'nowrap' }}><button type="button" className="nudo">{c.codice}</button></td><td>{c.descrizione} {c.stato === 'chiusa' && <Etichetta tono="neutro">chiusa</Etichetta>}</td><td>{c.cliente}</td><td className="n">{ore(c.minuti ?? 0)}</td><td className="n">{c.ore_preventivate ? `${c.ore_preventivate}h` : ''}</td>
+          <td>{k > 0 && <div className="settimana"><div className="misura" role="img" aria-label={`${Math.round(k * 100)} per cento`}><i style={{ width: `${Math.min(100, k * 100)}%` }} className={k > 1 ? 'b' : ''} /></div><small>{Math.round(k * 100)}%{k > 1 && ', oltre il preventivo'}</small></div>}</td><td><Link a={`/bollettini?commessa=${c.id}`}>Bollettini</Link></td></tr>
       ); })}</tbody></table></div>}
       {modulo && <Modulo titolo={modulo.id ? 'Modifica commessa' : 'Nuova commessa'} chiudi={() => setModulo(null)} iniziali={{ codice: '', descrizione: '', cliente_id: null, indirizzo: '', stato: 'aperta', ore_preventivate: null, ...modulo }}
         campi={[{ k: 'codice', nome: 'Codice', obbligatorio: true }, { k: 'stato', nome: 'Stato', tipo: 'scelta', opzioni: [['aperta', 'Aperta'], ['chiusa', 'Chiusa']] }, { k: 'descrizione', nome: 'Descrizione', obbligatorio: true, largo: true }, { k: 'cliente_id', nome: 'Cliente', tipo: 'scelta', largo: true, opzioni: [[null, 'Nessuno'], ...clienti.map((c): [number, string] => [c.id, c.nome])] }, { k: 'indirizzo', nome: 'Indirizzo del cantiere', largo: true }, { k: 'ore_preventivate', nome: 'Ore preventivate', tipo: 'numero' }]}
@@ -69,8 +69,7 @@ export function PaginaCommesse() {
 
 // ---- personale ----
 
-const COLORI = ['#2f55d4', '#b4560f', '#0b7a75', '#a3264b', '#6b4bc2', '#3f7a1f', '#8a5a00', '#1f6f9f'];
-const RUOLI = { tecnico: 'Tecnico', ufficio: 'Ufficio', titolare: 'Titolare' };
+const RUOLI = { tecnico: 'Tecnico', ufficio: 'Amministrazione', titolare: 'Titolare' };
 
 export function PaginaPersonale() {
   const s = useSessione(), { dati, errore } = useDati<Utente[]>('/utenti'), [modulo, setModulo] = useState<Partial<Utente> | null>(null), [invito, setInvito] = useState<{ u: Utente; url: string; giorni: number } | null>(null), { attesa, esegui } = useAzione();
@@ -85,20 +84,20 @@ export function PaginaPersonale() {
           <td onClick={(e) => e.stopPropagation()}>{u.attivo && !s.demo && <Bottone className="piccolo" tono="testo" attesa={attesa} onClick={() => invita(u)}>{u.ha_password ? 'Nuovo invito' : 'Manda l’invito'}</Bottone>}</td></tr>
       ))}</tbody></table></div>}
       {modulo && <Modulo larga titolo={modulo.id ? nomeCompleto(modulo as Utente) : 'Nuova persona'} chiudi={() => setModulo(null)}
-        iniziali={{ nome: '', cognome: '', username: '', ruolo: 'tecnico', attivo: true, in_mensile: true, telefono: '', email: '', matricola: '', qualifica: '', data_nascita: null, avs: '', permesso: '', data_assunzione: null, data_cessazione: null, alias: '', colore: COLORI[(dati?.length ?? 0) % COLORI.length], vacanze_giorni: 25, vacanze_iniziali: 25, ore_iniziali: 0, saldo_dal: s.oggi, costo_orario: null, ...modulo, settimana: oreDecimali(settimana(modulo.orario)) }}
+        iniziali={{ nome: '', cognome: '', username: '', ruolo: 'tecnico', attivo: true, in_mensile: true, telefono: '', email: '', matricola: '', qualifica: '', data_nascita: null, avs: '', permesso: '', data_assunzione: null, data_cessazione: null, alias: '', colore: '#17596b', vacanze_giorni: 25, vacanze_iniziali: 25, ore_iniziali: 0, saldo_dal: s.oggi, costo_orario: null, ...modulo, settimana: oreDecimali(settimana(modulo.orario)) }}
         cambiato={(v, k) => {
           if (k === 'data_nascita' && v.data_nascita) return { ...v, vacanze_giorni: vacanzeCcl(v.data_nascita, anno) };
           if ((k === 'nome' || k === 'cognome') && !modulo.id && v.nome && v.cognome) return { ...v, username: (v.nome[0] + v.cognome).normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase() };
           return v;
         }}
         campi={[
-          { k: 'nome', nome: 'Nome', obbligatorio: true }, { k: 'cognome', nome: 'Cognome', obbligatorio: true }, { k: 'username', nome: 'Nome utente', obbligatorio: true, aiuto: 'Serve per entrare.' }, { k: 'ruolo', nome: 'Ruolo', tipo: 'scelta', opzioni: Object.entries(RUOLI).filter(([k]) => s.titolare || k !== 'titolare') },
+          { k: 'nome', nome: 'Nome', obbligatorio: true }, { k: 'cognome', nome: 'Cognome', obbligatorio: true }, { k: 'username', nome: 'Nome utente', obbligatorio: true, aiuto: 'Ognuno ha il suo: serve per entrare, con la propria password.' }, { k: 'ruolo', nome: 'Ruolo', tipo: 'scelta', opzioni: Object.entries(RUOLI).filter(([k]) => s.titolare || k !== 'titolare') },
           { k: 'telefono', nome: 'Telefono', tipo: 'telefono' }, { k: 'email', nome: 'Email', tipo: 'email' }, { k: 'qualifica', nome: 'Qualifica', suggerimenti: ['Installatore idraulico AFC', 'Installatore di riscaldamenti AFC', 'Montatore di servizio', 'Capo montatore', 'Aiuto montatore CFP', 'Apprendista', 'Impiegato'] }, { k: 'matricola', nome: 'Numero di matricola' },
           { k: 'data_nascita', nome: 'Data di nascita', tipo: 'data', aiuto: 'Da qui si propongono i giorni di vacanza del CCL.' }, { k: 'avs', nome: 'Numero AVS', aiuto: '756.xxxx.xxxx.xx' }, { k: 'permesso', nome: 'Permesso', tipo: 'scelta', opzioni: Object.entries(PERMESSI) }, { k: 'data_assunzione', nome: 'Assunto il', tipo: 'data' }, { k: 'data_cessazione', nome: 'Fine del rapporto', tipo: 'data', se: () => !!modulo.id },
           { k: 'alias', nome: 'Come viene scritto sui bollettini', largo: true, aiuto: 'Soprannomi o sigle separati da virgola, per esempio “Gigi, L.B.”.' }, { k: 'in_mensile', nome: 'Compare nel mensile', tipo: 'si' },
           { k: 'settimana', nome: 'Ore a settimana', aiuto: 'Tempo pieno 40. Per un part-time si ripartono da lunedì a venerdì.', se: (v) => v.in_mensile }, { k: 'vacanze_giorni', nome: 'Giorni di vacanza all’anno', tipo: 'numero', se: (v) => v.in_mensile },
           { k: 'saldo_dal', nome: 'Il programma conta dal', tipo: 'data', obbligatorio: true, aiuto: 'Prima di questa data valgono i saldi qui sotto.', se: (v) => v.in_mensile }, { k: 'vacanze_iniziali', nome: 'Vacanze ancora da fare a quella data', tipo: 'numero', aiuto: 'In giorni, compresi quelli dell’anno in corso.', se: (v) => v.in_mensile }, { k: 'ore_iniziali', nome: 'Ore da recuperare a quella data', tipo: 'numero', se: (v) => v.in_mensile },
-          { k: 'costo_orario', nome: 'Costo orario, CHF', tipo: 'numero', aiuto: 'Lo vede solo il titolare.', se: () => s.titolare }, { k: 'colore', nome: 'Colore', tipo: 'colore' }, { k: 'attivo', nome: 'Persona attiva', tipo: 'si', aiuto: 'Se lo togli non può più entrare; le sue ore restano.', se: () => !!modulo.id },
+          { k: 'costo_orario', nome: 'Costo orario, CHF', tipo: 'numero', aiuto: 'Lo vede solo il titolare.', se: () => s.titolare }, { k: 'attivo', nome: 'Persona attiva', tipo: 'si', aiuto: 'Se lo togli non può più entrare; le sue ore restano.', se: () => !!modulo.id },
         ]}
         salva={({ settimana: w, ...v }) => {
           const tot = leggiOre(String(w), 7 * 1440), prima = settimana(modulo.orario);

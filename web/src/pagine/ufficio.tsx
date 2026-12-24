@@ -1,12 +1,14 @@
-import { FileDown, FileSpreadsheet, Lock, LockOpen, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { FileDown, FileSpreadsheet, Lock, LockOpen, Plus, X } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { aggiungiGiorni, dataBreve, dataLunga, dataMedia, giornoSettimana, GIORNI_BREVI, lunediDi, meseDi, nomeMese, ore, oreDecimali, settimanaIso } from '../../../shared/date.ts';
 import { FESTE, festa, festaPagata } from '../../../shared/festivita.ts';
 import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, type Assenza, type Cliente, type Commessa, type Cruscotto, type Intervento, type LuogoPranzo, type Mensile as DatiMensile, type Picchetto, type Riga, type Totali } from '../../../shared/tipi.ts';
 import { chiama, rinfresca, scarica, useDati, useRotta, vai } from '../api.ts';
+import { preparaFoto } from '../coda.ts';
 import { Bottone, Caricamento, Conferma, Etichetta, Link, Pallino, SceltaMese, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
+import { campiDestinazione } from '../ui/destinazione.tsx';
 import { Modulo, type CampoModulo } from '../ui/modulo.tsx';
-import { Giornata } from '../ui/pezzi.tsx';
+import { Foto, FotoNuove, Giornata } from '../ui/pezzi.tsx';
 import { FinestraGiorno, MeseDi } from './comuni.tsx';
 
 // ---- oggi in azienda ----
@@ -14,27 +16,26 @@ import { FinestraGiorno, MeseDi } from './comuni.tsx';
 export function PaginaCruscotto() {
   const s = useSessione(), { dati: d, errore } = useDati<Cruscotto>('/cruscotto', 20);
   if (!d) return <main><Caricamento errore={errore} /></main>;
-  const compito = (n: number, uno: string, molti: string, a: string, tono = '') => n > 0 && <Link a={a} className={`compito ${tono}`}><b>{n}</b><span>{n === 1 ? uno : molti}</span></Link>;
-  const nulla = !d.daCompletare && !d.daApprovare && !d.richiesteAssenza && !d.mancanti.length;
+  const compito = (n: number, uno: string, molti: string, a: string, serve = false) => <Link a={a} className={`compito ${n === 0 ? 'zero' : serve ? 'serve' : ''}`}><b>{n}</b><span>{n === 1 ? uno : molti}</span></Link>;
   const mancanti = [...Map.groupBy(d.mancanti, (m) => m.utente_id)], oltre = d.settimane.filter((w) => w.contatoreB > 0);
   return (
     <main>
-      <Testata titolo={dataLunga(d.oggi).replace(/^./, (c) => c.toUpperCase())} sotto={s.azienda}><Bottone tono="primario" onClick={() => vai('/bollettini/nuovo')}><Plus size={18} aria-hidden />Bollettino</Bottone></Testata>
+      <Testata titolo={dataLunga(d.oggi).replace(/^./, (c) => c.toUpperCase())}><Bottone tono="primario" onClick={() => vai('/bollettini/nuovo')}><Plus size={18} aria-hidden />Bollettino</Bottone></Testata>
       {!s.letturaAttiva && <p className="nota" style={{ marginBottom: '1rem' }}>La lettura automatica delle foto è spenta: i bollettini arrivano, ma le ore vanno scritte a mano. {s.titolare ? <Link a="/impostazioni">Attivala nelle impostazioni</Link> : 'La può attivare il titolare nelle impostazioni.'}</p>}
       <div className="compiti">
-        {compito(d.daCompletare, 'bollettino da completare', 'bollettini da completare', '/bollettini?stato=da_completare', 'giallo')}
-        {compito(d.daApprovare, 'bollettino da approvare', 'bollettini da approvare', '/bollettini?stato=registrato')}
+        {compito(d.daApprovare + d.oreDaConfermare, 'da confermare', 'da confermare', '/conferme')}
+        {compito(d.destinazioni, 'destinazione cambiata', 'destinazioni cambiate', '/conferme')}
         {compito(d.richiesteAssenza, 'assenza da decidere', 'assenze da decidere', '/assenze')}
-        {compito(d.mancanti.length, 'giornata senza ore', 'giornate senza ore', '#mancanti', 'rosa')}
-        {nulla && <p className="tenue">Niente in sospeso: bollettini approvati e giornate complete.</p>}
+        {compito(d.daCompletare, 'bollettino da completare', 'bollettini da completare', '/bollettini?stato=da_completare', true)}
+        {compito(d.mancanti.length, 'giornata senza ore', 'giornate senza ore', '#mancanti', true)}
       </div>
-      <h2 style={{ marginBottom: '.6rem' }}>Chi sta lavorando</h2>
+      <h2 style={{ marginBottom: '.6rem' }}>Le persone oggi</h2>
       {d.persone.length === 0 ? <Vuoto azione={<Bottone tono="primario" onClick={() => vai('/personale')}>Aggiungi il personale</Bottone>}>Non c’è ancora nessuno nel mensile.</Vuoto> : (
         <div className="lavagna">{d.persone.map((p) => (
           <div key={p.utente.id}>
-            <Link a={`/mensile?utente=${p.utente.id}`} className="persona"><Pallino u={p.utente} />{s.nome(p.utente.id)}</Link>
+            <Link a={`/mensile?utente=${p.utente.id}`} className="persona"><Pallino u={p.utente} /><span>{s.nome(p.utente.id)}{p.interventi > 0 && <small style={{ display: 'block', lineHeight: 1.3 }}>{p.interventi === 1 ? '1 appuntamento' : `${p.interventi} appuntamenti`}</small>}</span></Link>
             <Giornata voci={p.voci} sottile tacche={false} />
-            <span className="stato">{p.assenza ? <Etichetta tono="verde">{TIPI_ASSENZA[p.assenza].nome}</Etichetta> : <>{p.picchetto && <Etichetta tono="blu">Picchetto</Etichetta>} <b className="num">{p.minuti ? ore(p.minuti) : p.inAttesa ? 'da completare' : p.previsti ? 'niente ancora' : 'libero'}</b></>}</span>
+            <span className="stato">{p.assenza ? <Etichetta tono="fatto">{TIPI_ASSENZA[p.assenza].nome}</Etichetta> : <>{p.picchetto && <Etichetta tono="attesa">Picchetto</Etichetta>} <b className="num">{p.minuti ? ore(p.minuti) : p.inAttesa ? 'da completare' : p.previsti ? 'niente ancora' : 'libero'}</b></>}</span>
           </div>
         ))}</div>
       )}
@@ -49,7 +50,7 @@ export function PaginaCruscotto() {
     </main>
   );
 }
-export const Scade = ({ data, oggi }: { data: string; oggi: string }) => <span className={`etichetta ${data < oggi ? 'rosa' : 'neutro'} num`}>{data < oggi ? 'scaduta il ' : ''}{dataBreve(data)}</span>;
+export const Scade = ({ data, oggi }: { data: string; oggi: string }) => <span className={`etichetta ${data < oggi ? 'avviso' : 'neutro'} num`}>{data < oggi ? 'scaduta il ' : ''}{dataBreve(data)}</span>;
 
 // ---- mensile ----
 
@@ -86,19 +87,19 @@ export function PaginaMensile() {
           <thead><tr><th className="chi">Persona</th>{giorni.map((g) => <th key={g.data} className={`${giornoSettimana(g.data) > 4 || g.festaPagata ? 'pausa' : ''} ${g.data === s.oggi ? 'oggi' : ''}`} title={g.festa ?? undefined}>{GIORNI_BREVI[giornoSettimana(g.data)]}<br />{+g.data.slice(8)}</th>)}<th className="tot">Ore</th></tr></thead>
           <tbody>{m.utenti.map((u) => (
             <tr key={u.utente.id}>
-              <th className="chi" scope="row"><Link a={`/mensile?utente=${u.utente.id}`}>{s.nome(u.utente.id)}</Link>{u.confermato_il && <small style={{ display: 'block', color: 'var(--verde)' }}>confermato</small>}</th>
+              <th className="chi" scope="row"><Link a={`/mensile?utente=${u.utente.id}`}>{s.nome(u.utente.id)}</Link>{u.confermato_il && <small style={{ display: 'block', lineHeight: 1.2 }}>confermato</small>}</th>
               {u.giorni.map((g) => { const c = casella(g, s.oggi); return <td key={g.data} className={`${c.classe} ${g.data === s.oggi ? 'oggi' : ''}`}><button type="button" title={c.titolo} aria-label={`${s.nome(u.utente.id)}, ${dataLunga(g.data)}: ${c.testo || 'vuoto'} ${c.titolo}`} onClick={() => setAperto({ utente: u.utente.id, data: g.data })}>{c.testo}</button></td>; })}
               <td className="tot">{oreDecimali(u.totali.lavorati)}</td>
             </tr>
           ))}</tbody>
         </table></div>
-        <p className="legenda"><span><i style={{ background: 'var(--rosa)' }} />mancano ore</span><span><i style={{ background: 'var(--giallo)' }} />bollettino da completare</span><span><i style={{ background: 'light-dark(#dcecea, #21403f)' }} />assenza</span><span>FP: festa pagata</span></p>
+        <p className="legenda"><span><i style={{ background: 'var(--allerta-velo)', boxShadow: 'inset 0 0 0 1px var(--allerta-riga)' }} />mancano ore</span><span style={{ color: 'var(--allerta)' }}>bollettino da completare</span><span style={{ color: 'var(--accento)' }}>assenza</span><span>FP: festa pagata</span></p>
         <TotaliMese m={m} />
         {avvisi.length > 0 && <section style={{ maxWidth: '60rem' }}><h2>Da controllare prima di chiudere</h2><div className="lista">{avvisi.slice(0, 60).map((a, i) => <button key={i} type="button" onClick={() => (a.data ? setAperto({ utente: a.u, data: a.data }) : vai(`/mensile?utente=${a.u}`))}><span>{a.testo}</span><span className="tenue" style={{ textAlign: 'right' }}>{s.nome(a.u)}{a.data && `, ${dataMedia(a.data)}`}</span></button>)}</div></section>}
       </>}
       {aperto && riga && <FinestraGiorno utente={aperto.utente} riga={riga} chiuso={!!m!.chiuso} chiudi={() => setAperto(null)} />}
       {chiude && <Conferma titolo={`Chiudere ${nomeMese(mese)}?`} azione="Chiudi il mese" chiudi={() => setChiude(false)} fai={async () => { await chiama('POST', '/mensile/chiudi', { mese }); rinfresca(); }}
-        testo={<div className="pila"><p>Le ore vengono fissate e nessuno può più cambiarle. Solo il titolare può riaprire il mese.</p>{attesaBoll > 0 && <p className="nota rosa">{attesaBoll === 1 ? 'C’è ancora un bollettino' : `Ci sono ancora ${attesaBoll} bollettini`} da completare.</p>}{m!.utenti.some((u) => u.totali.mancanti > 0) && <p className="nota">Ad alcune persone mancano ore: {m!.utenti.filter((u) => u.totali.mancanti > 0).map((u) => `${s.nome(u.utente.id)} (${ore(u.totali.mancanti)})`).join(', ')}.</p>}</div>} />}
+        testo={<div className="pila"><p>Le ore vengono fissate e nessuno può più cambiarle. Solo il titolare può riaprire il mese.</p>{attesaBoll > 0 && <p className="nota">{attesaBoll === 1 ? 'C’è ancora un bollettino' : `Ci sono ancora ${attesaBoll} bollettini`} da completare.</p>}{m!.utenti.some((u) => u.totali.mancanti > 0) && <p className="nota">Ad alcune persone mancano ore: {m!.utenti.filter((u) => u.totali.mancanti > 0).map((u) => `${s.nome(u.utente.id)} (${ore(u.totali.mancanti)})`).join(', ')}.</p>}</div>} />}
     </main>
   );
 }
@@ -117,9 +118,9 @@ function TotaliMese({ m }: { m: DatiMensile }) {
   );
 }
 
-// ---- piano della settimana ----
+// ---- appuntamenti della settimana ----
 
-export function PaginaPiano() {
+export function PaginaAppuntamenti() {
   const s = useSessione(), [lun, setLun] = useState(lunediDi(s.oggi)), dom = aggiungiGiorni(lun, 6), giorni = Array.from({ length: 7 }, (_, i) => aggiungiGiorni(lun, i));
   const { dati: interventi, errore } = useDati<Intervento[]>(`/interventi?dal=${lun}&al=${dom}`, 30), { dati: assenze = [] } = useDati<Assenza[]>(`/assenze?dal=${lun}&al=${dom}`), { dati: picchetti = [] } = useDati<Picchetto[]>(`/picchetto?dal=${lun}&al=${dom}`);
   const { dati: clienti = [] } = useDati<Cliente[]>('/clienti'), { dati: commesse = [] } = useDati<Commessa[]>('/commesse');
@@ -134,40 +135,59 @@ export function PaginaPiano() {
     const k = `${u}-${data}`, qui = (interventi ?? []).filter((i) => i.data === data && (u ? i.tecnici.includes(u) : i.tecnici.length === 0)), ass = u && assenze.find((a) => a.utente_id === u && a.stato !== 'rifiutata' && a.dal <= data && a.al >= data), pic = u && picchetti.find((p) => p.utente_id === u && p.dal <= data && p.al >= data);
     return (
       <td key={k} className={`${data === s.oggi ? 'oggi' : giornoSettimana(data) > 4 || festaPagata(data, s.orario.festePagate) ? 'pausa' : ''} ${sopra === k ? 'sopra' : ''}`} onDragOver={(e) => { e.preventDefault(); if (sopra !== k) setSopra(k); }} onDragLeave={() => setSopra('')} onDrop={(e) => { e.preventDefault(); setSopra(''); const [id, da] = e.dataTransfer.getData('text/plain').split(':'); sposta(+id, data, u, +da || null); }}>
-        {ass && <span className={`etichetta ${ass.stato === 'richiesta' ? 'giallo' : 'verde'}`} style={{ marginBottom: '.3rem' }}>{TIPI_ASSENZA[ass.tipo].nome.replace(/ \(.*/, '')}{ass.stato === 'richiesta' && '?'}</span>}
-        {pic && <button type="button" className="etichetta blu" style={{ marginBottom: '.3rem' }} onClick={() => setPicchetto(pic)}>Picchetto</button>}
-        {qui.map((i) => <button key={i.id} type="button" draggable className={`scheda ${i.urgente ? 'urgente' : ''} ${i.stato}`} onDragStart={(e) => e.dataTransfer.setData('text/plain', `${i.id}:${u ?? ''}`)} onClick={() => setModulo(i)}><span className="num">{i.ora ?? 'In giornata'}</span><b>{i.cliente || 'Senza cliente'}</b>{i.descrizione || TIPI_LAVORO[i.tipo_lavoro]}</button>)}
-        <button type="button" className="piu" aria-label={`Nuovo intervento ${dataLunga(data)}${u ? ` per ${s.nome(u)}` : ''}`} onClick={() => setModulo({ data, tecnici: u ? [u] : [] })}><Plus size={16} aria-hidden /></button>
+        {ass && <span className={`etichetta ${ass.stato === 'richiesta' ? 'manca' : 'fatto'}`} style={{ marginBottom: '.3rem' }}>{TIPI_ASSENZA[ass.tipo].nome.replace(/ \(.*/, '')}{ass.stato === 'richiesta' && '?'}</span>}
+        {pic && <button type="button" className="etichetta attesa" style={{ marginBottom: '.3rem' }} onClick={() => setPicchetto(pic)}>Picchetto</button>}
+        {qui.map((i) => <button key={i.id} type="button" draggable className={`scheda ${i.stato}`} onDragStart={(e) => e.dataTransfer.setData('text/plain', `${i.id}:${u ?? ''}`)} onClick={() => setModulo(i)}><span className="num">{i.ora ?? 'In giornata'}</span><b>{i.cliente || i.indirizzo || 'Senza cliente'}</b>{i.cliente && i.indirizzo && <span style={{ display: 'block' }}>{i.indirizzo}</span>}<span className="lavoro">{i.descrizione || TIPI_LAVORO[i.tipo_lavoro]}</span>{(i.urgente || i.modifica || i.foto.length > 0) && <span className="fila" style={{ gap: '.1rem .6rem', marginTop: '.2rem' }}>{i.urgente && <Etichetta tono="avviso">Urgente</Etichetta>}{i.modifica && <Etichetta tono="attesa">{i.modifica.nuovo ? 'Aggiunto dal tecnico' : 'Destinazione cambiata'}</Etichetta>}{i.foto.length > 0 && <Etichetta tono="neutro">{i.foto.length} foto</Etichetta>}</span>}</button>)}
+        <button type="button" className="piu" aria-label={`Nuovo appuntamento ${dataLunga(data)}${u ? ` per ${s.nome(u)}` : ''}`} onClick={() => setModulo({ data, tecnici: u ? [u] : [] })}><Plus size={16} aria-hidden /></button>
       </td>
     );
   };
   return (
     <main style={{ maxWidth: 'none' }}>
-      <Testata titolo="Piano" sotto={`Settimana ${settimanaIso(lun)}, dal ${dataBreve(lun)} al ${dataBreve(dom)}`}>
+      <Testata titolo="Appuntamenti" sotto={`Settimana ${settimanaIso(lun)}, dal ${dataBreve(lun)} al ${dataBreve(dom)}`}>
         <Bottone onClick={() => setLun(aggiungiGiorni(lun, -7))}>Prima</Bottone><Bottone disabled={lun === lunediDi(s.oggi)} onClick={() => setLun(lunediDi(s.oggi))}>Questa settimana</Bottone><Bottone onClick={() => setLun(aggiungiGiorni(lun, 7))}>Dopo</Bottone>
-        <Bottone onClick={() => setPicchetto({ dal: lun, al: dom })}>Picchetto</Bottone><Bottone tono="primario" onClick={() => setModulo({ data: s.oggi >= lun && s.oggi <= dom ? s.oggi : lun, tecnici: [] })}><Plus size={18} aria-hidden />Intervento</Bottone>
+        <Bottone onClick={() => setPicchetto({ dal: lun, al: dom })}>Picchetto</Bottone><Bottone tono="primario" onClick={() => setModulo({ data: s.oggi >= lun && s.oggi <= dom ? s.oggi : lun, tecnici: [] })}><Plus size={18} aria-hidden />Appuntamento</Bottone>
       </Testata>
       {!interventi ? <Caricamento errore={errore} /> : <div className="scorri"><table className="piano">
-        <thead><tr><th>Persona</th>{giorni.map((g) => { const f = festa(g); return <th key={g}>{dataMedia(g)}{f && <small style={{ display: 'block' }}>{FESTE[f]}</small>}</th>; })}</tr></thead>
+        <thead><tr><th>Persona</th>{giorni.map((g) => { const f = festa(g); return <th key={g} className={giornoSettimana(g) > 4 && !interventi.some((i) => i.data === g) ? 'riposo' : ''}>{dataMedia(g)}{f && <small style={{ display: 'block' }}>{FESTE[f]}</small>}</th>; })}</tr></thead>
         <tbody><tr><th scope="row">Da assegnare</th>{giorni.map((g) => cella(null, g))}</tr>{s.operai.map((c) => <tr key={c.id}><th scope="row"><span className="persona"><Pallino u={c} />{c.cognome}</span></th>{giorni.map((g) => cella(c.id, g))}</tr>)}</tbody>
       </table></div>}
-      <p className="tenue" style={{ marginTop: '.6rem' }}>Trascina un intervento per cambiargli giorno o persona. Chi lo riceve lo trova sul telefono.</p>
-      {modulo && <ModuloIntervento i={modulo} clienti={clienti} commesse={commesse} chiudi={() => setModulo(null)} />}
+      <p className="tenue" style={{ marginTop: '.6rem' }}>Trascina un appuntamento per cambiargli giorno o persona. Chi lo riceve lo trova sul telefono, con via, contatto e foto.</p>
+      {modulo && <ModuloAppuntamento i={modulo} clienti={clienti} commesse={commesse} chiudi={() => setModulo(null)} />}
       {picchetto && <Modulo titolo={picchetto.id ? 'Modifica picchetto' : 'Nuovo picchetto'} chiudi={() => setPicchetto(null)} iniziali={{ utente_id: s.operai[0]?.id ?? null, note: '', ...picchetto }} elimina={picchetto.id ? () => chiama('DELETE', `/picchetto/${picchetto.id}`) : undefined} salva={(v) => chiama(picchetto.id ? 'PUT' : 'POST', `/picchetto${picchetto.id ? `/${picchetto.id}` : ''}`, v)}
         campi={[{ k: 'utente_id', nome: 'Persona', tipo: 'scelta', largo: true, opzioni: s.operai.map((c) => [c.id, s.nome(c.id)]) }, { k: 'dal', nome: 'Dal', tipo: 'data', obbligatorio: true }, { k: 'al', nome: 'Al', tipo: 'data', obbligatorio: true }, { k: 'note', nome: 'Note', largo: true }]} />}
     </main>
   );
 }
 
-function ModuloIntervento({ i, clienti, commesse, chiudi }: { i: Partial<Intervento>; clienti: Cliente[]; commesse: Commessa[]; chiudi: () => void }) {
-  const s = useSessione();
+/** L'appuntamento dell'ufficio: chi, dove, quando, che cosa, e le foto da far vedere a chi ci va. */
+function ModuloAppuntamento({ i, clienti, commesse, chiudi }: { i: Partial<Intervento>; clienti: Cliente[]; commesse: Commessa[]; chiudi: () => void }) {
+  const s = useSessione(), [nuove, setNuove] = useState<File[]>([]), [tolte, setTolte] = useState<number[]>([]), salvato = useRef(i.id), m = i.modifica, foto = (i.foto ?? []).filter((f) => !tolte.includes(f.id));
   const campi: CampoModulo[] = [
-    { k: 'cliente_id', nome: 'Cliente', tipo: 'scelta', largo: true, opzioni: [[null, 'Non in anagrafica'], ...clienti.filter((c) => c.attivo || c.id === i.cliente_id).map((c): [number, string] => [c.id, c.nome])] },
-    { k: 'cliente_testo', nome: 'Nome del cliente', largo: true, se: (v) => !v.cliente_id }, { k: 'data', nome: 'Data', tipo: 'data', obbligatorio: true }, { k: 'ora', nome: 'Ora', tipo: 'ora', aiuto: 'Vuota: in giornata.' },
+    ...campiDestinazione(clienti), { k: 'salva_cliente', nome: 'Aggiungi questo cliente all’anagrafica', tipo: 'si', se: (v) => !v.cliente_id && !!v.cliente_testo.trim() },
+    { k: 'data', nome: 'Giorno', tipo: 'data', obbligatorio: true }, { k: 'ora', nome: 'Ora', tipo: 'ora', aiuto: 'Vuota: in giornata.' },
     { k: 'tecnici', nome: 'Chi va', tipo: 'persone', opzioni: s.operai.map((c) => [c.id, s.nome(c.id)]) }, { k: 'descrizione', nome: 'Che cosa c’è da fare', tipo: 'area' },
     { k: 'tipo_lavoro', nome: 'Tipo', tipo: 'scelta', opzioni: Object.entries(TIPI_LAVORO) }, { k: 'commessa_id', nome: 'Commessa', tipo: 'scelta', opzioni: [[null, 'Nessuna'], ...commesse.filter((c) => c.stato === 'aperta' || c.id === i.commessa_id).map((c): [number, string] => [c.id, `${c.codice} ${c.descrizione}`])] },
-    { k: 'indirizzo', nome: 'Indirizzo', aiuto: 'Vuoto: quello del cliente.' }, { k: 'telefono', nome: 'Telefono sul posto', tipo: 'telefono' }, { k: 'stato', nome: 'Stato', tipo: 'scelta', opzioni: [['pianificato', 'Da fare'], ['fatto', 'Fatto'], ['annullato', 'Annullato']], se: () => !!i.id }, { k: 'urgente', nome: 'Urgente', tipo: 'si' },
+    { k: 'stato', nome: 'Stato', tipo: 'scelta', opzioni: [['pianificato', 'Da fare'], ['fatto', 'Fatto'], ['annullato', 'Annullato']], se: () => !!i.id }, { k: 'urgente', nome: 'Urgente', tipo: 'si' },
   ];
-  return <Modulo larga titolo={i.id ? 'Intervento' : 'Nuovo intervento'} campi={campi} chiudi={chiudi} iniziali={{ cliente_id: null, cliente_testo: '', ora: null, tecnici: [], descrizione: '', tipo_lavoro: 'riparazione', commessa_id: null, indirizzo: '', telefono: '', stato: 'pianificato', urgente: false, durata_min: 60, impianto_id: null, ...i }}
-    elimina={i.id ? () => chiama('DELETE', `/interventi/${i.id}`) : undefined} salva={(v) => { if (!v.cliente_id && !v.cliente_testo.trim()) throw new Error('Scegli o scrivi il cliente.'); return chiama(i.id ? 'PUT' : 'POST', `/interventi${i.id ? `/${i.id}` : ''}`, v); }} />;
+  return (
+    <Modulo larga titolo={i.id ? 'Appuntamento' : 'Nuovo appuntamento'} campi={campi} chiudi={chiudi} iniziali={{ cliente_id: null, cliente: '', cliente_testo: '', salva_cliente: false, contatto: '', ora: null, tecnici: [], descrizione: '', tipo_lavoro: 'riparazione', commessa_id: null, indirizzo: '', telefono: '', stato: 'pianificato', urgente: false, durata_min: 60, impianto_id: null, ...i }}
+      elimina={i.id ? () => chiama('DELETE', `/interventi/${i.id}`) : undefined}
+      salva={async (v) => {
+        if (!v.cliente_id && !v.cliente_testo.trim() && !v.indirizzo.trim()) throw new Error('Scrivi il cliente o la via.');
+        // Se si ferma a metà, per esempio su una foto, il secondo tentativo riprende questo e non ne crea un altro.
+        if (salvato.current) await chiama('PUT', `/interventi/${salvato.current}`, v);
+        else salvato.current = (await chiama<{ id: number }>('POST', '/interventi', { ...v })).id;
+        const id = salvato.current;
+        // Chi salva ha visto il cambio del tecnico: non resta da confermare.
+        if (m) await chiama('POST', `/destinazioni/${id}/conferma`);
+        for (const f of tolte) await chiama('DELETE', `/foto-interventi/${f}`);
+        if (nuove.length) { const d = new FormData(); for (const f of nuove) d.append('foto', await preparaFoto(f), 'foto.jpg'); await chiama('POST', `/interventi/${id}/foto`, d); }
+      }}>
+      <div className="pila"><h3>Foto</h3>
+        {foto.length > 0 && <div className="miniature">{foto.map((f, n) => <figure key={f.id}><Foto id={f.id} da="foto-interventi" nome={`Foto ${n + 1}, di ${s.nome(f.utente_id)}`} /><button type="button" className="icona" aria-label={`Togli la foto ${n + 1}`} onClick={() => setTolte([...tolte, f.id])}><X size={18} /></button></figure>)}</div>}
+        <FotoNuove foto={nuove} cambia={setNuove} /></div>
+      {m && <p className="nota"><b>{m.nuovo ? 'Aggiunto' : 'Destinazione cambiata'} da {s.nome(m.da)}.</b>{m.prima && ` Prima: ${[m.prima.cliente || m.prima.cliente_testo, m.prima.indirizzo, m.prima.telefono].filter(Boolean).join(', ')}.`}{m.nota && ` Nota: ${m.nota}`} Salvando, lo confermi.</p>}
+    </Modulo>
+  );
 }

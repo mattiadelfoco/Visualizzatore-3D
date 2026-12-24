@@ -56,7 +56,7 @@ function ModuloImpostazioni({ d }: { d: DatiImpostazioni }) {
   const tot = giorni.reduce((t, g) => t + (g.trim() ? leggiOre(g) ?? 0 : 0), 0);
   return (
     <form className="pila" style={{ gap: '1.75rem' }} onSubmit={salva}>
-      <div className="foglio pila"><div className="titolo-riga"><h2>Lettura automatica dei bollettini</h2><Etichetta tono={d.chiaveAi.attiva ? 'verde' : 'giallo'}>{d.chiaveAi.attiva ? 'attiva' : 'spenta'}</Etichetta></div>
+      <div className="foglio pila"><div className="titolo-riga"><h2>Lettura automatica dei bollettini</h2><Etichetta tono={d.chiaveAi.attiva ? 'fatto' : 'manca'}>{d.chiaveAi.attiva ? 'attiva' : 'spenta'}</Etichetta></div>
         {s.demo ? <p>In questa prova la lettura è già attiva.</p> : <>
           <p>Le foto le legge Claude, il servizio di intelligenza artificiale di Anthropic. Serve una chiave, che si crea su platform.claude.com: ogni bollettino costa qualche centesimo.</p>
           {d.chiaveAi.origine === 'ambiente' ? <p className="tenue">La chiave è impostata sul server.</p> : <div className="fila" style={{ alignItems: 'end' }}><div style={{ flex: '1 1 16rem' }}><Campo nome={d.chiaveAi.attiva ? 'Cambia la chiave' : 'Chiave'}>{(id) => <input id={id} type="password" autoComplete="off" placeholder="sk-ant-…" value={chiave} onChange={(e) => setChiave(e.target.value)} />}</Campo></div><Bottone tono="primario" disabled={!chiave.trim()} attesa={ai.attesa} onClick={() => salvaChiave(chiave.trim())}>Verifica e attiva</Bottone>{d.chiaveAi.attiva && <Bottone onClick={() => salvaChiave('')}>Spegni</Bottone>}</div>}
@@ -81,7 +81,7 @@ function ModuloImpostazioni({ d }: { d: DatiImpostazioni }) {
 
       <div className="foglio pila"><h2>Feste pagate in Ticino</h2><p className="tenue">Le prime nove sono parificate alla domenica e pagate. Spunta le altre solo se da voi non si lavora e il giorno è pagato.</p><div className="griglia-campi" style={{ gap: '0 1rem' }}>{(Object.keys(FESTE) as ChiaveFesta[]).sort((a, b) => +FESTE_PARIFICATE.includes(b) - +FESTE_PARIFICATE.includes(a)).map((k) => <label key={k} className="spunta"><input type="checkbox" checked={v.orario.festePagate.includes(k)} onChange={(e) => metti('orario', { festePagate: e.target.checked ? [...v.orario.festePagate, k] : v.orario.festePagate.filter((x) => x !== k) })} />{FESTE[k]}</label>)}</div></div>
 
-      <div className="foglio pila"><h2>Rimborso dei pranzi</h2><p className="tenue">CHF per ogni pranzo, secondo dove è stato fatto. Con 0 si contano i pranzi senza calcolare un rimborso.</p><div className="griglia-campi">{(Object.keys(LUOGHI_PRANZO) as LuogoPranzo[]).map((l) => <div key={l}>{numero(LUOGHI_PRANZO[l], v.pranzi[l], (n) => metti('pranzi', { [l]: n }), { max: 200, passo: .05 })}</div>)}</div></div>
+      <div className="foglio pila"><h2>Rimborso dei pranzi</h2><p className="tenue">CHF per ogni pranzo, secondo dove è stato fatto. Con 0 si contano i pranzi senza calcolare un rimborso. Al ristorante non si rimborsa chi non ha pagato: se in “Pagato da” c’è la ditta, il cliente o un collega, quel pranzo vale 0.</p><div className="griglia-campi">{(Object.keys(LUOGHI_PRANZO) as LuogoPranzo[]).map((l) => <div key={l}>{numero(LUOGHI_PRANZO[l], v.pranzi[l], (n) => metti('pranzi', { [l]: n }), { max: 200, passo: .05 })}</div>)}</div></div>
       <div className="fila" style={{ position: 'sticky', bottom: 0, background: 'var(--fondo)', padding: '.75rem 0', justifyContent: 'flex-end' }}><Bottone tono="primario" type="submit" attesa={attesa}>Salva le impostazioni</Bottone></div>
     </form>
   );
@@ -89,13 +89,16 @@ function ModuloImpostazioni({ d }: { d: DatiImpostazioni }) {
 
 // ---- registro ----
 
+// Nel registro restano le parole di quando è stato scritto; a schermo si usano quelle dei menu.
+const PAROLE: Record<string, string> = { intervento: 'appuntamento', utente: 'persona', approvato: 'confermato', 'approvazione tolta': 'conferma tolta' };
+const parola = (x: string) => PAROLE[x] ?? x;
 interface Voce { id: number; quando: string; utente_id: number | null; azione: string; oggetto: string; oggetto_id: number | null; dettagli: unknown }
 export function PaginaRegistro() {
   const s = useSessione(), [prima, setPrima] = useState<number | null>(null), { dati, errore } = useDati<Voce[]>(`/registro${prima ? `?prima=${prima}` : ''}`);
   return (
     <main>
       <Testata titolo="Registro" sotto="Chi ha cambiato che cosa. Non si può modificare." />
-      {!dati ? <Caricamento errore={errore} /> : dati.length === 0 ? <Vuoto>Ancora niente.</Vuoto> : <div className="scorri"><table><thead><tr><th>Quando</th><th>Chi</th><th>Che cosa</th></tr></thead><tbody>{dati.map((r) => <tr key={r.id}><td className="num" style={{ whiteSpace: 'nowrap' }}>{new Date(r.quando).toLocaleString('it-CH', { dateStyle: 'short', timeStyle: 'short' })}</td><td>{r.utente_id ? s.nome(r.utente_id) : 'Lettura automatica'}</td><td>{r.oggetto === 'bollettino' && r.oggetto_id ? <a href={`/bollettini/${r.oggetto_id}`} onClick={(e) => { e.preventDefault(); vai(`/bollettini/${r.oggetto_id}`); }}>{r.oggetto} {r.oggetto_id}</a> : r.oggetto} {r.azione}{r.dettagli != null && <details><summary>Dettagli</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '.875rem', margin: 0 }}>{JSON.stringify(r.dettagli, null, 1)}</pre></details>}</td></tr>)}</tbody></table></div>}
+      {!dati ? <Caricamento errore={errore} /> : dati.length === 0 ? <Vuoto>Ancora niente.</Vuoto> : <div className="scorri"><table><thead><tr><th>Quando</th><th>Chi</th><th>Che cosa</th></tr></thead><tbody>{dati.map((r) => <tr key={r.id}><td className="num" style={{ whiteSpace: 'nowrap' }}>{new Date(r.quando).toLocaleString('it-CH', { dateStyle: 'short', timeStyle: 'short' })}</td><td>{r.utente_id ? s.nome(r.utente_id) : 'Lettura automatica'}</td><td>{r.oggetto === 'bollettino' && r.oggetto_id ? <a href={`/bollettini/${r.oggetto_id}`} onClick={(e) => { e.preventDefault(); vai(`/bollettini/${r.oggetto_id}`); }}>{r.oggetto} {r.oggetto_id}</a> : parola(r.oggetto)} {parola(r.azione)}{r.dettagli != null && <details><summary>Dettagli</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '.875rem', margin: 0 }}>{JSON.stringify(r.dettagli, null, 1)}</pre></details>}</td></tr>)}</tbody></table></div>}
       <div className="fila" style={{ marginTop: '1rem' }}>{prima && <Bottone onClick={() => setPrima(null)}>Più recenti</Bottone>}{dati?.length === 100 && <Bottone onClick={() => setPrima(dati.at(-1)!.id)}>Più vecchi</Bottone>}</div>
     </main>
   );

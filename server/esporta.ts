@@ -2,8 +2,9 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import scriviExcel from 'write-excel-file/universal-single-thread';
 import { aggiungiGiorni, dataBreve, giornoSettimana, GIORNI_BREVI, nomeMese, ore, oreDecimali } from '../shared/date.ts';
+import { pranzoSuo } from '../shared/nomi.ts';
 import { giornataIncompleta } from '../shared/ore.ts';
-import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, TIPI_ORA, nomeCompleto, type Bollettino, type Impostazioni, type LuogoPranzo, type Mensile, type Riga, type Settimana, type TipoAssenza, type Totali } from '../shared/tipi.ts';
+import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, TIPI_ORA, nomeCompleto, type Bollettino, type Impostazioni, type LuogoPranzo, type Mensile, type MensileUtente, type Riga, type Settimana, type TipoAssenza, type Totali } from '../shared/tipi.ts';
 
 type Cella = Record<string, unknown> | null;
 const SCURO = '#17596b', CHIARO = '#edf2f3', GIALLO = '#fff3bf', GRIGIO = '#eeeeee';
@@ -33,7 +34,8 @@ function sigle(g: Riga): string {
 const nonLavorativo = (g: Riga) => g.festaPagata || giornoSettimana(g.data) >= 5;
 const note = (g: Riga) => [g.festa ? `${g.festa}${g.festaPagata ? '' : ' (non pagata)'}` : '', giornataIncompleta(g) ? `mancano ${ore(g.scoperti)}` : '', g.picchetto ? 'picchetto' : '', g.pranzo ? `pranzo ${LUOGHI_PRANZO[g.pranzo].toLowerCase()}${g.pagatoDa ? `, pagato da ${g.pagatoDa}` : ''}` : ''].filter(Boolean).join(', ');
 const LUOGHI = Object.keys(LUOGHI_PRANZO) as LuogoPranzo[];
-const rimborso = (t: Totali, imp: Impostazioni) => LUOGHI.reduce((s, l) => s + t.pranzi[l] * imp.pranzi[l], 0);
+const rimborsoGiorno = (u: MensileUtente['utente'], g: Riga, imp: Impostazioni) => (g.pranzo && pranzoSuo(g.pranzo, g.pagatoDa, u) ? imp.pranzi[g.pranzo] : 0);
+const rimborso = (u: MensileUtente, imp: Impostazioni) => u.giorni.reduce((s, g) => s + rimborsoGiorno(u.utente, g, imp), 0);
 type Colonna = { nome: string; v: (t: Totali) => number };
 
 /** Le stesse colonne servono al foglio Riepilogo e alla schermata: prima le ore da pagare, poi i supplementi. */
@@ -58,15 +60,15 @@ export async function excelMensile(m: Mensile, imp: Impostazioni, clienti: (ids:
   const primaColonna = 3, colonnaTotale = primaColonna + daPagare.length, n = m.utenti.length;
   const conRimborso = LUOGHI.some((l) => imp.pranzi[l] > 0);
   const testate = ['Matricola', 'Nome', 'Giorni lavorati', ...daPagare.map((c) => c.nome), 'Totale ore da pagare', ...altre.map((c) => c.nome), 'Giorni di picchetto', ...LUOGHI.map((l) => `Pranzi ${LUOGHI_PRANZO[l].toLowerCase()}`), ...(conRimborso ? ['Rimborso pranzi CHF'] : [])];
-  const righe: Cella[][] = m.utenti.map(({ utente: u, totali: t }, i) => [
+  const righe: Cella[][] = m.utenti.map((mu, i) => { const { utente: u, totali: t } = mu; return [
     testo(u.matricola), testo(nomeCompleto(u), { fontWeight: 'bold' }), conta(t.giorniLavorati), ...daPagare.map((c) => num(c.v(t))),
     formula(`SUM(${lettera(primaColonna)}${i + 4}:${lettera(colonnaTotale - 1)}${i + 4})`, t.lavorati + t.accreditati),
-    ...altre.map((c) => num(c.v(t), c.nome === 'Ore mancanti' && t.mancanti ? { backgroundColor: GIALLO } : {})), conta(t.giorniPicchetto), ...LUOGHI.map((l) => conta(t.pranzi[l])), ...(conRimborso ? [{ value: rimborso(t, imp), type: Number, format: '0.00', align: 'center' }] : []),
-  ]);
+    ...altre.map((c) => num(c.v(t), c.nome === 'Ore mancanti' && t.mancanti ? { backgroundColor: GIALLO } : {})), conta(t.giorniPicchetto), ...LUOGHI.map((l) => conta(t.pranzi[l])), ...(conRimborso ? [{ value: rimborso(mu, imp), type: Number, format: '0.00', align: 'center' }] : []),
+  ]; });
   const sommaCol = (i: number, f: (t: Totali) => number) => formula(`SUM(${lettera(i)}4:${lettera(i)}${3 + n})`, m.utenti.reduce((s, u) => s + f(u.totali), 0));
-  const sommaPranzi = (i: number, f: (t: Totali) => number, format: string): Cella => ({ ...sommaCol(i, () => 0), value: m.utenti.reduce((s, u) => s + f(u.totali), 0), format });
+  const sommaPranzi = (i: number, f: (u: MensileUtente) => number, format: string): Cella => ({ ...sommaCol(i, () => 0), value: m.utenti.reduce((s, u) => s + f(u), 0), format });
   const vuota = { value: null, backgroundColor: CHIARO };
-  const totale: Cella[] = !n ? [] : [vuota, testo('Totale', { fontWeight: 'bold', backgroundColor: CHIARO }), vuota, ...daPagare.map((c, i) => sommaCol(primaColonna + i, c.v)), sommaCol(colonnaTotale, (t) => t.lavorati + t.accreditati), ...altre.map((c, i) => sommaCol(colonnaTotale + 1 + i, c.v)), vuota, ...LUOGHI.map((l, i) => sommaPranzi(colonnaTotale + altre.length + 2 + i, (t) => t.pranzi[l], '0')), ...(conRimborso ? [sommaPranzi(colonnaTotale + altre.length + 2 + LUOGHI.length, (t) => rimborso(t, imp), '0.00')] : [])];
+  const totale: Cella[] = !n ? [] : [vuota, testo('Totale', { fontWeight: 'bold', backgroundColor: CHIARO }), vuota, ...daPagare.map((c, i) => sommaCol(primaColonna + i, c.v)), sommaCol(colonnaTotale, (t) => t.lavorati + t.accreditati), ...altre.map((c, i) => sommaCol(colonnaTotale + 1 + i, c.v)), vuota, ...LUOGHI.map((l, i) => sommaPranzi(colonnaTotale + altre.length + 2 + i, (u) => u.totali.pranzi[l], '0')), ...(conRimborso ? [sommaPranzi(colonnaTotale + altre.length + 2 + LUOGHI.length, (u) => rimborso(u, imp), '0.00')] : [])];
   const fogli: any[] = [{
     sheet: nomeFoglio('Riepilogo', usati), data: [...titolo(nomeMese(m.mese), testate.length), testate.map((c) => testa(c)), ...righe, ...(n ? [totale] : [])],
     columns: testate.map((_, i) => ({ width: i === 1 ? 26 : 13 })), stickyRowsCount: 3, stickyColumnsCount: 2, orientation: 'landscape',
@@ -101,8 +103,8 @@ export async function excelMensile(m: Mensile, imp: Impostazioni, clienti: (ids:
   });
 
   // I pranzi con il luogo e chi ha pagato: serve a chi fa i rimborsi.
-  const pranzi = m.utenti.flatMap((u) => u.giorni.filter((g) => g.pranzo).map((g): Cella[] => [testo(nomeCompleto(u.utente)), testo(dataBreve(g.data)), testo(GIORNI_BREVI[giornoSettimana(g.data)]), testo(LUOGHI_PRANZO[g.pranzo!]), testo(g.pagatoDa ?? '')]));
-  if (pranzi.length) fogli.push({ sheet: nomeFoglio('Pranzi', usati), data: [...titolo(`pranzi di ${nomeMese(m.mese)}`, 5), ['Nome', 'Data', 'Giorno', 'Dove', 'Pagato da'].map((x) => testa(x)), ...pranzi], columns: [26, 12, 9, 16, 28].map((width) => ({ width })), stickyRowsCount: 3 });
+  const pranzi = m.utenti.flatMap((u) => u.giorni.filter((g) => g.pranzo).map((g): Cella[] => [testo(nomeCompleto(u.utente)), testo(dataBreve(g.data)), testo(GIORNI_BREVI[giornoSettimana(g.data)]), testo(LUOGHI_PRANZO[g.pranzo!]), testo(g.pagatoDa ?? ''), ...(conRimborso ? [{ value: rimborsoGiorno(u.utente, g, imp), type: Number, format: '0.00', align: 'center' }] : [])]));
+  if (pranzi.length) fogli.push({ sheet: nomeFoglio('Pranzi', usati), data: [...titolo(`pranzi di ${nomeMese(m.mese)}`, conRimborso ? 6 : 5), ['Nome', 'Data', 'Giorno', 'Dove', 'Pagato da', ...(conRimborso ? ['Rimborso CHF'] : [])].map((x) => testa(x)), ...pranzi], columns: [26, 12, 9, 16, 28, ...(conRimborso ? [14] : [])].map((width) => ({ width })), stickyRowsCount: 3 });
 
   // Un foglio per persona: inizio, fine e pause, come chiede l'art. 73 OLL 1.
   for (const u of m.utenti) {
@@ -144,11 +146,11 @@ export function pdfMensile(m: Mensile, imp: Impostazioni, clienti: (ids: number[
         const l = pulisci(clienti(g!.bollettini));
         return [`${GIORNI_BREVI[giornoSettimana(g!.data)]} ${+g!.data.slice(8)}`, g!.inizio ?? '', g!.fine ?? '', g!.pause || '', l.length > 40 ? `${l.slice(0, 38)}...` : l, h2(g!.lavorati), h2(g!.serali), h2(g!.notturni), h2(g!.festivi), sigle(g!), pulisci(note(g!))];
       }),
-      foot: [['Totale', '', '', '', '', ...[t.lavorati, t.serali, t.notturni, t.festivi].map((x) => oreDecimali(x)), '', '']], footStyles: { fillColor: [232, 235, 247], textColor: 20 },
+      foot: [['Totale', '', '', '', '', ...[t.lavorati, t.serali, t.notturni, t.festivi].map((x) => oreDecimali(x)), '', '']], footStyles: { fillColor: [237, 242, 243], textColor: 20 },
       didParseCell: (c) => { const g = righe[c.row.index]?.g; if (c.section === 'body' && g && nonLavorativo(g)) c.cell.styles.fillColor = [238, 238, 238]; },
     });
     let y = (d as any).lastAutoTable.finalY + 6;
-    const riassunto = [`Ore lavorate ${oreDecimali(t.lavorati)} in ${t.giorniLavorati} giorni`, t.festivita ? `Feste pagate ${oreDecimali(t.festivita)}` : '', ...(Object.entries(t.assenze) as [TipoAssenza, number][]).map(([k, v]) => `${TIPI_ASSENZA[k].codice} ${TIPI_ASSENZA[k].nome} ${oreDecimali(v)}`), ...colonneSupplementi(imp).filter((c) => c.v(t)).map((c) => `${c.nome}: ${oreDecimali(c.v(t))}`), t.mancanti ? `Ore mancanti ${oreDecimali(t.mancanti)}` : '', t.giorniPicchetto ? `Picchetto ${t.giorniPicchetto} giorni` : '', ...LUOGHI.filter((l) => t.pranzi[l]).map((l) => `Pranzi ${LUOGHI_PRANZO[l].toLowerCase()} ${t.pranzi[l]}`), rimborso(t, imp) ? `Rimborso pranzi CHF ${rimborso(t, imp).toFixed(2)}` : ''].filter(Boolean);
+    const riassunto = [`Ore lavorate ${oreDecimali(t.lavorati)} in ${t.giorniLavorati} giorni`, t.festivita ? `Feste pagate ${oreDecimali(t.festivita)}` : '', ...(Object.entries(t.assenze) as [TipoAssenza, number][]).map(([k, v]) => `${TIPI_ASSENZA[k].codice} ${TIPI_ASSENZA[k].nome} ${oreDecimali(v)}`), ...colonneSupplementi(imp).filter((c) => c.v(t)).map((c) => `${c.nome}: ${oreDecimali(c.v(t))}`), t.mancanti ? `Ore mancanti ${oreDecimali(t.mancanti)}` : '', t.giorniPicchetto ? `Picchetto ${t.giorniPicchetto} giorni` : '', ...LUOGHI.filter((l) => t.pranzi[l]).map((l) => `Pranzi ${LUOGHI_PRANZO[l].toLowerCase()} ${t.pranzi[l]}`), rimborso(u, imp) ? `Rimborso pranzi CHF ${rimborso(u, imp).toFixed(2)}` : ''].filter(Boolean);
     const testoRiassunto = d.setFontSize(8.5).splitTextToSize(pulisci(riassunto.join('   |   ')), 182);
     d.text(testoRiassunto, 14, y);
     y = Math.min(y + testoRiassunto.length * 4 + 12, 286);
@@ -168,7 +170,7 @@ export function pdfBollettino(b: Bollettino, imp: Impostazioni, persona: (id: nu
   d.setTextColor(20).setFont('helvetica', 'normal').setFontSize(10).text(b.data ? dataBreve(b.data) : '', 196, 24, { align: 'right' });
   const tab = (o: Parameters<typeof autoTable>[1]) => autoTable(d, { startY: ((d as any).lastAutoTable?.finalY ?? 26) + 4, theme: 'grid', styles: { fontSize: 9.5, cellPadding: 2, lineColor: [200, 200, 200] }, headStyles: { fillColor: [23, 89, 107] }, ...o });
   tab({ body: [['Cliente', pulisci(b.cliente)], ['Indirizzo', pulisci(b.indirizzo)], ['Tipo di lavoro', TIPI_LAVORO[b.tipo_lavoro]], ['Lavoro eseguito', pulisci(b.descrizione)], ...(b.note ? [['Note', pulisci(b.note)]] : [])], columnStyles: { 0: { cellWidth: 36, fontStyle: 'bold' } } });
-  tab({ head: [['Tecnico', 'Voce', 'Orario', 'Ore']], body: b.voci.map((v) => [pulisci(persona(v.utente_id)), TIPI_ORA[v.tipo], v.inizio ? `${v.inizio}-${v.fine}${v.pausa_min ? ` (pausa ${v.pausa_min} min)` : ''}` : '', oreDecimali(v.minuti)]), foot: [['Totale', '', '', oreDecimali(b.minuti)]], footStyles: { fillColor: [232, 235, 247], textColor: 20 } });
+  tab({ head: [['Tecnico', 'Voce', 'Orario', 'Ore']], body: b.voci.map((v) => [pulisci(persona(v.utente_id)), TIPI_ORA[v.tipo], v.inizio ? `${v.inizio}-${v.fine}${v.pausa_min ? ` (pausa ${v.pausa_min} min)` : ''}` : '', oreDecimali(v.minuti)]), foot: [['Totale', '', '', oreDecimali(b.minuti)]], footStyles: { fillColor: [237, 242, 243], textColor: 20 } });
   if (b.materiali.length) tab({ head: [['Materiale', 'Quantità']], body: b.materiali.map((m) => [pulisci(m.descrizione), `${m.quantita.toLocaleString('it-CH')} ${pulisci(m.um)}`]), columnStyles: { 1: { cellWidth: 36 } } });
   let y = (d as any).lastAutoTable.finalY + 12;
   if (y > 245) { d.addPage(); y = 24; }

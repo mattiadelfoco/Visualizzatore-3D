@@ -1,8 +1,8 @@
 /** Come l'app parla col mondo. La demo nel browser sostituisce queste funzioni con le sue. */
 export interface Ambiente {
   chiama(url: string, init: RequestInit): Promise<Response>;
-  /** indirizzo diretto della foto, oppure null se va scaricata con `chiama` */
-  urlFoto(id: number): string | null;
+  /** indirizzo diretto di una foto (`/allegati/3`), oppure null se va scaricata con `chiama` */
+  urlFoto(percorso: string): string | null;
   salva(dati: Blob, nome: string): Promise<void>;
   /** pagine nella barra degli indirizzi (app vera) o solo in memoria (demo) */
   cronologia: boolean;
@@ -13,7 +13,7 @@ export interface Ambiente {
 
 export const ambiente: Ambiente = {
   chiama: (url, init) => fetch(`/api${url}`, { credentials: 'same-origin', ...init }),
-  urlFoto: (id) => `/api/allegati/${id}`,
+  urlFoto: (percorso) => `/api${percorso}`,
   async salva(dati, nome) {
     const file = new File([dati], nome, { type: dati.type });
     // Sul telefono si apre "Condividi" (WhatsApp, mail, File); sul computer si scarica.

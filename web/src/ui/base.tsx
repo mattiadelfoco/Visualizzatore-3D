@@ -31,7 +31,7 @@ export function Avvisi() {
   // Come popover sta sopra anche alle finestre aperte: un errore nascosto dietro la finestra non lo vede nessuno.
   const rif = useRef<HTMLDivElement>(null);
   useEffect(() => { const d = rif.current; if (!d?.showPopover) return; if (d.matches(':popover-open')) d.hidePopover(); if (a) d.showPopover(); }, [a]);
-  return <div ref={rif} popover="manual" className="avvisi" role="status" aria-live="polite">{a && <div key={a.n} className={`avviso avviso-${a.tipo}`}>{a.testo}</div>}</div>;
+  return <div ref={rif} popover="manual" className="avvisi" role="status" aria-live="polite">{a && <div key={a.n} className={`messaggio ${a.tipo}`}>{a.testo}</div>}</div>;
 }
 
 // ---- comandi ----
@@ -90,13 +90,17 @@ export function SceltaMese({ mese, cambia, massimo }: { mese: string; cambia: (m
   );
 }
 
-const STATI: Record<StatoBollettino, [string, string]> = { in_lettura: ['In lettura', 'neutro'], da_completare: ['Da completare', 'giallo'], registrato: ['Nel mensile', 'blu'], approvato: ['Approvato', 'verde'], annullato: ['Annullato', 'neutro'] };
-export const Stato = ({ s }: { s: StatoBollettino }) => <span className={`etichetta ${STATI[s][1]}`}>{STATI[s][0]}</span>;
-export const Etichetta = ({ tono, children }: { tono: 'neutro' | 'giallo' | 'blu' | 'verde' | 'rosa'; children: ReactNode }) => <span className={`etichetta ${tono}`}>{children}</span>;
-
-export function Pallino({ u }: { u: { nome: string; cognome: string; colore: string } }) {
-  return <span className="pallino" style={{ background: u.colore }} aria-hidden>{u.nome[0]}{u.cognome[0]}</span>;
+/** Un punto e il testo: `attesa` è vuoto, `fatto` è pieno, `manca` e `avviso` sono i toni che chiedono di fare qualcosa. */
+export type Tono = 'neutro' | 'attesa' | 'fatto' | 'manca' | 'avviso';
+export const Etichetta = ({ tono, children }: { tono: Tono; children: ReactNode }) => <span className={`etichetta ${tono}`}>{children}</span>;
+const STATI: Record<StatoBollettino, [string, Tono]> = { in_lettura: ['In lettura', 'neutro'], da_completare: ['Da completare', 'manca'], registrato: ['Nel mensile', 'attesa'], approvato: ['Confermato', 'fatto'], annullato: ['Annullato', 'neutro'] };
+/** Le ore registrate contano già nel mensile: il tecnico legge questo, l'ufficio legge che deve ancora confermarle. */
+export function Stato({ s }: { s: StatoBollettino }) {
+  const { ufficio } = useSessione();
+  return <Etichetta tono={STATI[s][1]}>{s === 'registrato' && ufficio ? 'Da confermare' : STATI[s][0]}</Etichetta>;
 }
+
+export const Pallino = ({ u }: { u: { nome: string; cognome: string } }) => <span className="pallino" aria-hidden>{u.nome[0]}{u.cognome[0]}</span>;
 export const Vuoto = ({ children, azione }: { children: ReactNode; azione?: ReactNode }) => <div className="vuoto"><p>{children}</p>{azione}</div>;
 export function Caricamento({ errore }: { errore?: string }) {
   return errore ? <Vuoto>{errore}</Vuoto> : <div className="caricamento" role="status"><LoaderCircle className="gira" aria-hidden /><span className="solo-lettori">Carico…</span></div>;

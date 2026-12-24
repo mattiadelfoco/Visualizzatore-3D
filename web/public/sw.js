@@ -1,5 +1,5 @@
 // Fa aprire l'app anche senza rete (cantine, locali caldaia). I bollettini in attesa stanno in IndexedDB, non qui.
-const APP = 'app-v1', DATI = 'dati-v1';
+const APP = 'app-v2', DATI = 'dati-v2';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(APP).then((c) => c.addAll(['/', '/icona.svg', '/manifest.webmanifest'])).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== APP && x !== DATI).map((x) => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener('message', (e) => { if (e.data === 'esci') e.waitUntil(caches.delete(DATI)); });

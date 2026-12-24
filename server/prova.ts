@@ -106,7 +106,8 @@ export async function datiDiProva(s: Servizi, bol: Bollettini, passwordHash: str
   // Dove hanno pranzato: Luca in cantiere, gli altri un po' ovunque; qualche giorno è rimasto da segnare.
   for (const x of db.all<{ utente_id: number; data: string }>('SELECT utente_id, data FROM voci_ore GROUP BY utente_id, data HAVING sum(minuti) >= 360')) {
     if (x.data === ieri && x.utente_id === mario) continue;
-    db.run('INSERT INTO pranzi (utente_id, data, dove) VALUES (?,?,?)', x.utente_id, x.data, x.utente_id === luca && giornoSettimana(x.data) < 2 ? 'cantiere' : scegli(['cantiere', 'ufficio', 'ufficio', 'ristorante']));
+    const dove = x.utente_id === luca && giornoSettimana(x.data) < 2 ? 'cantiere' : scegli(['cantiere', 'ufficio', 'ufficio', 'ristorante']);
+    db.run('INSERT INTO pranzi (utente_id, data, dove, pagato_da) VALUES (?,?,?,?)', x.utente_id, x.data, dove, dove === 'ristorante' ? scegli(['Ditta', 'Cliente', db.get<{ nome: string }>('SELECT nome FROM utenti WHERE id = ?', x.utente_id)!.nome]) : '');
   }
   s.scriviImpostazione('pranzi', { cantiere: 0, ufficio: 0, ristorante: 20 });
   const limite = aggiungiGiorni(oggi, -3);
@@ -119,20 +120,26 @@ export async function datiDiProva(s: Servizi, bol: Bollettini, passwordHash: str
     const a = await crea(oggi, mario, [samuel], 1, ['08:00', '10:15', 0], LAVORI[0]);
     await crea(oggi, andrea, [], 3, ['08:00', '11:30', 0], LAVORI[1]);
     if (foto[0]) { const chiave = 'prova/0.jpg'; await s.p.file.salva(chiave, foto[0], 'image/jpeg'); db.run("INSERT INTO allegati (bollettino_id, tipo, mime, chiave, sha256, creato_il) VALUES (?, 'bollettino', 'image/jpeg', ?, 'prova', ?)", a, chiave, s.ora()); db.run("UPDATE bollettini SET origine = 'foto' WHERE id = ?", a); }
-    db.run("INSERT INTO voci_ore (utente_id, data, tipo, inizio, fine, minuti, note) VALUES (?, ?, 'magazzino', '07:30', '08:30', 60, 'Carico furgone')", luca, oggi);
+    db.run("INSERT INTO voci_ore (utente_id, data, tipo, inizio, fine, minuti, note, da_confermare) VALUES (?, ?, 'magazzino', '07:30', '08:30', 60, 'Carico furgone', 1)", luca, oggi);
   }
-  const intervento = (d: string, ora: string, durata: number, c: number, tipo: string, descrizione: string, tecnici: number[], extra: { urgente?: number; impianto?: number; commessa?: number } = {}) => {
-    const id = db.run('INSERT INTO interventi (data, ora, durata_min, cliente_id, tipo_lavoro, descrizione, urgente, impianto_id, commessa_id) VALUES (?,?,?,?,?,?,?,?,?)', d, ora, durata, clienti[c].id, tipo, descrizione, extra.urgente ?? 0, extra.impianto ?? null, extra.commessa ?? null).id;
+  const intervento = (d: string, ora: string, durata: number, c: number, tipo: string, descrizione: string, tecnici: number[], extra: { urgente?: number; impianto?: number; commessa?: number; contatto?: string } = {}) => {
+    const id = db.run('INSERT INTO interventi (data, ora, durata_min, cliente_id, tipo_lavoro, descrizione, urgente, impianto_id, commessa_id, contatto) VALUES (?,?,?,?,?,?,?,?,?,?)', d, ora, durata, clienti[c].id, tipo, descrizione, extra.urgente ?? 0, extra.impianto ?? null, extra.commessa ?? null, extra.contatto ?? '').id;
     for (const t of tecnici) db.run('INSERT INTO intervento_tecnici VALUES (?,?)', id, t);
+    return id;
   };
   intervento(oggi, '10:30', 90, 7, 'riparazione', 'Rubinetto cucina che perde e sifone da cambiare', [mario, samuel]);
-  intervento(oggi, '14:00', 120, 5, 'urgenza', 'Perdita dal soffitto del garage, acqua già chiusa', [mario, samuel], { urgente: 1 });
-  intervento(oggi, '09:00', 240, 4, 'cantiere', 'Posa collettori centrale termica', [luca], { commessa: cantiere });
-  intervento(oggi, '14:30', 60, 10, 'manutenzione', 'Controllo annuale caldaia', [andrea]);
+  intervento(oggi, '14:00', 120, 5, 'urgenza', 'Perdita dal soffitto del garage, acqua già chiusa', [mario, samuel], { urgente: 1, contatto: 'Sig. Bernasconi' });
+  intervento(oggi, '09:00', 240, 4, 'cantiere', 'Posa collettori centrale termica', [luca], { commessa: cantiere, contatto: 'Direttore tecnico' });
+  const cambiato = intervento(oggi, '14:30', 60, 10, 'manutenzione', 'Controllo annuale caldaia', [andrea]);
+  // Due cose decise dai tecnici sul posto, che l'ufficio deve ancora confermare.
+  const c10 = CLIENTI[10], prima = { cliente_id: clienti[10].id, cliente: c10[0], cliente_testo: '', indirizzo: clienti[10].indirizzo, contatto: '', telefono: c10[4] };
+  db.run("UPDATE interventi SET indirizzo = 'Via Soldini 25, 6830 Chiasso', contatto = 'Custode', telefono = '079 000 03 11', modifica = ? WHERE id = ?", JSON.stringify({ da: andrea, quando: s.ora(), nuovo: false, nota: 'La caldaia è nella casa dei genitori', prima }), cambiato);
+  const aggiunto = db.run("INSERT INTO interventi (data, ora, cliente_testo, indirizzo, contatto, telefono, tipo_lavoro, descrizione, creato_da, modifica) VALUES (?, '16:30', 'Bar Stazione', 'Piazza Stazione 4, 6500 Bellinzona', 'Al bancone', '091 000 03 12', 'riparazione', 'Mi hanno fermato per strada: scarico lavastoviglie che perde', ?, ?)", oggi, luca, JSON.stringify({ da: luca, quando: s.ora(), nuovo: true, nota: '', prima: null })).id;
+  db.run('INSERT INTO intervento_tecnici VALUES (?,?)', aggiunto, luca);
   const domani = lavorativi[0], dopo = lavorativi[1];
   intervento(domani, '08:00', 240, 4, 'cantiere', 'Collegamento circolatori', [luca], { commessa: cantiere });
   intervento(domani, '09:00', 60, 2, 'manutenzione', 'Manutenzione annuale caldaia', [andrea], { impianto: caldaia });
-  intervento(domani, '08:30', 120, 8, 'riparazione', 'Perdita linea aria e acqua in officina', [mario, samuel]);
+  intervento(domani, '08:30', 120, 8, 'riparazione', 'Perdita linea aria e acqua in officina', [mario, samuel], { contatto: 'Capo officina' });
   intervento(dopo, '08:00', 180, 11, 'installazione', 'Sostituzione due docce spogliatoio', [mario, samuel]);
   intervento(dopo, '15:00', 60, 9, 'sopralluogo', 'Preventivo nuova pompa di calore', []);
 

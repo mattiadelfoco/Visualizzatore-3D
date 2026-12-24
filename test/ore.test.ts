@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { aggiungiGiorni, aggiungiMesi, dataBreve, durata, giorniDelMese, giornoSettimana, leggiOre, oggiInSvizzera, oreDecimali, settimanaIso } from '../shared/date.ts';
 import { festa, FESTE_PARIFICATE, festeDellAnno, pasqua } from '../shared/festivita.ts';
 import { avsValido, calcolaGiorno, calcolaSettimana, controlliMese, formattaAvs, pausaImplicita, pausaMinima, pranzoAtteso, totalizza, vacanzeCcl, type DatiGiorno } from '../shared/ore.ts';
-import { trovaCliente, trovaPersona } from '../shared/nomi.ts';
+import { pranzoSuo, trovaCliente, trovaPersona } from '../shared/nomi.ts';
 import { IMPOSTAZIONI_BASE as IMP } from '../shared/tipi.ts';
 
 const v = (inizio: string | null, fine: string | null, pausa_min = 0, minuti = 0, tipo = 'lavoro' as const, bollettino_id: number | null = 1) => ({ tipo, inizio, fine, pausa_min, minuti, bollettino_id });
@@ -138,6 +138,15 @@ describe('settimana del CCL', () => {
     expect(testi).toContain('ne servono almeno 60 (art. 15 LL)');
     expect(controlliMese([], [settimana([11, 11, 11, 11, 8, 0, 0])], new Map())[0].testo).toContain('Settimana 51 (dal 14.12): 52h, oltre il massimo legale');
     expect([330, 331, 420, 421, 540, 541].map(pausaMinima)).toEqual([0, 15, 15, 30, 30, 60]);
+  });
+});
+
+describe('rimborso del pranzo', () => {
+  const mario = { nome: 'Mario', cognome: 'De Luca' };
+  it('spetta a chi ha pagato', () => {
+    for (const chi of ['', undefined, 'Mario', 'M. de Luca', 'io']) expect(pranzoSuo('ristorante', chi, mario), String(chi)).toBe(true);
+    for (const chi of ['Ditta', 'Cliente', 'Rossi Paolo']) expect(pranzoSuo('ristorante', chi, mario), chi).toBe(false);
+    expect(pranzoSuo('cantiere', '', mario)).toBe(true);
   });
 });
 

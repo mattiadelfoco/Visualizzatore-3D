@@ -1,14 +1,22 @@
 {
+  "id": "/",
   "name": "IdroOre: bollettini e ore",
   "short_name": "IdroOre",
+  "description": "Bollettini, ore, appuntamenti e assenze della ditta.",
   "lang": "it",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#1c2e7a",
-  "theme_color": "#1c2e7a",
+  "background_color": "#17596b",
+  "theme_color": "#ffffff",
+  "categories": ["business", "productivity"],
   "icons": [
     { "src": "/icona-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
-  "shortcuts": [{ "name": "Fotografa un bollettino", "url": "/?foto=1", "icons": [{ "src": "/icona-192.png", "sizes": "192x192" }] }]
+  "shortcuts": [
+    { "name": "Compila un bollettino", "url": "/bollettini/nuovo", "icons": [{ "src": "/icona-192.png", "sizes": "192x192" }] },
+    { "name": "Agenda", "url": "/appuntamenti", "icons": [{ "src": "/icona-192.png", "sizes": "192x192" }] }
+  ]
 }

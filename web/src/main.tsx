@@ -1,14 +1,13 @@
-import '@fontsource/barlow/latin-400.css';
-import '@fontsource/barlow/latin-500.css';
-import '@fontsource/barlow/latin-600.css';
-import '@fontsource/barlow-semi-condensed/latin-400.css';
-import '@fontsource/barlow-semi-condensed/latin-500.css';
-import '@fontsource/barlow-semi-condensed/latin-600.css';
+
+import '@fontsource/figtree/latin-300.css';
+import '@fontsource/figtree/latin-400.css';
+import '@fontsource/figtree/latin-500.css';
 import './stile.css';
 import { createRoot } from 'react-dom/client';
 import { ambiente } from './ambiente.ts';
 import { avviaRotte } from './api.ts';
 import { App } from './app.tsx';
+import { ascoltaInstallazione } from './installa.ts';
 
 // Telefoni con iOS prima di 17.4 non hanno Map.groupBy.
 Map.groupBy ??= function <K, T>(elementi: Iterable<T>, chiave: (x: T, i: number) => K) {
@@ -18,6 +17,7 @@ Map.groupBy ??= function <K, T>(elementi: Iterable<T>, chiave: (x: T, i: number)
   return m;
 };
 
+ascoltaInstallazione();
 avviaRotte();
 createRoot(document.getElementById('app')!).render(<App />);
 if (ambiente.cronologia && 'serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js');

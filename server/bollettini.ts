@@ -188,7 +188,8 @@ export class Bollettini {
     for (const v of d.voci) if (v.minuti > 0) this.db.run('INSERT INTO voci_ore (utente_id, data, tipo, inizio, fine, pausa_min, minuti, bollettino_id) VALUES (?,?,?,?,?,?,?,?)', v.utente_id, d.data, v.tipo, v.inizio, v.fine, v.pausa_min, v.minuti, id);
     // Se il bollettino cambia giorno, il pranzo non resta su un giorno rimasto vuoto.
     if (prima && prima !== d.data) for (const p of persone) this.db.run('DELETE FROM pranzi WHERE utente_id = ? AND data = ? AND NOT EXISTS (SELECT 1 FROM voci_ore v WHERE v.utente_id = pranzi.utente_id AND v.data = pranzi.data)', p.utente_id, prima);
-    for (const p of d.pranzi) if (d.voci.some((v) => v.utente_id === p.utente_id)) this.men.segnaPranzo(p.utente_id, d.data, p.dove, p.pagato_da);
+    // «Nessun pranzo» lo toglie solo chi corregge quel giorno: un bollettino nuovo non cancella il pranzo già segnato a parte.
+    for (const p of d.pranzi) if ((p.dove || prima === d.data) && d.voci.some((v) => v.utente_id === p.utente_id)) this.men.segnaPranzo(p.utente_id, d.data, p.dove, p.pagato_da);
     this.db.run('DELETE FROM materiali WHERE bollettino_id = ?', id);
     for (const m of d.materiali) this.db.run('INSERT INTO materiali (bollettino_id, descrizione, quantita, um, prezzo) VALUES (?,?,?,?,?)', id, m.descrizione, m.quantita, m.um || 'pz', m.prezzo);
   }

@@ -1,7 +1,6 @@
 // La prova online: lo stesso server dell'azienda gira dentro la pagina, con un database in memoria e dati inventati.
 import '@fontsource/caveat/latin-500.css';
-import '@fontsource/barlow/latin-500.css';
-import '@fontsource/barlow-semi-condensed/latin-600.css';
+import '@fontsource/figtree/latin-500.css';
 import avviaSql, { type Database } from 'sql.js/dist/sql-asm.js';
 import { z } from 'zod';
 import { aggiungiGiorni, giornoSettimana } from '../shared/date.ts';

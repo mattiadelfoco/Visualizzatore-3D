@@ -246,6 +246,12 @@ describe('assenze, saldi e pranzi', () => {
     expect((await giorno(mario.id, '2026-12-22')).pranzo).toBe('ufficio');
     expect((await mario.chiama('PUT', '/pranzo', { utente_id: luca.id, data: '2026-12-22', dove: null })).stato).toBe(403);
     expect((await mario.chiama('PUT', '/pranzo', { data: '2026-12-22', dove: 'casa' })).stato).toBe(400);
+    // Un bollettino nuovo che non dice niente del pranzo non lo cancella; chi corregge quel giorno sì.
+    const muto = bollettino({ voci: [voce(mario.id, '17:00', '18:00')], pranzi: [{ utente_id: mario.id, dove: null }] }), idMuto = (await mario.chiama('POST', '/bollettini', muto)).dati.id;
+    expect((await giorno(mario.id, '2026-12-22')).pranzo).toBe('ufficio');
+    await mario.chiama('PUT', `/bollettini/${idMuto}`, muto);
+    expect((await giorno(mario.id, '2026-12-22')).pranzo).toBeNull();
+    await mario.chiama('PUT', '/pranzo', { data: '2026-12-22', dove: 'ufficio' });
     // La foto non cancella quello che la persona ha già segnato.
     p.stato.risposta = lettura({ data: '2026-12-22', pranzo: 'ristorante' });
     await p.carica(mario.chiama);

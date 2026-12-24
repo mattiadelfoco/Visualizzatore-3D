@@ -23,6 +23,12 @@ function simili(a: string, b: string): number {
   return max >= 4 && d <= (max >= 8 ? 2 : 1) ? 1 - d / max : 0;
 }
 
+/** Il pranzo si rimborsa a chi l'ha pagato: se al ristorante ha pagato la ditta, il cliente o un collega, a questa persona non spetta. */
+export function pranzoSuo(dove: string, pagatoDa: string | undefined, u: { nome: string; cognome: string }): boolean {
+  const chi = normalizza(pagatoDa ?? '').split(/\s+/).filter(Boolean), suoi = `io me ${normalizza(u.nome)} ${normalizza(u.cognome)}`.split(/\s+/);
+  return dove !== 'ristorante' || !chi.length || chi.some((p) => suoi.includes(p));
+}
+
 export interface Persona { id: number; nome: string; cognome: string; alias?: string }
 
 function punteggio(scritto: string[], p: Persona): number {
