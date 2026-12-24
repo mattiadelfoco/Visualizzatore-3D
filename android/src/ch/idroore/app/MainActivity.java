@@ -20,6 +20,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -195,6 +196,8 @@ public class MainActivity extends Activity {
         }
         @Override public void onPageStarted(WebView v, String u, Bitmap i) { if (avviso != null) nascondi(); }
         @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame()) nonRaggiungibile(); }
+        /** A PC spento risponde Cloudflare con una sua pagina di errore. */
+        @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) { if (r.isForMainFrame() && e.getStatusCode() >= 500) nonRaggiungibile(); }
     }
 
     private boolean lancia(Intent i) {

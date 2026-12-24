@@ -11,10 +11,12 @@ export async function chiama<T = any>(metodo: string, url: string, corpo?: unkno
   let r: Response;
   try { r = await ambiente.chiama(url, init); } catch { throw new ErroreApi(0, 'Non c’è rete. Riprova quando torna il segnale.'); }
   const json = (r.headers.get('content-type') ?? '').includes('json');
+  // Senza una risposta nostra (JSON) l'errore è di chi sta in mezzo: il PC dell'ufficio è spento o si sta riavviando.
+  if (r.status >= 500 && !json) throw new ErroreApi(0, 'L’ufficio non risponde. Riprova tra poco.');
   if (!r.ok) {
     const d = json ? await r.json().catch(() => ({})) : {};
     if (r.status === 401 && !/^\/(entra|invito)/.test(url)) uscito.forEach((f) => f());
-    throw new ErroreApi(r.status, d.errore ?? 'L’ufficio non risponde: riprova tra poco.', d);
+    throw new ErroreApi(r.status, d.errore ?? 'Non è riuscito: riprova tra poco.', d);
   }
   return (json ? r.json() : r.blob()) as Promise<T>;
 }

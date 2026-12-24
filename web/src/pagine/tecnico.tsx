@@ -21,7 +21,7 @@ export function useScatto(intervento_id: number | null = null) {
   const manda = (gruppi: File[][]) => esegui(async () => {
     let ultimo: { id?: number; giaCaricato?: boolean } | null = null, inCoda = 0;
     for (const g of gruppi) { const r = await spedisci({ utente: s.io.id, tipo: 'foto', titolo: 'Foto di un bollettino', foto: await Promise.all(g.map(preparaFoto)), intervento_id }); if (r) ultimo = r; else inCoda++; }
-    if (inCoda) { avvisa(inCoda === 1 ? 'Non c’è rete: la foto è salva sul telefono e parte da sola.' : `Non c’è rete: ${inCoda} foto sono salve sul telefono e partono da sole.`); return; }
+    if (inCoda) { avvisa(inCoda === 1 ? 'Foto salva sul telefono: parte da sola appena l’ufficio risponde.' : `${inCoda} foto salve sul telefono: partono da sole appena l’ufficio risponde.`); return; }
     if (ultimo?.giaCaricato) avvisa('Questo bollettino era già stato caricato.');
     if (gruppi.length > 1) { avvisa(`${gruppi.length} bollettini caricati`); vai('/bollettini'); } else if (ultimo) vai(`/bollettini/${ultimo.id}`);
   });
@@ -79,9 +79,9 @@ function DaInviare() {
   const s = useSessione(), coda = useCoda();
   if (!coda.length) return null;
   return (
-    <section><div className="titolo-riga"><h2>Aspettano la rete</h2><Bottone tono="testo" onClick={() => void svuota(s.io.id)}><CloudUpload size={18} aria-hidden />Invia adesso</Bottone></div>
+    <section><div className="titolo-riga"><h2>Da inviare</h2><Bottone tono="testo" onClick={() => void svuota(s.io.id)}><CloudUpload size={18} aria-hidden />Invia adesso</Bottone></div>
       <div className="lista">{coda.map((x) => <div key={x.uuid}><span>{x.titolo}{x.errore && <small style={{ display: 'block', color: 'var(--allerta)' }}>Non accettato: {x.errore}</small>}</span>{x.errore && <Bottone tono="testo" onClick={() => void scarta(x.uuid)}>Elimina</Bottone>}</div>)}</div>
-      <p className="tenue" style={{ marginTop: '.5rem' }}>Sono al sicuro su questo telefono e partono da soli appena c’è segnale.</p></section>
+      <p className="tenue" style={{ marginTop: '.5rem' }}>Al sicuro su questo telefono. Parte tutto da solo appena c’è segnale e il PC dell’ufficio è acceso.</p></section>
   );
 }
 

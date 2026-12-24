@@ -66,7 +66,7 @@ export function NuovoBollettino() {
       <ModuloBollettino iniziale={iniziale} nomeCliente={i?.cliente} dataMassima={s.oggi} azione="Registra le ore" digitale salva={async (d, foto, cliente) => {
         const { data } = d as DatiBollettino;
         const r = await spedisci({ utente: s.io.id, tipo: 'bollettino', titolo: `Bollettino ${[cliente, data && `del ${dataBreve(data)}`].filter(Boolean).join(' ')}`, dati: { ...d, origine: s.ufficio ? 'manuale' : 'digitale' }, foto: await Promise.all(foto.map(preparaFoto)) });
-        if (r) { avvisa('Ore registrate nel mensile'); vai(`/bollettini/${r.id}`, true); } else { avvisa('Non c’è rete: il bollettino è salvo sul telefono e parte da solo.'); vai('/', true); }
+        if (r) { avvisa('Ore registrate nel mensile'); vai(`/bollettini/${r.id}`, true); } else { avvisa('Bollettino salvo sul telefono: parte da solo appena l’ufficio risponde.'); vai('/', true); }
       }} />
     </main>
   );
