@@ -117,6 +117,53 @@ class Oggetto:
 
 
 @dataclass
+class Elemento:
+    """Pezzo del catalogo messo al posto di ciò che è stato rilevato.
+
+    Il punto (x, y) è la mezzeria del lato dietro, a filo parete; il modello sporge a sinistra
+    della direzione indicata da `rotazione`.
+    """
+
+    codice: str
+    modello: str  # id nel catalogo
+    nome: str
+    l: float
+    p: float
+    z0: float
+    z1: float
+    x: float
+    y: float
+    rotazione: float  # gradi
+    parete: str | None = None
+    opzioni: dict = field(default_factory=dict)
+    finiture: dict = field(default_factory=dict)  # parte -> materiale scelto dall'utente
+    origine: str | None = None  # codice dell'oggetto o dell'apertura rilevata; None = aggiunto a mano
+    misurato: dict = field(default_factory=dict)  # misure rilevate, prima degli arrotondamenti
+    nominali: list[str] = field(default_factory=list)  # misure portate al valore di commercio
+    stimate: list[str] = field(default_factory=list)  # misure non viste dallo scanner
+    escluso: bool = False
+
+    @property
+    def base(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Direzione della larghezza, direzione della sporgenza e punto di appoggio, in pianta."""
+        a = np.radians(self.rotazione)
+        d = np.array([np.cos(a), np.sin(a)])
+        return d, np.array([-d[1], d[0]]), np.array([self.x, self.y])
+
+    @property
+    def centro(self) -> np.ndarray:
+        _, n, o = self.base
+        return o + n * self.p / 2
+
+    def nel_mondo(self, q) -> np.ndarray:
+        """Punti (N, 2) o (N, 3) dal riferimento del modello a quello della stanza."""
+        q = np.asarray(q, float)
+        d, n, o = self.base
+        xy = o + q[:, :1] * d + q[:, 1:2] * n
+        return xy if q.shape[1] == 2 else np.c_[xy, q[:, 2]]
+
+
+@dataclass
 class Rilievo:
     contorno: list[tuple[float, float]]
     altezza: float
@@ -129,8 +176,17 @@ class Rilievo:
     rumore: float  # scarto tipico dei punti dai piani delle pareti
     avvisi: list[str] = field(default_factory=list)
     allineamento: list[dict] = field(default_factory=list)
+    elementi: list[Elemento] = field(default_factory=list)  # ciò che va nei disegni e nel 3D
+    finiture: dict = field(default_factory=dict)  # pavimento, pareti, rivestimento
     taratura: float = 0.0  # errore di distanza dello scanner, stimato e già corretto
 
     @property
     def volume(self) -> float:
         return self.area * self.altezza
+
+    def parete(self, codice: str | None) -> Parete | None:
+        return next((w for w in self.pareti if w.codice == codice), None)
+
+    @property
+    def visibili(self) -> list[Elemento]:
+        return [e for e in self.elementi if not e.escluso]

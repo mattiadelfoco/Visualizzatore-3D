@@ -1,0 +1,613 @@
+"""Sanitari, rubinetteria e arredo bagno."""
+
+from __future__ import annotations
+
+import numpy as np
+
+from .forme import (Pezzo, a_quota, bordo, cilindro, di, loft, muovi, ovale, pannello, percorso, rett, scatola, tornito, tubo)  # fmt: skip
+
+SEDILE = 0.042  # sedile e coperchio chiusi
+
+
+def _morbido(t, e=2.0):
+    return 1 - (1 - t) ** e
+
+
+# --- Rubinetteria ----------------------------------------------------------------------------
+
+
+def miscelatore(y, z, alto=0.145, sporge=0.115, x=0.0) -> list[Pezzo]:
+    """Monocomando da piano: corpo, bocca curva, leva."""
+    r = 0.0205
+    p = [
+        cilindro("rubinetteria", (x, y, z), (x, y, z + 0.005), r + 0.005),
+        cilindro("rubinetteria", (x, y, z + 0.005), (x, y, z + alto * 0.80), r, 0.0015, 36),
+        cilindro("rubinetteria", (x, y, z + alto * 0.815), (x, y, z + alto * 0.93), r, 0.002, 36),
+    ]
+    b = z + alto * 0.60
+    via = percorso([(x, y + r * 0.6, b), (x, y + sporge, b + 0.012), (x, y + sporge, b - 0.012)], 0.016)
+    p.append(tubo("rubinetteria", via, 0.0115, 20, 0.85))
+    p.append(cilindro("rubinetteria", (x, y + sporge, b - 0.016), (x, y + sporge, b - 0.010), 0.0095))
+    leva = percorso([(x, y - 0.004, z + alto * 0.93), (x, y + 0.012, z + alto * 0.985), (x, y + 0.088, z + alto * 1.0)], 0.014)
+    p.append(tubo("rubinetteria", leva, np.linspace(0.0085, 0.0058, len(leva)), 16, 0.55))
+    return p
+
+
+def miscelatore_alto(y, z, alto=0.30, sporge=0.14, x=0.0) -> list[Pezzo]:
+    p = [cilindro("rubinetteria", (x, y, z), (x, y, z + 0.006), 0.027), cilindro("rubinetteria", (x, y, z + 0.006), (x, y, z + alto * 0.93), 0.021, 0.002, 36)]
+    b = z + alto * 0.84
+    p.append(tubo("rubinetteria", percorso([(x, y + 0.012, b), (x, y + sporge, b + 0.012), (x, y + sporge, b - 0.014)], 0.016), 0.012, 20, 0.85))
+    p.append(tubo("rubinetteria", percorso([(x, y - 0.004, z + alto * 0.93), (x, y + 0.01, z + alto * 0.985), (x, y + 0.085, z + alto)], 0.014), 0.007, 16, 0.55))
+    return p
+
+
+def piletta(x, y, z, r=0.032) -> list[Pezzo]:
+    return [tornito("rubinetteria", [(r, 0), (r, 0.002), (r * 0.93, 0.0035), (r * 0.80, 0.0042), (r * 0.30, 0.0050)], (x, y, z), linee=(2,))]
+
+
+# --- WC e bidet --------------------------------------------------------------------------------
+
+
+def _vaso(l, y0, y1, z0, z1, sospeso, aperto=False, spalla=0.0) -> list[Pezzo]:
+    """Corpo in ceramica dal basso al bordo; se aperto ha il catino (bidet)."""
+    lung = y1 - y0
+    h = z1 - z0
+    r_basso = 0.030 if sospeso else 0.006
+
+    def sez(t, d=0.0):
+        """Anello all'altezza t (0-1), rientrato di d."""
+        g = _morbido(t, 2.6 if sospeso else 1.7)
+        davanti = y0 + lung * ((0.56 + 0.44 * g) if sospeso else (0.78 + 0.22 * g))
+        w = l * ((0.62 + 0.38 * _morbido(t, 2.0)) if sospeso else (0.74 + 0.26 * _morbido(t, 1.6)))
+        return di(w - 2 * d, y0 + (d if y0 > 0 else 0), davanti - d, 0.028, min(w * 0.60, (davanti - y0) * 0.72), 2.15)
+
+    quote = np.linspace(0, 1, 15)
+    anelli = bordo(lambda d: sez(r_basso / h * 0.3, d), z0, r_basso, -1, 5)
+    anelli += [a_quota(sez(t), z0 + h * t) for t in quote if h * t > r_basso * 1.05 and h * (1 - t) > 0.012]
+    cima = bordo(lambda d: sez(1.0, d), z1, 0.007, 1, 4)
+    anelli += cima
+    spigolo = len(anelli) - len(cima) // 2 - 1
+    if not aperto:
+        return [loft("ceramica", anelli)]
+    # Catino: bordo piano, poi parete curva fino allo scarico.
+    piano = 0.135  # spazio dietro per il rubinetto
+
+    def dentro(t):
+        k = 1 - 0.52 * t**2.4
+        c = y0 + piano + (lung - piano - 0.034) * 0.50
+        q = di(l - 0.066, y0 + piano, y1 - 0.034, 0.07, (l - 0.066) * 0.56, 2.1)
+        return (q - [0, c]) * k + [0, c]
+
+    prof = 0.135
+    anelli += bordo(lambda d: _allargato(dentro(0), 0.006 - d), z1, 0.006, 1, 3)[::-1]
+    inizio = len(anelli) - 2
+    for t in np.linspace(0.08, 1, 11):
+        anelli.append(a_quota(dentro(t), z1 - 0.006 - prof * np.sin(t * np.pi / 2) ** 0.9))
+    fondo = anelli[-1].mean(0)
+    return [loft("ceramica", anelli, piega=48), *piletta(0, fondo[1] + 0.0, fondo[2] - 0.001, 0.030)]
+
+
+def _allargato(q, d):
+    """Anello convesso scostato di d verso l'esterno."""
+    t = np.roll(q, -1, 0) - np.roll(q, 1, 0)
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
+    return q + np.c_[t[:, 1], -t[:, 0]] * d
+
+
+def _sedile(l, y0, y1, z) -> list[Pezzo]:
+    """Sedile e coperchio chiusi, avvolgenti."""
+    def s(m):
+        return lambda d: di(l - 2 * m - 2 * d, y0 + m + d, y1 - m - d, 0.030, min(l * 0.60, (y1 - y0) * 0.75), 2.15)
+
+    basso = bordo(s(0.003), z + 0.002, 0.003, -1, 3) + bordo(s(0.003), z + 0.017, 0.003, 1, 3)
+    alto = bordo(s(0.0), z + 0.0195, 0.003, -1, 3) + bordo(s(0.0), z + SEDILE - 0.003, 0.010, 1, 6)
+    ult = alto[-1]
+    c = ult.mean(0)
+    for t in (0.7, 0.35):
+        q = c + (ult - c) * [t, t, 1]
+        q[:, 2] += 0.003 * (1 - t**2)
+        alto.append(q)
+    return [
+        loft("sedile", basso),
+        loft("sedile", alto, piega=50),
+        *(cilindro("rubinetteria", (x - 0.018, y0 - 0.004, z + 0.014), (x + 0.018, y0 - 0.004, z + 0.014), 0.009) for x in (-0.078, 0.078)),
+    ]
+
+
+def wc_sospeso(l, p, z0, z1) -> list[Pezzo]:
+    z = z1 - SEDILE
+    return [*_vaso(l, 0, p - 0.004, z0, z, True), *_sedile(l - 0.004, 0.058, p, z)]
+
+
+def wc_terra(l, p, z0, z1) -> list[Pezzo]:
+    z = z1 - SEDILE
+    return [*_vaso(l, 0, p - 0.004, z0, z, False), *_sedile(l - 0.004, 0.058, p, z)]
+
+
+def wc_monoblocco(l, p, z0, z1, seduta=0.43) -> list[Pezzo]:
+    """WC con cassetta appoggiata; z1 è la cima della cassetta."""
+    z = min(seduta, z1 - 0.2) - SEDILE
+    pc = min(0.165, p * 0.3)
+    w = min(l * 0.99, 0.40)
+
+    def c(d):
+        return di(w - 2 * d, 0.004 + d, pc - d, 0.012, 0.030, 3.2, m=20)
+
+    def coperchio(d):
+        return di(w + 0.010 - 2 * d, 0.002 + d, pc + 0.005 - d, 0.012, 0.032, 3.2, m=20)
+
+    corpo = bordo(c, z - 0.001, 0.004, -1, 3) + bordo(c, z1 - 0.032, 0.003, 1, 3)
+    tappo = bordo(coperchio, z1 - 0.030, 0.003, -1, 3) + bordo(coperchio, z1 - 0.004, 0.010, 1, 5)
+    return [
+        *_vaso(l, 0, p - 0.004, z0, z, False),
+        *_sedile(l - 0.004, pc + 0.022, p, z),
+        loft("ceramica", corpo),
+        loft("ceramica", tappo),
+        cilindro("rubinetteria", (0, pc * 0.5, z1 - 0.005), (0, pc * 0.5, z1), 0.021, 0.0015, 36),
+    ]
+
+
+def bidet_sospeso(l, p, z0, z1) -> list[Pezzo]:
+    """z1 è il bordo della ceramica; il rubinetto sta sopra."""
+    return [*_vaso(l, 0, p, z0, z1, True, aperto=True), *miscelatore(0.068, z1, 0.125, 0.105)]
+
+
+def bidet_terra(l, p, z0, z1) -> list[Pezzo]:
+    return [*_vaso(l, 0, p, z0, z1, False, aperto=True), *miscelatore(0.068, z1, 0.125, 0.105)]
+
+
+def placca(l, p, z0, z1) -> list[Pezzo]:
+    """Placca di scarico a due tasti."""
+    h = z1 - z0
+    m = l * 0.085
+    x = l / 2 - m
+    corpo = pannello("placca", -l / 2, l / 2, 0, p, z0, z1, 0.008, 0.002)
+    tasti = [pannello("placca", a, b, p - 0.001, p + 0.003, z0 + h * 0.17, z1 - h * 0.17, 0.006, 0.0012) for a, b in ((-x, x * 0.28), (x * 0.32, x))]
+    return [corpo, *tasti]
+
+
+# --- Lavabi -------------------------------------------------------------------------------------
+
+
+def _catino_rett(x0, x1, y0, y1, z, prof, r=0.045, passi=10):
+    """Anelli della vasca interna, dal bordo al fondo."""
+    c = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
+    fuori = bordo(lambda d: rett(x0 - 0.005 + d, x1 + 0.005 - d, y0 - 0.005 + d, y1 + 0.005 - d, r + 0.005 - d, 8), z, 0.005, 1, 3)[::-1]
+    base = rett(x0, x1, y0, y1, r, 8)
+    for t in np.linspace(0.06, 1, passi):
+        k = 1 - 0.10 * t - 0.24 * t**7
+        q = (base - c) * k + c
+        fuori.append(a_quota(q, z - 0.005 - prof * (t if t < 0.75 else 0.75 + 0.25 * np.sin((t - 0.75) / 0.25 * np.pi / 2))))
+    ult = fuori[-1]
+    for t in (0.5, 0.14):
+        q = ult.copy()
+        q[:, :2] = c + (ult[:, :2] - c) * t
+        q[:, 2] -= 0.004 * (1 - t)
+        fuori.append(q)
+    return fuori, c
+
+
+def _top_lavabo(l, y0, p, z0, z1, catini, r=0.012, parte="ceramica") -> list[Pezzo]:
+    """Piano in ceramica con uno o due catini integrati. catini: (x centro, larghezza)."""
+    pezzi = []
+    tagli = [-l / 2, *((a[0] + b[0]) / 2 for a, b in zip(catini, catini[1:])), l / 2]
+    for (xc, w), a, b in zip(catini, tagli, tagli[1:]):
+        def s(d, a=a, b=b):
+            # Il raccordo c'è solo sugli angoli esterni.
+            sin, des = a == -l / 2, b == l / 2
+            raggi = (r if des else 1e-4, r if sin else 1e-4, 0.002, 0.002)
+            return rett(a + (d if sin else 0), b - (d if des else 0), y0 + d, p - d, raggi, 8)
+
+        sezioni = bordo(s, z0, 0.003, -1, 3) + bordo(s, z1, 0.005, 1, 4)
+        fondo, c = _catino_rett(xc - w / 2, xc + w / 2, y0 + 0.115, p - 0.040, z1, min(0.105, (z1 - z0) + 0.085))
+        n = len(sezioni)
+        pezzi.append(loft(parte, sezioni + fondo, piega=48, sotto=True))
+        pezzi += piletta(*c, fondo[-1][0, 2] - 0.001)
+        pezzi.append(tornito("rubinetteria", [(0.011, 0), (0.011, 0.002), (0.008, 0.003)], (xc, y0 + 0.1195, z1 - 0.040), (0, 1, 0)))
+    return pezzi
+
+
+def _frontali(l, y, z0, z1, file, colonne, presa="gola", parte="ante") -> list[Pezzo]:
+    """Cassetti o ante con fughe di 3 mm; presa: gola | maniglia | pomolo."""
+    fuori = []
+    fuga, g = 0.003, (0.022 if presa == "gola" else 0.0)
+    hh = (z1 - z0) / file
+    ll = l / colonne
+    for i in range(file):
+        a, b = z0 + i * hh + fuga / 2, z0 + (i + 1) * hh - fuga / 2 - g
+        for j in range(colonne):
+            x0, x1 = -l / 2 + j * ll + fuga / 2, -l / 2 + (j + 1) * ll - fuga / 2
+            fuori.append(pannello(parte, x0, x1, y, y + 0.019, a, b, 0.0, 0.0012))
+            m = (x0 + x1) / 2
+            if presa == "maniglia":
+                w = min(0.16, ll * 0.4)
+                fuori.append(tubo("maniglie", percorso([(m - w / 2, y + 0.018, b - 0.045), (m - w / 2, y + 0.048, b - 0.045), (m + w / 2, y + 0.048, b - 0.045), (m + w / 2, y + 0.018, b - 0.045)], 0.008), 0.005, 12))
+            elif presa == "pomolo":
+                fuori.append(tornito("maniglie", [(0.006, 0), (0.006, 0.012), (0.013, 0.016), (0.014, 0.022), (0.010, 0.026)], (m, y + 0.019, b - 0.05), (0, 1, 0)))
+    return fuori
+
+
+def _mobile(l, p, z0, z1, file=2, colonne=1, presa="gola") -> list[Pezzo]:
+    corpo = scatola("ante", -l / 2, l / 2, 0.0, p - 0.021, z0, z1, 0.0008, 0.0008)
+    if presa == "gola":  # il rientro scuro dietro alle gole
+        corpo = scatola("ante", -l / 2, l / 2, 0.0, p - 0.045, z0, z1, 0.0008, 0.0008)
+        fianchi = [scatola("ante", x, x + 0.018, p - 0.046, p - 0.021, z0, z1, 0.0008, 0.0008) for x in (-l / 2, l / 2 - 0.018)]
+        fondo = scatola("ante", -l / 2, l / 2, p - 0.046, p - 0.021, z0, z0 + 0.018, 0.0008, 0.0008)
+        scuro = scatola("gola", -l / 2 + 0.018, l / 2 - 0.018, p - 0.0455, p - 0.044, z0 + 0.018, z1, 0.0004, 0.0003)
+        return [corpo, *fianchi, fondo, scuro, *_frontali(l, p - 0.020, z0, z1, file, colonne, presa)]
+    return [corpo, *_frontali(l, p - 0.020, z0, z1, file, colonne, presa)]
+
+
+def mobile_lavabo(l, p, z0, z1, cassetti=2) -> list[Pezzo]:
+    """Mobile sospeso con lavabo integrato; z1 è il piano del lavabo."""
+    top = 0.018
+    doppio = l >= 1.15
+    w = min(0.56, l / (2 if doppio else 1) - 0.10)
+    catini = [(-l / 4, w), (l / 4, w)] if doppio else [(0.0, w if l < 0.9 else 0.58)]
+    pezzi = [*_mobile(l - 0.006, p - 0.004, z0, z1 - top, cassetti, 2 if doppio else 1), *_top_lavabo(l, 0, p, z1 - top, z1, catini)]
+    for x, _ in catini:
+        pezzi += miscelatore(0.062, z1, x=x)
+    return pezzi
+
+
+def mobile_ciotola(l, p, z0, z1, ciotola=0.13) -> list[Pezzo]:
+    """Mobile con piano e lavabo da appoggio; z1 è il piano del mobile."""
+    top = 0.040
+    doppio = l >= 1.35
+    d = min(0.42, p - 0.09)
+    pezzi = [*_mobile(l - 0.004, p - 0.002, z0, z1 - top, 2 if z1 - z0 > 0.38 else 1, 2 if doppio else 1), scatola("piano", -l / 2, l / 2, 0, p, z1 - top, z1, 0.003, 0.0015)]
+    for x in ((-l / 4, l / 4) if doppio else (0.0,)):
+        y1 = p - 0.035
+        c = (x, y1 - d / 2)
+        fuori = [(0.60, 0.0), (0.66, 0.002), (0.72, 0.010), (0.83, 0.035), (0.92, 0.070), (0.975, 0.105), (0.99, 0.95 * ciotola), (0.994, ciotola - 0.001)]
+        prof = [(d / 2 * k, z) for k, z in fuori] + [(d / 2 - 0.006, ciotola)]
+        dentro = [(d / 2 - 0.0095, ciotola - 0.002), (d / 2 * 0.93, ciotola * 0.75), (d / 2 * 0.86, ciotola * 0.50), (d / 2 * 0.74, ciotola * 0.27), (d / 2 * 0.55, 0.018), (d / 2 * 0.30, 0.013), (0.03, 0.011)]
+        pezzi.append(tornito("ceramica", prof + dentro, (*c, z1), n=64, linee=(0, 8), piega=55))
+        pezzi += piletta(*c, z1 + 0.011)
+        pezzi += miscelatore_alto(0.052, z1, ciotola + 0.17, max(0.10, c[1] - 0.052 - 0.03), x)
+    return pezzi
+
+
+def lavabo_sospeso(l, p, z0, z1) -> list[Pezzo]:
+    """Lavabo in ceramica con semicolonna."""
+    h = 0.150
+
+    def s(t):
+        k = _morbido(t, 2.4)
+        return di(l * (0.52 + 0.48 * k), 0, p * (0.52 + 0.48 * k), 0.02, min(l * 0.36, p * 0.5), 2.7, m=40)
+
+    anelli = [a_quota(s(t), z1 - h + h * t) for t in np.linspace(0, 0.94, 11)]
+    cima = bordo(lambda d: di(l - 2 * d, 0, p - d, 0.02, min(l * 0.36, p * 0.5), 2.7, m=40), z1, 0.007, 1, 4)
+    n0 = len(anelli) + 2
+    anelli += cima
+    base = di(l - 0.10, 0.125, p - 0.045, 0.06, min(l * 0.34, p * 0.40), 2.5, m=40)
+    c = np.array([0, 0.125 + (p - 0.17) * 0.48])
+    anelli += bordo(lambda d: _allargato(base, 0.006 - d), z1, 0.006, 1, 3)[::-1]
+    n1 = len(anelli) - 2
+    for t in np.linspace(0.08, 1, 11):
+        anelli.append(a_quota((base - c) * (1 - 0.62 * t**2.6) + c, z1 - 0.006 - 0.115 * np.sin(t * np.pi / 2) ** 0.85))
+    pezzi = [loft("ceramica", anelli, piega=50), *piletta(*c, anelli[-1][0, 2] - 0.001), *miscelatore(0.062, z1)]
+    if z0 < z1 - h - 0.06:  # semicolonna o colonna
+        w = min(0.20, l * 0.36)
+        q = [a_quota(di(w * (0.86 + 0.14 * t), 0, 0.215 * (0.80 + 0.20 * t), 0.015, w * 0.5), z) for t, z in zip(np.linspace(0, 1, 6), np.linspace(z0 + 0.012, z1 - h + 0.03, 6))]
+        pezzi.append(loft("ceramica", bordo(lambda d: di(w * 0.86 - 2 * d, 0, 0.172 - d, 0.015, w * 0.43), z0, 0.012, -1, 4)[:-1] + q))
+    return pezzi
+
+
+# --- Vasche e docce --------------------------------------------------------------------------
+
+
+def vasca_incasso(l, p, z0, z1) -> list[Pezzo]:
+    """Vasca rettangolare pannellata."""
+    b = 0.062  # bordo
+
+    def s(d):
+        return rett(-l / 2 + d, l / 2 - d, d * 0.0, p - d, (0.012, 0.012, 0.004, 0.004), 8)
+
+    bordo_basso = 0.045
+    sez = bordo(s, z1 - bordo_basso, 0.003, -1, 2) + bordo(s, z1, 0.007, 1, 4)
+    n = len(sez)
+    x0, x1, y0, y1 = -l / 2 + b + 0.02, l / 2 - b, b, p - b
+    sez += bordo(lambda d: rett(x0 - 0.009 + d, x1 + 0.009 - d, y0 - 0.009 + d, y1 + 0.009 - d, 0.105 - d, 8), z1, 0.009, 1, 4)[::-1]
+    prof = min(0.42, z1 - 0.10)
+    for t in np.linspace(0.05, 1, 14):  # schienale inclinato da un lato
+        k = 0.5 * (1 - np.cos(np.pi * min(t, 1)))
+        piega = max(0, (t - 0.80) / 0.20)
+        cala = z1 - 0.009 - prof * (t if t < 0.80 else 0.80 + 0.20 * np.sin(piega * np.pi / 2))
+        e = 0.055 * (1 - np.cos(piega * np.pi / 2))
+        sez.append(a_quota(rett(x0 + 0.26 * k + e, x1 - 0.075 * t - e, y0 + 0.060 * t + e, y1 - 0.060 * t - e, 0.105, 8), cala))
+    m = len(sez) - 1
+    corpo = loft("ceramica", sez, piega=50, sotto=False)
+    xs = x1 - 0.075 - 0.055 - 0.13
+    pannelli = [
+        pannello("pannello", -l / 2 + 0.004, l / 2 - 0.004, p - 0.022, p - 0.008, z0, z1 - bordo_basso, 0, 0.001),
+        scatola("pannello", -l / 2 + 0.008, -l / 2 + 0.022, 0.0, p - 0.022, z0, z1 - bordo_basso, 0.001, 0.001),
+        scatola("pannello", l / 2 - 0.022, l / 2 - 0.008, 0.0, p - 0.022, z0, z1 - bordo_basso, 0.001, 0.001),
+    ]
+    gruppo = [
+        *piletta(xs, p / 2, sez[m][0, 2] - 0.0005, 0.035),
+        tornito("rubinetteria", [(0.034, 0), (0.034, 0.004), (0.028, 0.008), (0.010, 0.010)], (x1 - 0.016, p / 2, z1 - 0.115), (-1, 0, 0.12)),
+        *bocca_vasca(xs * 0.0 + l * 0.0, z1 + 0.11),
+    ]
+    return [corpo, *pannelli, *gruppo]
+
+
+def bocca_vasca(x, z) -> list[Pezzo]:
+    """Gruppo vasca a parete con doccetta."""
+    p = [cilindro("rubinetteria", (x + s * 0.075, 0, z), (x + s * 0.075, 0.012, z), 0.032) for s in (-1, 1)]
+    p += [cilindro("rubinetteria", (x + s * 0.075, 0.012, z), (x + s * 0.075, 0.055, z), 0.014) for s in (-1, 1)]
+    p.append(cilindro("rubinetteria", (x - 0.115, 0.058, z), (x + 0.115, 0.058, z), 0.021, 0.003))
+    p.append(tubo("rubinetteria", percorso([(x, 0.07, z - 0.012), (x, 0.175, z - 0.016), (x, 0.178, z - 0.040)], 0.018), 0.0125, 18))
+    p.append(tubo("rubinetteria", percorso([(x, 0.060, z + 0.018), (x, 0.066, z + 0.034), (x, 0.125, z + 0.045)], 0.012), 0.006, 14, 0.6))
+    return p
+
+
+def vasca_libera(l, p, z0, z1) -> list[Pezzo]:
+    """Vasca freestanding ovale."""
+    def s(k, rientro=0.0):
+        return ovale(l * k[0] - 2 * rientro, p / 2 - p * k[1] / 2 + rientro, p / 2 + p * k[1] / 2 - rientro, 2.5, 88)
+
+    h = z1 - z0
+    fuori = bordo(lambda d: s((0.80, 0.74), d), z0, 0.012, -1, 4)
+    for t in np.linspace(0.06, 0.96, 12):
+        fuori.append(a_quota(s((0.80 + 0.20 * t**1.8, 0.74 + 0.26 * t**1.6)), z0 + h * t))
+    cima = bordo(lambda d: s((1, 1), d), z1, 0.010, 1, 5)
+    n = len(fuori) + 3
+    fuori += cima
+    prof = min(0.44, h - 0.10)
+    for t in np.linspace(0.0, 1, 14):
+        k = 0.022 + 0.10 * t + 0.16 * max(0, (t - 0.72) / 0.28) ** 2
+        fuori.append(a_quota(ovale(l - 2 * k * 1.25, k, p - k, 2.5, 88), z1 - 0.004 - prof * np.sin(t * np.pi / 2) ** 1.05))
+    return [loft("ceramica", fuori, piega=55), *piletta(0, p / 2, z1 - 0.004 - prof - 0.0005, 0.035)]
+
+
+def piatto_doccia(l, p, z0, z1) -> list[Pezzo]:
+    """Piatto rettangolare con bordo e pendenza verso la piletta."""
+    h = max(z1 - z0, 0.012)
+
+    def s(d):
+        return rett(-l / 2 + d, l / 2 - d, d, p - d, 0.006, 5)
+
+    b = 0.035
+    sez = bordo(s, z0, 0.002, -1, 2) + bordo(s, z1, 0.004, 1, 3)
+    n = len(sez)
+    giu = min(0.012, h * 0.45)
+    sez += [a_quota(rett(-l / 2 + b, l / 2 - b, b, p - b, 0.03, 5), z1), a_quota(rett(-l / 2 + b + 0.018, l / 2 - b - 0.018, b + 0.018, p - b - 0.018, 0.045, 5), z1 - giu * 0.55)]
+    lungo = l >= p
+    c = np.array([0, p * 0.5])
+    dren = rett(-0.06, 0.06, c[1] - 0.06, c[1] + 0.06, 0.012, 5) if lungo else rett(-0.06, 0.06, p * 0.5 - 0.06, p * 0.5 + 0.06, 0.012, 5)
+    sez.append(a_quota(dren, z1 - giu))
+    griglia = scatola("rubinetteria", -0.058, 0.058, c[1] - 0.058, c[1] + 0.058, z1 - giu - 0.001, z1 - giu + 0.0025, 0.010, 0.001)
+    return [loft("piatto", sez, piega=60), griglia]
+
+
+def piatto_angolare(l, p, z0, z1) -> list[Pezzo]:
+    """Piatto semicircolare da angolo: lo spigolo retto è dietro a sinistra."""
+    r = min(0.55, 0.62 * min(l, p))
+
+    def s(d):
+        return rett(-l / 2 + d, l / 2 - d, d, p - d, (r - d, 0.004, 0.004, 0.004), 22)
+
+    giu = min(0.012, (z1 - z0) * 0.45)
+    sez = bordo(s, z0, 0.002, -1, 2) + bordo(s, z1, 0.004, 1, 3)
+    n = len(sez)
+    sez += [a_quota(s(0.04), z1), a_quota(s(0.06), z1 - giu * 0.6)]
+    c = np.array([-l * 0.02, p * 0.48])
+    q = s(0.06)
+    sez.append(a_quota((q - c) * 0.12 + c, z1 - giu))
+    return [loft("piatto", sez, piega=60), tornito("rubinetteria", [(0.055, 0), (0.055, 0.003), (0.045, 0.0045)], (*c, z1 - giu))]
+
+
+def lastra(l, p, z0, z1) -> list[Pezzo]:
+    """Parete fissa in vetro da 8 mm con profilo a muro; l è la lunghezza."""
+    m = p / 2
+    return [
+        scatola("vetro", -l / 2 + 0.012, l / 2, m - 0.004, m + 0.004, z0 + 0.006, z1, 0.001, 0.0008),
+        scatola("profili", -l / 2, -l / 2 + 0.025, m - 0.010, m + 0.010, z0, z1, 0.0015, 0.001),
+        scatola("profili", -l / 2 + 0.025, l / 2, m - 0.008, m + 0.008, z0, z0 + 0.010, 0.001, 0.001),
+    ]
+
+
+def box_doccia(l, p, z0, z1, lati="fronte", apre="destra") -> list[Pezzo]:
+    """Cabina in vetro sul filo del piatto. lati: quali sono chiusi dal vetro (gli altri sono muro)."""
+    chiusi = lati.split("+")
+    s, a = 0.014, 0.022
+    pezzi = []
+
+    def parete(x0, x1, y, giro_porta):
+        porta = min(0.70, (x1 - x0) * 0.58) if giro_porta else 0
+        xm = (x1 - porta) if apre == "destra" else (x0 + porta)
+        fisso = (x0, xm) if apre == "destra" else (xm, x1)
+        mobile = (xm, x1) if apre == "destra" else (x0, xm)
+        fuori = [scatola("vetro", fisso[0] + 0.006, fisso[1] - 0.002, y - 0.004, y + 0.004, z0 + 0.012, z1, 0.0008, 0.0006)]
+        if porta:
+            fuori.append(scatola("vetro", mobile[0] + 0.002, mobile[1] - 0.010, y - 0.004, y + 0.004, z0 + 0.014, z1 - 0.004, 0.0008, 0.0006))
+            xh = mobile[0] + 0.055 if apre == "destra" else mobile[1] - 0.055
+            for v in (-1, 1):
+                fuori.append(tubo("profili", percorso([(xh, y + v * 0.003, 1.00), (xh, y + v * 0.040, 1.00), (xh, y + v * 0.040, 1.22), (xh, y + v * 0.003, 1.22)], 0.012), 0.0065, 14))
+        fuori += [scatola("profili", x - a / 2, x + a / 2, y - 0.011, y + 0.011, z0, z1, 0.002, 0.001) for x in (x0 + a / 2, x1 - a / 2)]
+        fuori.append(scatola("profili", x0 + a, x1 - a, y - 0.008, y + 0.008, z0, z0 + 0.012, 0.001, 0.001))
+        return fuori
+
+    porta_su = "fronte" if "fronte" in chiusi else chiusi[0]
+    if "fronte" in chiusi:
+        pezzi += parete(-l / 2 + s * 0.3, l / 2 - s * 0.3, p - s, porta_su == "fronte")
+    for lato, x, giro in (("sinistra", -l / 2 + s, 90), ("destra", l / 2 - s, 90)):
+        if lato in chiusi:
+            q = parete(0.0, p - (s if "fronte" in chiusi else 0) - 0.002, 0.0, porta_su == lato)
+            pezzi += muovi(q, (x, 0, 0), giro)
+    return pezzi
+
+
+def colonna_doccia(l, p, z0, z1, soffione=None) -> list[Pezzo]:
+    """Asta con miscelatore, soffione e doccetta. z0: miscelatore, z1: soffione."""
+    y = 0.062
+    d = min(l, 0.25) if soffione is None else soffione
+    zm = max(z0 + 0.05, z1 - 1.10)
+    cima = z1 + 0.055
+    braccio = max(p - d / 2, 0.18)
+    pezzi = [
+        tubo("rubinetteria", percorso([(0, y, zm + 0.02), (0, y, cima), (0, braccio, cima), (0, braccio, z1 + 0.012)], 0.045, 10), 0.011, 20),
+        tornito("rubinetteria", [(0.012, 0.030), (0.016, 0.018), (d / 2 - 0.004, 0.010), (d / 2, 0.006), (d / 2, 0.002), (d / 2 - 0.003, 0.0)][::-1], (0, braccio, z1), n=64, linee=(2,), piega=50),
+        cilindro("rubinetteria", (-0.150, y, zm), (0.150, y, zm), 0.023, 0.004, 36),
+        cilindro("rubinetteria", (-0.182, y, zm), (-0.153, y, zm), 0.024, 0.004, 36),
+        cilindro("rubinetteria", (0.153, y, zm), (0.182, y, zm), 0.024, 0.004, 36),
+        cilindro("rubinetteria", (0, 0, cima - 0.12), (0, y, cima - 0.12), 0.009),
+        cilindro("rubinetteria", (0, 0, cima - 0.12), (0, 0.006, cima - 0.12), 0.024),
+    ]
+    for s in (-1, 1):
+        pezzi += [cilindro("rubinetteria", (s * 0.075, 0, zm), (s * 0.075, 0.010, zm), 0.033), cilindro("rubinetteria", (s * 0.075, 0.010, zm), (s * 0.075, y, zm), 0.013)]
+    zs = zm + 0.52  # supporto e doccetta
+    pezzi += [
+        cilindro("rubinetteria", (0, y - 0.018, zs), (0, y + 0.045, zs + 0.006), 0.016),
+        tubo("rubinetteria", percorso([(0, y + 0.036, zs - 0.10), (0, y + 0.050, zs + 0.06), (0, y + 0.072, zs + 0.13)], 0.08), 0.0115, 16),
+        tornito("rubinetteria", [(0.052, 0), (0.055, 0.004), (0.054, 0.012), (0.030, 0.022)], (0, y + 0.100, zs + 0.130), (0, -0.80, 0.60), n=40, linee=(1,)),
+    ]
+    t = np.linspace(0, 1, 26)
+    flex = np.c_[0.050 * np.sin(np.pi * t) ** 2, y + 0.030 - 0.006 * np.cos(np.pi * t), (zs - 0.10) * (1 - t) + (zm - 0.02) * t - 0.34 * np.sin(np.pi * t)]
+    pezzi.append(tubo("flessibile", flex, 0.0070, 12))
+    return pezzi
+
+
+def soffione(l, p, z0, z1) -> list[Pezzo]:
+    """Soffione tondo con braccio a parete."""
+    d = min(l, p * 0.7)
+    y = p - d / 2
+    return [
+        tornito("rubinetteria", [(d / 2 - 0.003, 0), (d / 2, 0.002), (d / 2, 0.006), (d / 2 - 0.004, 0.010), (0.016, 0.018), (0.012, 0.030)], (0, y, z0), n=64, linee=(1,), piega=50),
+        tubo("rubinetteria", percorso([(0, 0, z1 - 0.012), (0, y, z1 - 0.012), (0, y, z0 + 0.02)], 0.04, 8), 0.0105, 18),
+        cilindro("rubinetteria", (0, 0, z1 - 0.012), (0, 0.006, z1 - 0.012), 0.028),
+    ]
+
+
+# --- Riscaldamento, elettrodomestici, accessori ---------------------------------------------
+
+
+def termoarredo(l, p, z0, z1) -> list[Pezzo]:
+    """Scaldasalviette a tubi curvi con spazi per gli asciugamani."""
+    r = 0.0115
+    y = max(p - 0.028, 0.035)
+    m = 0.016
+    pezzi = [scatola("smalto", s * (l / 2 - m) - 0.015, s * (l / 2 - m) + 0.015, y - 0.020, y + 0.016, z0, z1, 0.008, 0.004) for s in (-1, 1)]
+    passo = 0.0385
+    n = max(4, int((z1 - z0 - 0.06) / passo))
+    salti = {int(n * 0.30), int(n * 0.30) + 1, int(n * 0.62), int(n * 0.62) + 1, int(n * 0.86), int(n * 0.86) + 1}
+    x = np.linspace(-l / 2 + m, l / 2 - m, 13)
+    for i in range(n + 1):
+        if i in salti:
+            continue
+        z = z0 + 0.03 + i * (z1 - z0 - 0.06) / n
+        via = np.c_[x, y + 0.004 + (p - r - y - 0.004) * (1 - (2 * x / l) ** 2) ** 0.8, np.full(len(x), z)]
+        pezzi.append(tubo("smalto", via, r, 14))
+    for sx in (-1, 1):
+        for z in (z0 + 0.12, z1 - 0.12):
+            pezzi.append(cilindro("smalto", (sx * (l / 2 - m), 0, z), (sx * (l / 2 - m), y - 0.018, z), 0.011))
+    return pezzi
+
+
+def radiatore(l, p, z0, z1) -> list[Pezzo]:
+    """Radiatore tubolare a elementi."""
+    n = max(3, round(l / 0.046))
+    pezzi, passo = [], l / n
+    r = 0.0125
+    file = 3 if p > 0.09 else 2
+    ys = np.linspace(0.035 + r, p - r - 0.002, file)
+    for i in range(n):
+        x = -l / 2 + (i + 0.5) * passo
+        for y in ys:
+            pezzi.append(cilindro("smalto", (x, y, z0 + 0.03), (x, y, z1 - 0.03), r, 0.001, 14))
+        for z in (z0 + 0.026, z1 - 0.026):
+            pezzi.append(scatola("smalto", x - passo * 0.46, x + passo * 0.46, ys[0] - r - 0.002, ys[-1] + r + 0.002, z - 0.026, z + 0.026, 0.010, 0.006))
+    pezzi.append(cilindro("rubinetteria", (l / 2, ys[0], z0 + 0.026), (l / 2 + 0.05, ys[0], z0 + 0.026), 0.013))
+    return pezzi
+
+
+def lavatrice(l, p, z0, z1, asciugatrice=False) -> list[Pezzo]:
+    f = p - 0.030  # filo del mantello; l'oblò sporge
+    z0c = z0 + 0.012
+    h = z1 - z0c
+    zc = z0c + h * 0.47
+    R = min(0.235, l * 0.40)
+    pezzi = [
+        scatola("elettrodomestico", -l / 2, l / 2, 0.012, f - 0.012, z0c, z1 - 0.022, 0.012, 0.003),
+        scatola("elettrodomestico", -l / 2, l / 2, 0.005, f, z1 - 0.020, z1, 0.010, 0.004),
+        pannello("elettrodomestico", -l / 2, l / 2, f - 0.012, f, z0c + 0.085, z1 - 0.155, 0.006, 0.0025),
+        pannello("elettrodomestico", -l / 2, l / 2, f - 0.012, f - 0.003, z0c, z0c + 0.080, 0.006, 0.002),
+        pannello("elettrodomestico", -l / 2, l / 2, f - 0.012, f + 0.003, z1 - 0.150, z1 - 0.024, 0.006, 0.0025),
+        tornito("cornice_oblo", [(R, 0), (R, 0.010), (R - 0.010, 0.022), (R - 0.045, 0.024), (R - 0.060, 0.016), (R - 0.064, 0.004)], (0, f - 0.001, zc), (0, 1, 0), n=72, linee=(1, 3), piega=50),
+        tornito("oblo", [(R - 0.055, 0.0), (R - 0.060, 0.010), (R - 0.080, 0.020), (R * 0.45, 0.028), (R * 0.12, 0.030)], (0, f - 0.001, zc), (0, 1, 0), n=72, piega=60),
+        pannello("elettrodomestico", -l / 2 + 0.022, -l / 2 + 0.185, f + 0.002, f + 0.006, z1 - 0.130, z1 - 0.045, 0.006, 0.0015),
+        pannello("display", l / 2 - 0.215, l / 2 - 0.040, f + 0.002, f + 0.0045, z1 - 0.115, z1 - 0.060, 0.004, 0.001),
+        tornito("manopola", [(0.030, 0), (0.029, 0.018), (0.026, 0.021)], (0.0, f + 0.003, z1 - 0.087), (0, 1, 0), n=40, linee=(1,)),
+    ]
+    a = np.radians(np.linspace(-22, 22, 9))
+    pezzi.append(tubo("cornice_oblo", np.c_[-(R - 0.022) * np.cos(a), np.full(9, f + 0.026), zc + (R - 0.022) * np.sin(a)], 0.009, 12, 0.7))
+    pezzi += [cilindro("gomma", (sx * (l / 2 - 0.05), y, z0), (sx * (l / 2 - 0.05), y, z0c + 0.001), 0.020) for sx in (-1, 1) for y in (0.06, f - 0.06)]
+    return pezzi
+
+
+def specchio(l, p, z0, z1, tondo=False) -> list[Pezzo]:
+    """Specchio con sottile bordo lucidato."""
+    p = max(p, 0.006)
+    if tondo:
+        r, c = min(l, z1 - z0) / 2, (0, 0, (z0 + z1) / 2)
+        return [tornito("bordo_specchio", [(r, 0), (r, p - 0.001)], c, (0, 1, 0), n=80), tornito("specchio", [(r, 0), (r, 0.0008), (r - 0.001, 0.001)], (0, p - 0.001, c[2]), (0, 1, 0), n=80, linee=(1,))]
+    return [pannello("bordo_specchio", -l / 2, l / 2, 0, p - 0.001, z0, z1, 0.002, 0.0005), pannello("specchio", -l / 2 + 0.0008, l / 2 - 0.0008, p - 0.001, p, z0 + 0.0008, z1 - 0.0008, 0.002, 0.0004)]
+
+
+def specchio_contenitore(l, p, z0, z1) -> list[Pezzo]:
+    ante = 2 if l < 1.0 else 3
+    w = l / ante
+    corpo = [scatola("ante", -l / 2, l / 2, 0, p - 0.022, z0, z1, 0.001, 0.0008)]
+    return corpo + [pannello("specchio", -l / 2 + i * w + 0.0015, -l / 2 + (i + 1) * w - 0.0015, p - 0.021, p, z0 - 0.004, z1, 0, 0.0008) for i in range(ante)]
+
+
+def pensile(l, p, z0, z1) -> list[Pezzo]:
+    ante = max(1, round(l / 0.45))
+    return [scatola("ante", -l / 2, l / 2, 0, p - 0.021, z0, z1, 0.001, 0.0008), *_frontali(l, p - 0.020, z0, z1, 1, ante, "nessuna")]
+
+
+def colonna_mobile(l, p, z0, z1) -> list[Pezzo]:
+    """Colonna contenitore."""
+    meta = z0 + (z1 - z0) * 0.56
+    return [scatola("ante", -l / 2, l / 2, 0, p - 0.021, z0, z1, 0.001, 0.0008), *_frontali(l, p - 0.020, z0, meta, 1, 1, "nessuna"), *_frontali(l, p - 0.020, meta, z1, 1, 1, "nessuna")]
+
+
+def mensola(l, p, z0, z1) -> list[Pezzo]:
+    return [scatola("piano", -l / 2, l / 2, 0, p, z0, z1, 0.002, 0.0015)]
+
+
+def portasalviette(l, p, z0, z1) -> list[Pezzo]:
+    z, y = (z0 + z1) / 2, p - 0.010
+    pezzi = [tubo("rubinetteria", percorso([(-l / 2 + 0.02, 0, z), (-l / 2 + 0.02, y, z), (l / 2 - 0.02, y, z), (l / 2 - 0.02, 0, z)], 0.012), 0.008, 16)]
+    return pezzi + [cilindro("rubinetteria", (s * (l / 2 - 0.02), 0, z), (s * (l / 2 - 0.02), 0.008, z), 0.020) for s in (-1, 1)]
+
+
+def portarotolo(l, p, z0, z1) -> list[Pezzo]:
+    z = z1 - 0.03
+    r = 0.052
+    y = p - r - 0.002
+    return [
+        cilindro("rubinetteria", (-l / 2 + 0.02, 0, z), (-l / 2 + 0.02, 0.008, z), 0.020),
+        tubo("rubinetteria", percorso([(-l / 2 + 0.02, 0, z), (-l / 2 + 0.02, y, z), (l / 2, y, z)], 0.012), 0.007, 14),
+        tornito("carta", [(0.021, 0), (r, 0), (r, 0.10), (0.021, 0.10)], (-l / 2 + 0.035, y, z - 0.014), (1, 0, 0), n=48, linee=(1, 2)),
+    ]
+
+
+def scaldabagno(l, p, z0, z1) -> list[Pezzo]:
+    r = min(l, p) / 2
+    y = p - r
+    h = z1 - z0
+    prof = [(r * 0.55, 0), (r * 0.85, 0.010), (r * 0.97, 0.030), (r, 0.055), (r, h - 0.055), (r * 0.97, h - 0.030), (r * 0.85, h - 0.010), (r * 0.55, h)]
+    return [
+        tornito("elettrodomestico", prof, (0, y, z0), n=64, linee=(3, 4)),
+        *(cilindro("rubinetteria", (s * 0.05, y, z0 - 0.045), (s * 0.05, y, z0 + 0.004), 0.010) for s in (-1, 1)),
+        tornito("manopola", [(0.020, 0), (0.018, 0.012)], (0, y + r * 0.45, z0 + 0.012), (0, 0.6, -0.8)),
+        scatola("elettrodomestico", -0.12, 0.12, 0, max(y - r * 0.8, 0.02), z1 - h * 0.25, z1 - h * 0.25 + 0.04, 0.002),
+    ]
+
+
+def estrattore(l, p, z0, z1) -> list[Pezzo]:
+    r = min(l, z1 - z0) / 2 * 0.72
+    zc = (z0 + z1) / 2
+    return [pannello("plastica", -l / 2, l / 2, 0, p * 0.6, z0, z1, 0.012, 0.003), tornito("plastica", [(r, 0), (r, p * 0.35), (r - 0.006, p * 0.4)], (0, p * 0.6, zc), (0, 1, 0), linee=(1,))]

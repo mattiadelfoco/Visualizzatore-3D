@@ -15,7 +15,7 @@ from shapely.geometry import Polygon
 from .assestamento import assesta
 from .geometria import direzione_dominante, leviga, mat4, normali, riduci, rot_z, scarta_riflessi, stima_rumore
 from .linee import Visibilita
-from .modello import Apertura, ErroreRilievo, Oggetto, Parete, Prisma, Rilievo, Scansione
+from .modello import Apertura, Elemento, ErroreRilievo, Oggetto, Parete, Prisma, Rilievo, Scansione
 from .oggetti import nome_da_forma, numera, trova_oggetti
 from .registrazione import unisci
 from .stanza import (
@@ -219,4 +219,5 @@ def carica_json(percorso: Path) -> Rilievo:
 
     pareti = [crea(Parete, w, aperture=[crea(Apertura, a) for a in w["aperture"]]) for w in d["pareti"]]
     oggetti = [crea(Oggetto, o, prismi=[crea(Prisma, q) for q in o["prismi"]]) for o in d["oggetti"]]
-    return crea(Rilievo, d, pareti=pareti, oggetti=oggetti)
+    elementi = [crea(Elemento, x) for x in d.get("elementi", [])]
+    return crea(Rilievo, d, pareti=pareti, oggetti=oggetti, elementi=elementi)
