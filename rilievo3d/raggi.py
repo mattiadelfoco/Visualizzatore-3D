@@ -1,0 +1,358 @@
+"""Rifinitura delle misure sui singoli raggi dello scanner.
+
+Ripulire la nuvola aiuta a riconoscere gli oggetti, ma ne arrotonda e ne stringe i bordi. Le misure
+finali si prendono quindi dai ritorni originali: per ogni raggio si calcola la distanza che avrebbe
+letto se la stanza fosse fatta come il modello, e si correggono misure e forma finché le distanze
+previste e quelle lette coincidono. Contano anche i raggi che passano accanto all'oggetto e finiscono
+sul muro: sono loro a dire con precisione dove l'oggetto finisce.
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from . import catalogo
+from .catalogo.forme import SAGOMA, sagomato
+from .linee import rasterizza
+from .modello import Elemento, Rilievo
+
+TAGLIO = 3.0  # oltre tre scarti tipici un raggio conta sempre meno
+FORMA = 0.003  # il modello di catalogo non è mai identico all'oggetto vero, metri
+MARGINE = 0.07
+
+# Di quanto le misure possono allontanarsi dal valore di partenza (scarto tipico, metri).
+GIOCO = {"u": 0.02, "l": 0.02, "p": 0.02, "z0": 0.012, "z1": 0.015}
+# Di quanto si prova a muovere ogni misura, giro per giro: prima si cerca in largo con pochi raggi, poi si affina con tutti.
+LARGHI = (0.012, 0.010, 0.008, 0.007, 0.006, 0.005)
+FINI = (0.004, 0.003, 0.003, 0.002, 0.002, 0.0015)
+LIBERTA = 0.05  # la sagoma rilevata si scosta dal catalogo di qualche punto percentuale
+SALTA = {"placca", "vano", "porta", "porta_scorrevole", "finestra", "box_doccia", "colonna_doccia", "trave", "ingombro", "specchio", "specchio_contenitore"}
+
+
+@dataclass
+class Fascio:
+    """I raggi che guardano verso l'elemento, nel riferimento dell'elemento."""
+
+    o: np.ndarray  # (N, 3) origini
+    d: np.ndarray  # (N, 3) direzioni
+    r: np.ndarray  # (N,) distanze lette
+    sigma: np.ndarray  # (N,) rumore della ripresa
+    sfondo: np.ndarray  # (N,) distanza che si leggerebbe senza l'elemento
+
+    def sfoltito(self, quanti) -> "Fascio":
+        if len(self.r) <= quanti:
+            return self
+        k = np.random.default_rng(0).choice(len(self.r), quanti, replace=False)
+        return Fascio(self.o[k], self.d[k], self.r[k], self.sigma[k], self.sfondo[k])
+
+
+def _colpiti(v, f, o, d):
+    """Distanza a cui ogni raggio incontra il reticolo (inf se lo manca) e triangolo colpito."""
+    try:
+        from embreex import rtcore_scene
+        from embreex.mesh_construction import TriangleMesh
+    except ImportError:
+        return _colpiti_senza_embree(v, f, o, d)
+    scena = rtcore_scene.EmbreeScene()
+    TriangleMesh(scena, v[f].astype(np.float32))
+    k = scena.run(o.astype(np.float32), d.astype(np.float32))
+    t = np.full(len(d), np.inf)
+    ok = k >= 0
+    a, b, c = (v[f[k[ok], i]] for i in range(3))
+    n = np.cross(b - a, c - a)
+    giu = np.einsum("ij,ij->i", n, d[ok])
+    t[ok] = np.where(np.abs(giu) > 1e-15, np.einsum("ij,ij->i", n, a - o[ok]) / np.where(np.abs(giu) > 1e-15, giu, 1), np.inf)
+    return t, k
+
+
+def _colpiti_senza_embree(v, f, o, d, passo=0.0014):
+    """Lo stesso risultato, più lentamente, disegnando il reticolo visto da ogni posizione dello scanner."""
+    t, k = np.full(len(d), np.inf), np.full(len(d), -1)
+    for centro in np.unique(o, axis=0):
+        qui = np.flatnonzero((o == centro).all(1))
+        z = d[qui].mean(0)
+        z /= np.linalg.norm(z)
+        a = np.cross([0, 0, 1.0], z) if abs(z[2]) < 0.95 else np.cross([1.0, 0, 0], z)
+        a /= np.linalg.norm(a)
+        assi = np.array([a, np.cross(z, a), z])
+        dd = d[qui] @ assi.T
+        qui, dd = qui[dd[:, 2] > 0.1], dd[dd[:, 2] > 0.1]
+        uv = dd[:, :2] / dd[:, 2:]
+        lo = uv.min(0)
+        nc, nr = ((uv.max(0) - lo) / passo).astype(int) + 2
+        q = (v - centro) @ assi.T
+        buoni = np.flatnonzero((q[:, 2] > 0.06)[f].all(1))
+        zz = np.maximum(q[:, 2], 1e-3)
+        _, quale = rasterizza(np.c_[q[:, 0] / zz, q[:, 1] / zz, -1 / zz], f[buoni], lo[0], lo[1], nr, nc, passo)
+        j = quale[((uv[:, 1] - lo[1]) / passo).astype(int) * nc + ((uv[:, 0] - lo[0]) / passo).astype(int)]
+        qui, j = qui[j >= 0], buoni[j[j >= 0]]
+        a, b, c = (v[f[j, i]] for i in range(3))
+        n = np.cross(b - a, c - a)
+        giu = np.einsum("ij,ij->i", n, d[qui])
+        t[qui] = np.where(np.abs(giu) > 1e-15, np.einsum("ij,ij->i", n, a - centro) / np.where(np.abs(giu) > 1e-15, giu, 1), np.inf)
+        k[qui] = j
+    return t, k
+
+
+def _locali(x: Elemento):
+    d, n, o = x.base
+    m = np.array([[*d, 0], [*n, 0], [0, 0, 1.0]])
+    return m, np.array([*o, 0.0])
+
+
+class Raggi:
+    """Tutti i raggi del rilievo, con le distanze lette davvero."""
+
+    def __init__(self, e, massimo=1_500_000):
+        self.r: Rilievo = e.rilievo
+        self.riprese = []
+        rng = np.random.default_rng(0)
+        for s in e.scansioni:
+            if s.origine is None:
+                continue
+            p = s.grezzi if s.grezzi is not None else s.punti
+            if len(p) > massimo:
+                p = p[np.sort(rng.choice(len(p), massimo, replace=False))]
+            d = np.asarray(p, float) - s.origine
+            r = np.linalg.norm(d, axis=1)
+            ok = r > 0.05
+            self.riprese.append((np.asarray(s.origine, float), (d[ok] / r[ok, None]), r[ok], max(s.rumore, 0.0015)))
+
+    def guscio(self, o, d):
+        """Distanza di pareti, pavimento e soffitto lungo i raggi."""
+        t = np.full(len(d), np.inf)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            for z in (0.0, self.r.altezza):
+                k = (z - o[2]) / d[:, 2]
+                t = np.where((k > 0.05) & (k < t), k, t)
+            for w in self.r.pareti:
+                n = w.normale_interna
+                giu = d[:, :2] @ n
+                k = ((np.array(w.a) - o[:2]) @ n) / giu
+                u = (o[:2] + d[:, :2] * k[:, None] - w.a) @ w.direzione
+                ok = (giu < 0) & (k > 0.05) & (k < t) & (u > -0.01) & (u < w.lunghezza + 0.01)
+                for a in w.aperture:  # nel vano di porte e finestre il raggio va più lontano
+                    if a.tipo != "specchio":
+                        z = o[2] + d[:, 2] * k
+                        ok &= ~((u > a.u0) & (u < a.u1) & (z > a.z0) & (z < a.z1))
+                t = np.where(ok, k, t)
+        return t
+
+    def verso(self, x: Elemento, scatola, altri, massimo=24_000) -> Fascio | None:
+        """I raggi che passano per la scatola attorno all'elemento."""
+        m, base = _locali(x)
+        lo, hi = np.array(scatola[0], float), np.array(scatola[1], float)
+        lo[1] = max(lo[1], 0.0)
+        fuori = []
+        for o, d, r, sigma in self.riprese:
+            o_ = m @ (o - base)
+            dd = d @ m.T
+            with np.errstate(divide="ignore", invalid="ignore"):
+                t0, t1 = (lo - o_) / dd, (hi - o_) / dd
+            entra, esce = np.minimum(t0, t1).max(1), np.maximum(t0, t1).min(1)
+            k = np.flatnonzero((esce > np.maximum(entra, 0.0)))
+            quota = massimo // max(len(self.riprese), 1)
+            if len(k) > quota:
+                k = np.random.default_rng(len(fuori)).choice(k, quota, replace=False)
+            if len(k):
+                fuori.append((np.repeat(o_[None], len(k), 0), dd[k], r[k], np.full(len(k), sigma), self.guscio(o, d[k])))
+        if not fuori:
+            return None
+        fascio = Fascio(*(np.concatenate(y) for y in zip(*fuori)))
+        if altri:
+            n = np.cumsum([0, *(len(v) for v, _ in altri)])
+            t, _ = _colpiti(np.vstack([v for v, _ in altri]), np.vstack([f + k for (_, f), k in zip(altri, n)]), fascio.o, fascio.d)
+            fascio.sfondo = np.minimum(fascio.sfondo, np.where(t > 0.02, t, np.inf))
+        return fascio
+
+
+MISURE = ("u", "l", "p", "z0", "z1")
+PIEGHE = tuple(f"s{k}" for k in range(SAGOMA))
+
+
+class Forma:
+    """Il modello di catalogo come funzione delle sue misure e della sua sagoma."""
+
+    def __init__(self, modello, fisse, qualita=0.7):
+        self.modello, self.fisse, self.qualita = modello, {k: o for k, o in fisse.items() if k != "sagoma"}, qualita
+        self.chiave = self.pezzi = self.piano = None
+
+    def ingombro(self, v):
+        """Larghezza e sporgenza vere del corpo con la sagoma applicata, in rapporto a quelle del modello."""
+        c = [v[k] for k in PIEGHE]
+        self.reticolo(v)
+        a, b = ([p.v for p in sagomato(self.pezzi, c, s) if p.parte in ("ceramica", "sedile")] for s in (True, False))
+        a, b = np.vstack(a), np.vstack(b)
+        return np.abs(b[:, 0]).max() / np.abs(a[:, 0]).max(), b[:, 1].max() / a[:, 1].max()
+
+    def attorno(self, v, liberi, limiti):
+        """Da qui in poi il modello varia in proporzione alle misure: vale vicino a v, ma è molto più veloce."""
+        self.piano = None
+        base, f = self.reticolo(v)
+        self.liberi = list(liberi)
+        moti = np.zeros((len(liberi), base.size))
+        for j, k in enumerate(liberi):
+            lo, hi = limiti.get(k, (-1e9, 1e9))
+            dx = 0.004 if k in GIOCO else 0.02 if k in PIEGHE else 0.05 * (hi - lo)
+            su, giu = {**v, k: min(v[k] + dx, hi)}, {**v, k: max(v[k] - dx, lo)}
+            a, b = self.reticolo(su)[0], self.reticolo(giu)[0]
+            if a.shape == b.shape == base.shape and su[k] > giu[k]:
+                moti[j] = ((a - b) / (su[k] - giu[k])).ravel()
+        self.piano = (np.array([v[k] for k in liberi]), base, f, moti)
+
+    def reticolo(self, v):
+        if self.piano is not None:
+            v0, base, f, moti = self.piano
+            return base + ((np.array([v[k] for k in self.liberi]) - v0) @ moti).reshape(base.shape), f
+        chiave = tuple((k, a) for k, a in v.items() if k != "u" and k not in PIEGHE)
+        if chiave != self.chiave:  # muovere solo la sagoma non richiede di ricostruire il modello
+            forma = {k: a for k, a in chiave if k not in MISURE}
+            self.pezzi = catalogo.crea(self.modello, v["l"], v["p"], v["z0"], v["z1"], {**self.fisse, **forma}, self.qualita)
+            self.chiave = chiave
+        pezzi = sagomato(self.pezzi, [v[k] for k in PIEGHE], False) if PIEGHE[0] in v else self.pezzi
+        n = np.cumsum([0, *(len(p.v) for p in pezzi)])
+        return np.vstack([p.v for p in pezzi]) + [v["u"], 0, 0], np.vstack([p.f + k for p, k in zip(pezzi, n)])
+
+
+def _di(x: Elemento, qualita=0.3):
+    """Reticolo di un elemento com'è, nel suo riferimento."""
+    pezzi = catalogo.geometria(x.modello, x.l, x.p, x.z0, x.z1, x.opzioni, qualita)
+    n = np.cumsum([0, *(len(p.v) for p in pezzi)])
+    return np.vstack([p.v for p in pezzi]), np.vstack([p.f + k for p, k in zip(pezzi, n)])
+
+
+class Confronto:
+    """Quanto le distanze lette si scostano da quelle che il modello farebbe leggere."""
+
+    def __init__(self, forma: Forma, fascio: Fascio):
+        self.forma, self.fascio, self.sigma = forma, fascio, None
+        self.forza = min(1.0, 2500 / len(fascio.r))  # raggi vicini sbagliano insieme: valgono meno del loro numero
+
+    def pesa(self, v):
+        """Scarto atteso di ogni raggio: il rumore più il poco che il modello non sa della forma vera."""
+        q = self.fascio
+        vv, ff = self.forma.reticolo(v)
+        t, k = _colpiti(vv, ff, q.o, q.d)
+        cos = np.ones(len(t))
+        ok = np.isfinite(t) & (k >= 0)
+        a, b, c = (vv[ff[k[ok], i]] for i in range(3))
+        n = np.cross(b - a, c - a)
+        cos[ok] = np.clip(np.abs(np.einsum("ij,ij->i", n, q.d[ok])) / np.maximum(np.linalg.norm(n, axis=1), 1e-20), 0.08, 1)
+        self.sigma = np.sqrt(q.sigma**2 + (FORMA / cos) ** 2)
+
+    def scarti(self, v):
+        q = self.fascio
+        t = np.minimum(_colpiti(*self.forma.reticolo(v), q.o, q.d)[0], q.sfondo)
+        y = np.where(np.isfinite(t), (q.r - t) / self.sigma, 0.0).clip(-50, 50)
+        return y / np.sqrt(1 + (y / TAGLIO) ** 2)
+
+    def regola(self, v, liberi, largo, limiti, attesi, passi):
+        """Minimi quadrati smorzati; restituisce misure, calo dello scarto e incertezza di ogni parametro."""
+        largo = np.array([largo[k] for k in liberi])
+
+        def costo(f, w):
+            return self.forza * (f @ f) + (((np.array([w[k] - attesi[k] for k in liberi])) / largo) ** 2).sum()
+
+        freno, h = 1e-2, np.eye(len(liberi))
+        self.forma.piano = None
+        self.pesa(v)
+        for giro, passo in enumerate(passi):
+            if giro % 3 == 0:
+                self.forma.attorno(v, liberi, limiti)
+                f0 = self.scarti(v)
+                c0 = costo(f0, v)
+            jac = np.zeros((len(f0), len(liberi)))
+            for j, k in enumerate(liberi):
+                lo, hi = limiti.get(k, (-1e9, 1e9))
+                dx = passo if k in GIOCO else passo * 4 if k in PIEGHE else passo * 12 * (hi - lo)
+                su, giu = {**v, k: min(v[k] + dx, hi)}, {**v, k: max(v[k] - dx, lo)}
+                if su[k] - giu[k] > 1e-9:
+                    jac[:, j] = (self.scarti(su) - self.scarti(giu)) / (su[k] - giu[k])
+            h = self.forza * jac.T @ jac + np.diag(1 / largo**2)
+            g = -self.forza * jac.T @ f0 + np.array([attesi[k] - v[k] for k in liberi]) / largo**2
+            calo = 0.0
+            for _ in range(5):
+                s = np.linalg.solve(h + freno * np.diag(np.diag(h)), g).clip(-0.8 * largo, 0.8 * largo)
+                nuovo = {**v, **{k: float(np.clip(v[k] + dx, *limiti.get(k, (-1e9, 1e9)))) for k, dx in zip(liberi, s)}}
+                f1 = self.scarti(nuovo)
+                c1 = costo(f1, nuovo)
+                if c1 < c0:
+                    for lungo in (2.0, 4.0, 8.0):  # finché migliora si va più lontano nella stessa direzione
+                        oltre = {**v, **{k: float(np.clip(v[k] + lungo * dx, *limiti.get(k, (-1e9, 1e9)))) for k, dx in zip(liberi, s)}}
+                        f2 = self.scarti(oltre)
+                        c2 = costo(f2, oltre)
+                        if c2 >= c1:
+                            break
+                        nuovo, f1, c1 = oltre, f2, c2
+                    calo = (c0 - c1) / c0
+                    v, f0, c0, freno = nuovo, f1, c1, max(freno / 5, 1e-4)
+                    break
+                freno *= 6
+        self.forma.piano = None
+        return v, dict(zip(liberi, np.sqrt(np.diag(np.linalg.inv(h)))))
+
+
+def rifinisci(x: Elemento, raggi: Raggi, elementi: list[Elemento]) -> tuple[Elemento, float]:
+    """L'elemento con misure e forma corrette sui raggi, e di quanto è calato lo scarto (0 = invariato)."""
+    m = catalogo.modello(x.modello)
+    v = {"u": 0.0, "l": x.l, "p": x.p, "z0": x.z0, "z1": x.z1}
+    v.update({k: float(np.clip(x.opzioni.get(k, t), a, b)) for k, (a, t, b) in m.forma.items()})
+    fisse = {k: o for k, o in x.opzioni.items() if k not in m.forma}
+    misure = ["u", "l", "p", "z1"] + (["z0"] if x.z0 > 0.02 else [])
+    attesi = {**{k: v[k] for k in misure}, **{k: 0.5 * (v[k] + m.forma[k][1]) for k in m.forma}, **dict.fromkeys(PIEGHE, 0.0)}
+    largo = {**GIOCO, **{k: (b - a) / 2.5 for k, (a, _, b) in m.forma.items()}, **dict.fromkeys(PIEGHE, LIBERTA)}
+    limiti = {"l": (m.l[0], m.l[2]), "p": (m.p[0], m.p[2]), **{k: (a, b) for k, (a, _, b) in m.forma.items()}, **dict.fromkeys(PIEGHE, (-0.4, 0.4))}
+    forma = Forma(x.modello, fisse)
+    vert, _ = forma.reticolo(v)
+    lo, hi = vert.min(0) - MARGINE, vert.max(0) + MARGINE
+    lo[2] = max(lo[2], 0.0)
+
+    mio, base = _locali(x)
+    altri = []
+    for y in elementi:
+        if y is x or y.escluso or y.modello == "vano" or np.hypot(*(np.array(y.centro)[:2] - np.array(x.centro)[:2])) > 2.5:
+            continue
+        w, g = _di(y)
+        a, b = _locali(y)
+        altri.append(((w @ a + b - base) @ mio.T, g))
+    fascio = raggi.verso(x, (lo, hi), altri)
+    if fascio is None or len(fascio.r) < 400:
+        return x, 0.0
+
+    prova = Confronto(forma, fascio)
+    prova.pesa(v)
+    prima = float((prova.scarti(v) ** 2).sum())
+    tutte = misure + list(m.forma)
+    v, _ = prova.regola(v, tutte, largo, limiti, attesi, LARGHI)
+    if m.sagoma:
+        v.update(dict.fromkeys(PIEGHE, 0.0))
+        tutte += PIEGHE
+        v, _ = prova.regola(v, tutte, largo, limiti, attesi, LARGHI)
+    v, sd = prova.regola(v, tutte, largo, limiti, attesi, FINI)
+    calo = 1 - float((prova.scarti(v) ** 2).sum()) / prima
+    if calo < 0.001:
+        return x, 0.0
+    if PIEGHE[0] in v:  # le misure dichiarate sono quelle della sagoma rilevata
+        kl, kp = forma.ingombro(v)
+        v["l"], v["p"] = v["l"] * kl, v["p"] * kp
+    opzioni = {**fisse, **{k: round(v[k], 4) for k in m.forma}}
+    if PIEGHE[0] in v:
+        opzioni["sagoma"] = [round(v[k], 4) for k in PIEGHE]
+    d = x.base[0]
+    fuori = replace(x, l=v["l"], p=v["p"], z0=v["z0"], z1=v["z1"], x=float(x.x + d[0] * v["u"]), y=float(x.y + d[1] * v["u"]), opzioni=opzioni)
+    fuori.incertezza = {k: round(float(np.hypot(sd[k], 0.001)), 4) for k in ("l", "p", "z0", "z1") if k in sd}
+    return fuori, float(calo)
+
+
+def rifinisci_tutti(e, elementi: list[Elemento]) -> list[Elemento]:
+    """Ogni elemento sui propri raggi; i vicini contano come sfondo già noto."""
+    raggi = Raggi(e)
+    if not raggi.riprese:
+        return elementi
+    quali = [i for i, x in enumerate(elementi) if x.modello not in SALTA and not x.escluso]
+    with ThreadPoolExecutor(4) as gruppo:
+        nuovi = dict(zip(quali, gruppo.map(lambda i: rifinisci(elementi[i], raggi, elementi)[0], quali)))
+    return [nuovi.get(i, x) for i, x in enumerate(elementi)]

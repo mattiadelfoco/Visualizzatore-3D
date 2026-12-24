@@ -174,11 +174,10 @@ def rasterizza(q, f, a0, b0, nr, nc, px, indici=True):
             if not indici:
                 np.minimum.at(prof, cella, zz)
                 continue
-            ordine = np.lexsort((zz, cella))
-            cc, primo = np.unique(cella[ordine], return_index=True)
-            primo = ordine[primo]
-            meglio = zz[primo] < prof[cc]
-            prof[cc[meglio]], quale[cc[meglio]] = zz[primo][meglio], t[primo][meglio]
+            meglio = zz < prof[cella]
+            zz, cella, t = zz[meglio], cella[meglio], t[meglio]
+            ordine = np.argsort(-zz)  # il più vicino si scrive per ultimo
+            prof[cella[ordine]], quale[cella[ordine]] = zz[ordine], t[ordine]
     return prof, quale
 
 

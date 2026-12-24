@@ -7,6 +7,7 @@ muro (0 = filo parete), z quota dal pavimento. Le facce guardano verso l'esterno
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -14,22 +15,21 @@ from ezdxf.math.triangulation import mapbox_earcut_2d
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
-_finezza = 1.0
+_finezza: ContextVar[float] = ContextVar("finezza", default=1.0)  # una per thread: i calcoli in parallelo non si disturbano
 
 
 @contextmanager
 def finezza(valore: float):
     """Quante suddivisioni usano le curve: 1 per il rendering, meno per il DWG."""
-    global _finezza
-    prima, _finezza = _finezza, valore
+    prima = _finezza.set(valore)
     try:
         yield
     finally:
-        _finezza = prima
+        _finezza.reset(prima)
 
 
 def _n(quanti: int, minimo: int = 2) -> int:
-    return max(minimo, round(quanti * _finezza))
+    return max(minimo, round(quanti * _finezza.get()))
 
 
 @dataclass
@@ -97,6 +97,54 @@ def ovale(w, y0, y1, pot=2.0, n=64):
 
 class Vivo(np.ndarray):
     """Anello a metà di uno spigolo smussato: nei disegni 2D diventa una linea."""
+
+
+# --- Sagoma rilevata: ritocco morbido e simmetrico che porta il modello sulla forma vera ---------
+
+NODI_QUOTA = (0.0, 0.35, 0.70, 1.0)  # dal basso al bordo
+NODI_FONDO = (0.0, 0.35, 0.70, 1.0)  # dal muro al davanti
+SAGOMA = len(NODI_QUOTA) * (len(NODI_FONDO) + 2)  # quanti numeri servono
+
+
+def _peso(t, nodi):
+    """Pesi (N, nodi) di un'interpolazione senza spigoli."""
+    t = np.clip(t, 0, 1)
+    k = np.clip(np.searchsorted(nodi, t, side="right") - 1, 0, len(nodi) - 2)
+    n = np.asarray(nodi)
+    s = (t - n[k]) / (n[k + 1] - n[k])
+    s = s * s * (3 - 2 * s)
+    w = np.zeros((len(t), len(nodi)))
+    w[np.arange(len(t)), k] = 1 - s
+    w[np.arange(len(t)), k + 1] = s
+    return w
+
+
+def sagomato(pezzi, coeff, stesso_ingombro=True) -> list[Pezzo]:
+    """Allarga o stringe il corpo in ceramica quota per quota; di norma l'ingombro in pianta non cambia.
+
+    I primi coefficienti regolano la larghezza (quota × distanza dal muro), gli altri la sporgenza
+    (quota × mezzeria o fianchi). Zero lascia il modello com'è.
+    """
+    c = np.asarray(coeff, float)
+    corpo = next((p for p in pezzi if p.parte == "ceramica"), None)
+    if corpo is None or not c.any():
+        return list(pezzi)
+    lo, hi = corpo.v.min(0), corpo.v.max(0)
+    nq, nf = len(NODI_QUOTA), len(NODI_FONDO)
+    largo, lungo = c[: nq * nf].reshape(nq, nf), c[nq * nf :].reshape(nq, 2)
+    mossi = [p.parte == "sedile" or (p.parte == "ceramica" and p.v[:, 2].min() < hi[2] - 0.003) for p in pezzi]
+
+    def sposta(v):
+        h = _peso((v[:, 2] - lo[2]) / (hi[2] - lo[2]), NODI_QUOTA)
+        y = _peso(v[:, 1] / hi[1], NODI_FONDO)
+        fianco = np.clip(np.abs(v[:, 0]) / hi[0], 0, 1) ** 2
+        return np.c_[v[:, 0] * (1 + np.einsum("ij,ik,jk->i", h, y, largo)), v[:, 1] * (1 + (h @ lungo[:, 0]) + (h @ lungo[:, 1]) * fianco), v[:, 2]]
+
+    nuovi = [sposta(p.v) if m else p.v for p, m in zip(pezzi, mossi)]
+    prima = np.vstack([p.v for p, m in zip(pezzi, mossi) if m])
+    dopo = np.vstack([v for v, m in zip(nuovi, mossi) if m])
+    k = np.array([np.abs(prima[:, 0]).max() / np.abs(dopo[:, 0]).max(), prima[:, 1].max() / dopo[:, 1].max(), 1.0]) if stesso_ingombro else np.ones(3)
+    return [Pezzo(p.parte, v * k, p.f, [sposta(q) * k for q in p.linee], p.piega) if m else p for p, v, m in zip(pezzi, nuovi, mossi)]
 
 
 def a_quota(anello, z):

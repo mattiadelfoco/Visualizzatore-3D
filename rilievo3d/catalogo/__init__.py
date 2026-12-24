@@ -13,7 +13,7 @@ from functools import lru_cache
 import numpy as np
 
 from . import arredi, bagno, serramenti
-from .forme import Pezzo, finezza
+from .forme import SAGOMA, Pezzo, finezza, sagomato
 
 # parte del modello -> materiale di partenza
 PARTI = {
@@ -81,6 +81,11 @@ class Modello:
     file: str | None = None  # per i modelli aggiunti dall'utente
     forma: dict = field(default_factory=dict)  # nome -> (minimo, abituale, massimo): regolati sui punti misurati
 
+    @property
+    def sagoma(self) -> bool:
+        """I sanitari in ceramica prendono la sagoma rilevata (opzione "sagoma", vedi forme.sagomato)."""
+        return self.id.startswith(("wc_", "bidet_", "lavabo_"))
+
 
 def _passi(a, b, passo):
     return tuple(round(a + i * passo, 4) for i in range(int(round((b - a) / passo)) + 1))
@@ -90,9 +95,9 @@ _B, _C, _A, _S = bagno, arredi, arredi, serramenti
 _50 = _passi(0.5, 2.0, 0.05)
 _100 = _passi(0.6, 2.4, 0.10)
 _ELENCO = [
-    Modello("wc_sospeso", "WC sospeso", "Sanitari", _B.wc_sospeso, (0.32, 0.36, 0.42), (0.44, 0.53, 0.72), 0.08, 0.43, opzioni={"coperchio": ("chiuso", "alzato")}, forma={**_B.FORMA_VASO, **_B.FORMA_CATINO}),
-    Modello("wc_terra", "WC a terra", "Sanitari", _B.wc_terra, (0.32, 0.36, 0.42), (0.44, 0.54, 0.72), 0.0, 0.43, opzioni={"coperchio": ("chiuso", "alzato")}, forma={**_B.FORMA_TERRA, **_B.FORMA_CATINO}),
-    Modello("wc_monoblocco", "WC con cassetta", "Sanitari", _B.wc_monoblocco, (0.32, 0.37, 0.45), (0.56, 0.66, 0.76), 0.0, 0.82, opzioni={"coperchio": ("chiuso", "alzato")}, forma={**_B.FORMA_TERRA, **_B.FORMA_CATINO, "seduta": (0.37, 0.43, 0.50), "cassetta": (0.11, 0.165, 0.24)}),
+    Modello("wc_sospeso", "WC sospeso", "Sanitari", _B.wc_sospeso, (0.32, 0.36, 0.42), (0.44, 0.53, 0.72), 0.08, 0.43, opzioni={"coperchio": ("chiuso", "alzato")}, forma={**_B.FORMA_VASO, **_B.FORMA_CATINO, **_B.FORMA_SEDILE}),
+    Modello("wc_terra", "WC a terra", "Sanitari", _B.wc_terra, (0.32, 0.36, 0.42), (0.44, 0.54, 0.72), 0.0, 0.43, opzioni={"coperchio": ("chiuso", "alzato")}, forma={**_B.FORMA_TERRA, **_B.FORMA_CATINO, **_B.FORMA_SEDILE}),
+    Modello("wc_monoblocco", "WC con cassetta", "Sanitari", _B.wc_monoblocco, (0.32, 0.37, 0.45), (0.56, 0.66, 0.76), 0.0, 0.82, opzioni={"coperchio": ("chiuso", "alzato")}, forma={**_B.FORMA_TERRA, **_B.FORMA_CATINO, **_B.FORMA_SEDILE, "seduta": (0.37, 0.43, 0.50), "cassetta": (0.11, 0.165, 0.24)}),
     Modello("bidet_sospeso", "Bidet sospeso", "Sanitari", _B.bidet_sospeso, (0.32, 0.36, 0.42), (0.44, 0.53, 0.62), 0.08, 0.40, forma=_B.FORMA_BIDET),
     Modello("bidet_terra", "Bidet a terra", "Sanitari", _B.bidet_terra, (0.32, 0.36, 0.42), (0.44, 0.54, 0.62), 0.0, 0.40, forma=_B.FORMA_BIDET_TERRA),
     Modello("placca", "Placca di scarico", "Sanitari", _B.placca, (0.18, 0.245, 0.30), (0.008, 0.012, 0.03), 0.93, 1.095),
@@ -161,8 +166,11 @@ def modello(nome: str) -> Modello:
 @lru_cache(maxsize=256)
 def _geometria(nome, l, p, z0, z1, opzioni, qualita) -> tuple[Pezzo, ...]:
     m = modello(nome)
+    opz = dict(opzioni)
+    sagoma = opz.pop("sagoma", None)
     with finezza(qualita):
-        return tuple(m.crea(l, p, z0, z1, **dict(opzioni)))
+        pezzi = m.crea(l, p, z0, z1, **opz)
+    return tuple(pezzi if sagoma is None else sagomato(pezzi, sagoma))
 
 
 def crea(nome: str, l, p, z0, z1, opzioni: dict, qualita=1.0) -> tuple[Pezzo, ...]:
@@ -176,6 +184,8 @@ def geometria(nome: str, l, p, z0, z1, opzioni: dict | None = None, qualita=1.0)
     """Pezzi del modello alle misure date, nel suo riferimento (vedi forme)."""
     m = modello(nome)
     buone = {k: v for k, v in (opzioni or {}).items() if k in m.opzioni or k == "muro" and m.ambiente == "serramenti"}
+    if m.sagoma and len((opzioni or {}).get("sagoma") or ()) == SAGOMA:
+        buone["sagoma"] = tuple(round(float(np.clip(v, -0.5, 0.5)), 4) for v in opzioni["sagoma"])
     for k, v in (opzioni or {}).items():
         if k in m.forma:
             buone[k] = round(float(np.clip(v, m.forma[k][0], m.forma[k][2])), 4)

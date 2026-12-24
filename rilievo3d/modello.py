@@ -21,13 +21,15 @@ class Scansione:
     colori: np.ndarray | None = None  # (N, 3) uint8
     scartati: np.ndarray | None = None  # ritorni isolati: riflessi, ma anche vetri
     rumore: float = 0.0  # scarto tipico del singolo punto, misurato sulla nuvola originale
+    grezzi: np.ndarray | None = None  # (N, 3) float32: ogni ritorno com'è uscito dallo scanner, se `punti` è stato ripulito
 
     def trasformata(self, m: np.ndarray) -> "Scansione":
         """Applica una matrice 4x4."""
         r, t = m[:3, :3], m[:3, 3]
         o = None if self.origine is None else r @ self.origine + t
         dubbi = None if self.scartati is None else self.scartati @ r.T + t
-        return Scansione(self.nome, self.punti @ r.T + t, o, self.colori, dubbi, self.rumore)
+        grezzi = None if self.grezzi is None else self.grezzi @ r.T.astype(np.float32) + t.astype(np.float32)
+        return Scansione(self.nome, self.punti @ r.T + t, o, self.colori, dubbi, self.rumore, grezzi)
 
 
 @dataclass
@@ -142,6 +144,7 @@ class Elemento:
     nominali: list[str] = field(default_factory=list)  # misure portate al valore di commercio
     stimate: list[str] = field(default_factory=list)  # misure non viste dallo scanner
     escluso: bool = False
+    incertezza: dict = field(default_factory=dict)  # misura -> scarto tipico atteso, metri
 
     @property
     def base(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

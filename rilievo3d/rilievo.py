@@ -53,7 +53,7 @@ def _prepara(s: Scansione, correzione: float, massimo=6_000_000) -> Scansione:
     buoni = s.punti[ok]
     rumore = stima_rumore(buoni)
     if rumore > RUMORE_ALTO:  # sensori come l'L2: prima si ripulisce la nuvola
-        return Scansione(s.nome, leviga(buoni, rumore), s.origine, None, s.punti[~ok], rumore)
+        return Scansione(s.nome, leviga(buoni, rumore), s.origine, None, s.punti[~ok], rumore, s.punti.astype(np.float32))
     return Scansione(s.nome, buoni, s.origine, None if s.colori is None else s.colori[ok], s.punti[~ok], rumore)
 
 

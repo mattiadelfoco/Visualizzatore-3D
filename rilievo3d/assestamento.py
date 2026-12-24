@@ -233,5 +233,6 @@ def allunga(s: Scansione, delta: float) -> Scansione:
         d = p - s.origine
         return s.origine + d * (1 + delta / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 0.05))
 
-    return Scansione(s.nome, sposta(s.punti), s.origine, s.colori, sposta(s.scartati), s.rumore)
+    grezzi = None if s.grezzi is None else sposta(s.grezzi).astype(np.float32)
+    return Scansione(s.nome, sposta(s.punti), s.origine, s.colori, sposta(s.scartati), s.rumore, grezzi)
 
