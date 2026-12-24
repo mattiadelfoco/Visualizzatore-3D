@@ -64,9 +64,55 @@ def _vicini(p, o, pl: Piano, altezza, soglia, rng, massimo=6000):
     return k[buoni], raggio[buoni]
 
 
+def _riquadri(p, o, pl: Piano, altezza, soglia, lato=0.12, minimo=5):
+    """Un punto per ogni riquadro del piano: quello con lo scarto mediano.
+
+    I punti vicini non sono misure indipendenti e le zone riprese da vicino ne hanno moltissimi:
+    così ogni pezzo di parete dà una misura sola, tanto più affidabile quanto più è ripreso fitto e di fronte.
+    Restituisce indici, direzioni dei raggi e peso.
+    """
+    d = p @ pl.n - pl.c
+    ok = np.abs(d) < soglia
+    if pl.asse is not None:
+        t, v = (p - pl.a) @ pl.asse, p[:, 2]
+        ok &= (t > 0.05) & (t < pl.lungo - 0.05) & (v > 0.12) & (v < altezza - 0.08)
+    else:
+        t, v = p[:, 0], p[:, 1]
+    k = np.flatnonzero(ok)
+    raggio = p[k] - o
+    raggio /= np.maximum(np.linalg.norm(raggio, axis=1, keepdims=True), 1e-9)
+    buoni = np.abs(raggio @ pl.n) > 0.2  # di striscio il raggio sbaglia molto di più
+    k, raggio = k[buoni], raggio[buoni]
+    if len(k) < 50:
+        return k[:0], raggio[:0], np.zeros(0)
+    celle = np.floor(t[k] / lato).astype(np.int64) * 100_003 + np.floor(v[k] / lato).astype(np.int64)
+    ordine = np.lexsort((d[k], celle))
+    _, inizio, n = np.unique(celle[ordine], return_index=True, return_counts=True)
+    pieni = n >= minimo
+    scelti = ordine[inizio[pieni] + n[pieni] // 2]
+    return k[scelti], raggio[scelti], n[pieni].astype(float)
+
+
+def discordanza(scansioni, piani, altezza, soglia=0.045) -> float:
+    """Di quanto le riprese discordano fra loro sugli stessi piani (metri): zero se combaciano."""
+    scarti = []
+    for pl in piani:
+        medie = []
+        for s in scansioni:
+            if s.origine is None:
+                continue
+            k, _, _ = _riquadri(s.punti, s.origine, pl, altezza, soglia)
+            if len(k) >= 8:
+                medie.append(float(np.median(s.punti[k] @ pl.n - pl.c)))
+        if len(medie) > 1:
+            scarti.append(np.ptp(medie))
+    return float(np.sqrt(np.mean(np.square(scarti)))) if scarti else 0.0
+
+
 def assesta(scansioni: list[Scansione], contorno, altezza, soffitto: bool, taratura=True):
     """Riprese aggiustate, correzione della distanza (metri) e sua incertezza."""
     piani = _piani(contorno, altezza, soffitto)
+    fissi = _piani(contorno, altezza, soffitto)
     con = [i for i, s in enumerate(scansioni) if s.origine is not None]
     if len(piani) < 4 or not con:
         return scansioni, 0.0, None
@@ -96,9 +142,11 @@ def assesta(scansioni: list[Scansione], contorno, altezza, soffitto: bool, tarat
                     continue
                 q = p[k]
                 res = q @ pl.n - pl.c
-                med = np.median(res)
-                scala = max(1.4826 * np.median(np.abs(res - med)), 0.001)
-                w = 1 / (1 + ((res - (med if giro < 2 else 0)) / (2 * scala)) ** 2) ** 2 / scala**2
+                centro = np.median(res) if giro < 2 else 0.0
+                # Lo scarto si misura dal piano, non dalla media dei punti: se una ripresa si scosta dal muro
+                # la scala cresce e il muro continua a richiamarla, invece di trattarla tutta come errore.
+                scala = max(1.4826 * np.median(np.abs(res - centro)), 0.001)
+                w = 1 / (1 + ((res - centro) / (2 * scala)) ** 2) ** 2 / scala**2
                 jac = np.zeros((len(k), dim))
                 jac[:, 6 * js : 6 * js + 3] = np.cross(q - o, pl.n)
                 jac[:, 6 * js + 3 : 6 * js + 6] = pl.n
@@ -165,12 +213,13 @@ def assesta(scansioni: list[Scansione], contorno, altezza, soffitto: bool, tarat
         if incertezza > 0.0035 or abs(delta) > 0.04 or abs(delta) < 1.5 * incertezza:
             fuori, _, _ = assesta(scansioni, contorno, altezza, soffitto, taratura=False)
             return fuori, 0.0, incertezza
-    fuori = []
-    for i, s in enumerate(scansioni):
-        if i not in mossa:
-            fuori.append(s)
-            continue
-        fuori.append(allunga(s, delta).trasformata(mossa[i]))
+    def applica(muovi):
+        return [allunga(s, delta).trasformata(mossa[i] if muovi else np.eye(4)) if i in mossa else s for i, s in enumerate(scansioni)]
+
+    fuori = applica(True)
+    # Rifinire non deve mai peggiorare: se succede, le riprese restano dove le aveva messe l'unione.
+    if discordanza(fuori, fissi, altezza) > discordanza(scansioni, fissi, altezza) + 0.0005:
+        fuori = applica(False)
     return fuori, float(delta), incertezza
 
 

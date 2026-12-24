@@ -71,8 +71,31 @@ def _icp(src, dst, nn_dst, m, soglie=(0.5, 0.3, 0.15, 0.1, 0.06, 0.04), giri=8):
     return m, float(ok.mean()), float(np.median(piano[ok])) if ok.any() else 1.0
 
 
-def _correla(src, dst, passo=0.06):
-    """Traslazione in pianta che sovrappone meglio le strutture verticali."""
+# Sul treppiede lo scanner gira ma non cammina: oltre questi scarti l'allineamento è scivolato.
+STESSO_PUNTO, STESSO_ANGOLO = 0.15, 8.0
+CONTRADDETTI = 0.03  # quota di punti visti "attraverso" da un'altra ripresa oltre la quale qualcosa non torna
+
+
+def contraddizione(scansioni: list[Scansione], agio=0.10, quanti=12_000) -> float:
+    """Quota di punti che stanno dove un'altra ripresa ha visto il vuoto.
+
+    Se le riprese combaciano è quasi zero; se una è scivolata, i suoi muri cadono in mezzo alla stanza delle altre.
+    """
+    from .linee import Visibilita
+
+    rng = np.random.default_rng(0)
+    peggio = 0.0
+    for i, s in enumerate(scansioni):
+        altre = [x for j, x in enumerate(scansioni) if j != i and x.origine is not None]
+        if not altre:
+            continue
+        p = s.punti if len(s.punti) <= quanti else s.punti[rng.choice(len(s.punti), quanti, replace=False)]
+        peggio = max(peggio, float((Visibilita(altre).stato(p, agio=agio) == 1).mean()))
+    return peggio
+
+
+def _correla(src, dst, passo=0.06, quante=3):
+    """Traslazioni in pianta che sovrappongono meglio le strutture verticali, dalla migliore."""
     lo = np.minimum(src.min(0), dst.min(0))[:2]
     n = 2 * int(np.ceil((np.maximum(src.max(0), dst.max(0))[:2] - lo).max() / passo) + 2)
 
@@ -82,8 +105,13 @@ def _correla(src, dst, passo=0.06):
         return np.minimum(g, 15).astype(float)
 
     c = irfft2(rfft2(griglia(dst)) * np.conj(rfft2(griglia(src))), s=(n, n))
-    dy, dx = np.unravel_index(np.argmax(c), c.shape)
-    return np.array([dx - n if dx > n / 2 else dx, dy - n if dy > n / 2 else dy]) * passo, float(c.max())
+    fuori = []
+    for _ in range(quante):
+        dy, dx = np.unravel_index(np.argmax(c), c.shape)
+        fuori.append(np.array([dx - n if dx > n / 2 else dx, dy - n if dy > n / 2 else dy]) * passo)
+        vicini = np.arange(-4, 5)  # i picchi seguenti devono essere posizioni davvero diverse
+        c[np.ix_((dy + vicini) % n, (dx + vicini) % n)] = -np.inf
+    return fuori
 
 
 def unisci(scansioni: list[Scansione], modo: str = "allineate", rotazioni: list[float | None] | None = None):
@@ -116,31 +144,50 @@ def unisci(scansioni: list[Scansione], modo: str = "allineate", rotazioni: list[
         if len(src) > 25_000:
             k = np.random.default_rng(0).choice(len(src), 25_000, replace=False)
             src, n_src = src[k], n_src[k]
-        if rot is not None and s.origine is not None and fatte[0].origine is not None:
-            t = fatte[0].origine - s.origine
-            partenze = [mat4(None, [t[0], t[1], 0])]
-        else:
-            base = direzione_dominante(n_dst) - direzione_dominante(n_src)
-            partenze = []
+        base = direzione_dominante(n_dst) - direzione_dominante(n_src)
+        fermo = rot is not None and s.origine is not None and fatte[0].origine is not None
+        prove = []
+        if fermo:
+            # La rotazione segnata sul treppiede è approssimata: la correggono i muri, se lo scarto è piccolo.
+            scarto = (base + 45) % 90 - 45
+            for a in dict.fromkeys((round(scarto, 3) if abs(scarto) < STESSO_ANGOLO else 0.0, 0.0)):
+                giro = rot_z(a)
+                t = fatte[0].origine - giro @ s.origine
+                m, sovr, sc = _icp(src, dst, n_dst, mat4(giro, [t[0], t[1], 0]), soglie=(0.15, 0.10, 0.06, 0.04))
+                passo = np.linalg.norm((m[:3, :3] @ s.origine + m[:3, 3] - fatte[0].origine)[:2])
+                angolo = abs(np.degrees(np.arctan2(m[1, 0], m[0, 0])))
+                if passo <= STESSO_PUNTO and angolo <= STESSO_ANGOLO + 1:
+                    prove.append((m, sovr, sc, contraddizione([*fatte, s.trasformata(m)])))
+        fermo = bool(prove) and min(x[3] for x in prove) <= CONTRADDETTI
+        if not fermo:
             v_dst, v_src = dst[np.abs(n_dst[:, 2]) < 0.3], src[np.abs(n_src[:, 2]) < 0.3]
             for k in range(4):
-                r = rot_z(base + 90 * k)
-                t, _ = _correla(v_src @ r.T, v_dst)
-                partenze.append(mat4(r, [t[0], t[1], 0]))
-        prove = [_icp(src, dst, n_dst, m) for m in partenze]
-        m, sovrapposizione, scarto = max(prove, key=lambda x: x[1])
+                giro = rot_z(base + 90 * k)
+                for t in _correla(v_src @ giro.T, v_dst):
+                    m, sovr, sc = _icp(src, dst, n_dst, mat4(giro, [t[0], t[1], 0]))
+                    prove.append((m, sovr, sc, contraddizione([*fatte, s.trasformata(m)])))
+        # Non basta che molti punti coincidano: le riprese non devono vedere una attraverso i muri dell'altra.
+        prove.sort(key=lambda x: x[1] - 3 * x[3], reverse=True)
+        m, sovrapposizione, scarto, contro = prove[0]
         if sovrapposizione < 0.25:
             raise ErroreRilievo(
                 f"Non riesco ad allineare «{s.nome}» alle altre riprese (sovrapposizione {sovrapposizione:.0%}). "
                 "Servono riprese che inquadrino in parte le stesse pareti."
             )
-        seconda = sorted((x[1] for x in prove), reverse=True)[1:2]
+
+        def lontana(x):
+            d = np.linalg.inv(m) @ x[0]
+            return np.linalg.norm(d[:2, 3]) > 0.15 or abs(np.degrees(np.arctan2(d[1, 0], d[0, 0]))) > 5
+
+        altre = [x[1] - 3 * x[3] for x in prove[1:] if lontana(x)]
         note.append(
             {
                 "scansione": s.nome,
                 "sovrapposizione": round(sovrapposizione, 3),
                 "scarto_mm": round(scarto * 1000, 1),
-                "ambigua": bool(seconda and seconda[0] > 0.93 * sovrapposizione),
+                "contraddizione": round(contro, 3),
+                "spostata": rot is not None and not fermo,
+                "ambigua": not fermo and bool(altre) and max(altre) > 0.93 * (sovrapposizione - 3 * contro),
             }
         )
         fatte.append(s.trasformata(m))

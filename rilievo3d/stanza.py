@@ -54,13 +54,21 @@ def _rette(p2, n2, seme=0, tolleranza=0.03, minimo=0.25, massimo=36):
             continue
         t = q[ok] @ np.array([-n[1], n[0]])
         lunghezza = len(np.unique((t / 0.05).astype(int))) * 0.05
-        # Una parete è un tratto quasi continuo, non due gruppi di punti lontani.
-        if lunghezza >= minimo and (lunghezza > 0.5 * np.ptp(t) or lunghezza > 1.5):
+        # Una parete è un tratto quasi continuo, non due gruppi di punti lontani. Un tratto corto ma pieno
+        # (una rientranza, un pilastro) vale anche se altrove sulla stessa retta cade qualche punto isolato.
+        if lunghezza >= minimo and (lunghezza > 0.5 * np.ptp(t) or lunghezza > 1.5 or _tratto_pieno(t) >= max(minimo, 0.3)):
             trovate.append((n, d, lunghezza))
         elif voti.max() < 12:
             break
         resto = resto[~ok]
     return trovate
+
+
+def _tratto_pieno(t, passo=0.05, salto=0.15):
+    """Lunghezza coperta dal tratto continuo più lungo."""
+    k = np.unique((t / passo).astype(int))
+    tratti = np.split(k, np.flatnonzero(np.diff(k) * passo > salto) + 1)
+    return max(len(x) for x in tratti) * passo
 
 
 def _squadra(n, d, lunghezza, punto_medio, tolleranza=0.01):

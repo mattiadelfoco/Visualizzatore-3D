@@ -57,6 +57,11 @@ class Contesto:
             via |= (np.abs(s @ w.normale_interna) < 0.014) & (t > -0.02) & (t < w.lunghezza + 0.02)
         self.pavimento = self.p[self.p[:, 2] < 0.012]
         self.liberi = self.p[~via & (self.p[:, 2] < self.r.altezza - 0.02)]
+        # Quota di punti veri che la mappa dello sguardo smentirebbe (bordi, superfici radenti): è lo zero della scala.
+        self.agio, self.fondo = max(0.02, 2.5 * self.r.rumore), 0.0
+        if self.vis is not None and len(self.liberi):
+            k = np.random.default_rng(0).choice(len(self.liberi), min(8000, len(self.liberi)), replace=False)
+            self.fondo = float((self.vis.stato(self.liberi[k], agio=self.agio) == SMENTITO).mean())
 
     def di_parete(self, w: Parete) -> Riferimento:
         return Riferimento(np.array(w.a), w.direzione, w.normale_interna, w)
@@ -168,7 +173,8 @@ def _combacia(ctx: Contesto, rif: Riferimento, q, prova: Prova, liberi=("u", "l"
     lontani = np.minimum(np.where(np.isfinite(d), d, 0.05), 0.05).mean() / 0.05
     falso = 0.0
     if ctx.vis is not None:
-        falso = float((ctx.vis.stato(rif.mondo(s - n * 0.012), agio=max(0.014, 1.5 * ctx.r.rumore)) == SMENTITO).mean())
+        falso = float((ctx.vis.stato(rif.mondo(s - n * 0.012), agio=ctx.agio) == SMENTITO).mean())
+        falso = max(0.0, falso - ctx.fondo) / (1 - ctx.fondo)
     return Prova(prova.modello, x["u"], x["l"], x["p"], x["z0"], x["z1"], prova.opzioni, lontani + 1.6 * falso)
 
 
@@ -485,7 +491,11 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
             x.modello = "vasca_libera"
         if rif.parete is not None:
             q = ctx.zona(rif, u - l / 2 - 0.05, u + l / 2 + 0.05, 0.012, p + 0.06, 0.014, o.z1 + 0.05)
-            x = _combacia(ctx, rif, q, x, ("u", "l", "p", "z1") if vasca else ("u", "l", "p"), incerto=0.02)
+            if piatto:
+                l, p, u = _bordi_piatto(ctx, rif, u, l, p, o.z1)
+                x.u, x.l, x.p = u, l, p
+            if vasca:
+                x = _combacia(ctx, rif, q, x, incerto=0.02)
         el = metti(rif, x, o)
         if piatto:
             docce.append((rif, x, el))
@@ -563,6 +573,27 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
             x.nome, x.z1 = catalogo.modello(x.modello).nome, round(x.z1 + 0.018, 4)
         _placche(ctx, fuori)
     return fuori
+
+
+def _bordi_piatto(ctx: Contesto, rif, u, l, p, z1):
+    """Un piatto alto due o tre centimetri si misura solo dai bordi: quello verso il muro è il muro stesso."""
+    w = rif.parete
+    q = ctx.zona(rif, u - l / 2 - 0.12, u + l / 2 + 0.12, 0.015, p + 0.10, max(0.012, z1 * 0.55), z1 + 0.02, 20000)
+    ex, ey = _denso(q[:, 0], quota=0.35, salto=4), _denso(q[:, 1], quota=0.35, salto=4)
+    a, b = ex if ex is not None else (u - l / 2, u + l / 2)
+    y = ey[1] if ey is not None else p
+    if a < 0.07:
+        a = 0.0
+    if b > w.lunghezza - 0.07:
+        b = w.lunghezza
+    if abs((b - a) - l) > 0.12 or abs(y - p) > 0.10:
+        return l, p, u
+    # Se di fronte c'è un altro muro il piatto arriva fin lì.
+    k = ctx.r.pareti.index(w)
+    for v in (ctx.r.pareti[k - 1], ctx.r.pareti[(k + 1) % len(ctx.r.pareti)]):
+        if abs(v.lunghezza - y) < 0.07 and v.normale_interna @ w.normale_interna < 0.2 and min(a, w.lunghezza - b) < 1e-6:
+            y = v.lunghezza if (a == 0.0) == (v is ctx.r.pareti[k - 1]) else y
+    return b - a, y, (a + b) / 2
 
 
 def _altra_parete(ctx: Contesto, o: Oggetto):

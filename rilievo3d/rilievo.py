@@ -17,7 +17,7 @@ from .geometria import direzione_dominante, leviga, mat4, normali, riduci, rot_z
 from .linee import Visibilita
 from .modello import Apertura, Elemento, ErroreRilievo, Oggetto, Parete, Prisma, Rilievo, Scansione
 from .oggetti import nome_da_forma, numera, trova_oggetti
-from .registrazione import unisci
+from .registrazione import CONTRADDETTI, unisci
 from .stanza import (
     contorno_stanza, gradino_rivestimento, pareti_da_contorno, quota_soffitto, rumore_pareti, trova_aperture,
 )  # fmt: skip
@@ -94,6 +94,13 @@ def elabora(
     for n in note:
         if n["sovrapposizione"] < 0.4:
             avvisi.append(f"«{n['scansione']}» si sovrappone poco alle altre ({n['sovrapposizione']:.0%}): controlla l'allineamento.")
+        if n.get("contraddizione", 0) > CONTRADDETTI:
+            avvisi.append(
+                f"ATTENZIONE: «{n['scansione']}» non combacia con le altre riprese ({n['contraddizione']:.0%} dei punti è in contraddizione). "
+                "La stanza può essere sbagliata: rifai quella ripresa prima di usare le misure."
+            )
+        if n.get("spostata"):
+            avvisi.append(f"«{n['scansione']}»: lo scanner risulta spostato rispetto alla prima ripresa. Controlla che il treppiede sia rimasto fermo.")
         if n["ambigua"]:
             avvisi.append(f"«{n['scansione']}»: posizione ambigua, la stanza è molto simmetrica. Controlla la pianta.")
 
