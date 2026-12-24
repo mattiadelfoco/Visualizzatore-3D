@@ -15,6 +15,16 @@ Scarica `Visualizzatore3D.html` e aprilo con un doppio clic. Non serve installar
 
 Il lavoro in corso resta salvato anche nel browser.
 
+### Descrivi: da parole, foto o PDF al pezzo
+
+Nella fase **Descrivi** scrivi che cosa ti serve, oppure alleghi una foto, uno schizzo, un logo o un PDF. Claude ne ricava un pezzo 3D fatto di volumi normali, che puoi ritoccare a mano o cambiare con un'altra frase («fai i fori più larghi»). Da lì il pulsante **Crea il codice per la stampante** porta al G-code.
+
+- Indica almeno una misura vera: da una foto non si capisce quanto è grande un oggetto. Le misure supposte vengono dichiarate, e i difetti (parti sospese, tagli a vuoto, pezzo troppo grande) sono segnalati.
+- **Dalla pagina ospitata su claude.ai** il collegamento è diretto. La prima volta la pagina chiede il permesso; testo e allegati partono solo quando premi il pulsante e contano nel limite di utilizzo del tuo account.
+- **Dal file scaricato** il programma non può parlare con Claude da solo: premi **Copia la richiesta**, incollala in una chat insieme ai file e riporta la risposta con **Ho già una risposta**.
+- **Ricalca la sagoma, senza Claude** trasforma un'immagine in una sagoma, in una targhetta in rilievo o in una foto a gradini. Funziona anche senza internet.
+- Gli oggetti fotografati vengono ricostruiti con forme semplici: non è una scansione 3D. Le foto HEIC vanno prima salvate in JPG.
+
 ### Comandi
 
 Gli strumenti si usano dai pulsanti oppure dalla riga di comando, con le abbreviazioni inglesi o italiane di AutoCAD.
@@ -54,7 +64,7 @@ Scrivi `LA` o apri **Livelli** nel pannello a destra. Ogni livello ha nome e col
 
 ```bash
 npm install
-npm test        # geometria, DXF, volumi, slicer, G-code
+npm test        # geometria, DXF, volumi, descrizioni, slicer, G-code
 npm run check   # controllo dei tipi
 npm run build   # rigenera Visualizzatore3D.html
 ```
@@ -67,6 +77,8 @@ npm run build   # rigenera Visualizzatore3D.html
 | `src/solid.ts` | volumi, fori, smussi, STL |
 | `src/slicer.ts`, `src/gcode.ts` | strati, pareti, riempimenti, supporti, scrittura del codice |
 | `src/presets.ts` | stampanti, materiali, qualità |
+| `src/prompt.ts`, `src/recipe.ts` | istruzioni per Claude; dalla descrizione del pezzo ai volumi, con il controllo dei difetti |
+| `src/ask.ts`, `src/attach.ts`, `src/pdf.ts`, `src/trace.ts` | sezione Descrivi, allegati, lettura dei PDF, ricalco delle immagini |
 | `src/main.ts`, `src/view3d.ts` | interfaccia e vista 3D |
 
-Librerie: [Manifold](https://github.com/elalish/manifold) (Apache 2.0), [three.js](https://threejs.org) (MIT). Caratteri: Barlow (OFL 1.1), Droid Sans Bold per i testi estrusi (Apache 2.0, vedi `assets/font-NOTICE.txt`).
+Librerie: [Manifold](https://github.com/elalish/manifold) (Apache 2.0), [three.js](https://threejs.org) (MIT), [PDF.js](https://mozilla.github.io/pdf.js/) (Apache 2.0). Caratteri: Barlow (OFL 1.1), Droid Sans Bold per i testi estrusi (Apache 2.0, vedi `assets/font-NOTICE.txt`).

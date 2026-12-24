@@ -111,7 +111,7 @@ export function parseProject(text: string): Doc {
   if (j?.app !== 'visualizzatore-3d' || !Array.isArray(j.ents) || !Array.isArray(j.feats)) throw new Error('Il file non è un progetto di Visualizzatore 3D.');
   const ents: Entity[] = j.ents.filter(okEnt), ids = new Set(ents.map((e) => e.id));
   const feats = j.feats.filter((f: any) => num(f?.id) && ids.has(f.ent) && num(f.z) && num(f.h) && ['extrude', 'sphere', 'dome', 'revolve'].includes(f.kind) && ['add', 'cut'].includes(f.op))
-    .map((f: any): Feature => ({ ...f, through: !!f.through, top: num(f.top) ? f.top : 100, twist: num(f.twist) ? f.twist : 0, edge: f.edge && num(f.edge.size) ? f.edge : { type: 'none', size: 1, where: 'top' } }));
+    .map((f: any): Feature => ({ ...f, plane: f.plane === 'front' || f.plane === 'side' ? f.plane : undefined, name: typeof f.name === 'string' ? f.name.slice(0, 40) : undefined, through: !!f.through, top: num(f.top) ? f.top : 100, twist: num(f.twist) ? f.twist : 0, edge: f.edge && num(f.edge.size) ? f.edge : { type: 'none', size: 1, where: 'top' } }));
   const layers: Layer[] = (Array.isArray(j.layers) ? j.layers : []).filter((l: any, i: number, a: any[]) => Number.isInteger(l?.id) && l.id >= 0 && typeof l.name === 'string' && a.findIndex((x) => x?.id === l.id) === i)
     .map((l: any): Layer => ({ id: l.id, name: l.name.slice(0, 60), color: /^#[0-9a-f]{6}$/i.test(l.color) ? l.color : '#14181f', on: l.on !== false, lock: l.lock === true }));
   if (!layers.some((l) => l.id === 0)) layers.unshift(baseLayer());

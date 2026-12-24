@@ -14,20 +14,11 @@ import { EXAMPLES } from './examples.ts';
 import { UNITS, decodeDxf, extent, joinTouching, placeDxf, readDxf, writeDxf } from './dxf.ts';
 import { fileBase, hosted, saveFiles, type OutFile } from './files.ts';
 import { icon } from './icons.ts';
+import { $, h, type Kid } from './dom.ts';
+import { Ask } from './ask.ts';
+import { isShot } from './attach.ts';
 
-type Mode = 'draw' | 'solid' | 'print';
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-type Kid = Node | string | null | false | undefined;
-/** Crea un elemento; il testo passa sempre come nodo di testo, mai come HTML. */
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, at: Record<string, any> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  for (const [k, x] of Object.entries(at)) {
-    if (x === undefined || x === false || x === null) continue;
-    if (k.startsWith('on')) e.addEventListener(k.slice(2), x); else if (k === 'svg') e.innerHTML = x; else if (k === 'c') e.style.setProperty('--c', x); else if (k in e && k !== 'list' && typeof x !== 'string') (e as any)[k] = x; else e.setAttribute(k, x === true ? '' : String(x));
-  }
-  e.append(...kids.filter((x): x is Node | string => !!x));
-  return e;
-}
+type Mode = 'ask' | 'draw' | 'solid' | 'print';
 
 const st = new Store(), ed = new Editor($('cv') as unknown as HTMLCanvasElement, st), v3 = new View3D();
 let mode: Mode = 'draw', body: Body | null = null, ready = false, result: GcodeResult | null = null, busy: { stop: boolean; f: number; msg: string } | null = null, sliceErr = '';
@@ -161,13 +152,14 @@ function entityFields(e: Entity): HTMLElement[] {
 
 const editFeat = (f: Feature, p: Partial<Feature>, key = '') => st.edit(() => { st.doc.feats = st.doc.feats.map((x) => (x.id === f.id ? { ...x, ...p } : x)); }, key && key + f.id);
 const dropFeat = (id: number) => st.edit(() => { st.doc.feats = st.doc.feats.filter((x) => x.id !== id); });
-const featName = (f: Feature) => { const e = st.get(f.ent)!, n = e.t === 'text' ? `Testo «${e.s.slice(0, 14)}»` : typeName(e); return f.op === 'cut' ? `Foro, ${n.toLowerCase()}` : n; };
+const featName = (f: Feature) => { if (f.name) return f.name; const e = st.get(f.ent)!, n = e.t === 'text' ? `Testo «${e.s.slice(0, 14)}»` : typeName(e); return f.op === 'cut' ? `Foro, ${n.toLowerCase()}` : n; };
 const featInfo = (f: Feature) => {
   const e = st.get(f.ent)!;
   if (!visible(st.doc, e)) return 'livello nascosto, escluso dal pezzo';
   if (f.kind === 'sphere' || f.kind === 'dome') return `${f.kind === 'dome' ? 'cupola' : 'sfera'} Ø ${it(e.t === 'circle' ? e.r * 2 : 0)} da quota ${it(f.z)}`;
   if (f.kind === 'revolve') return `rivoluzione da quota ${it(f.z)}`;
-  return f.op === 'cut' && f.through ? 'passante' : `da ${it(f.z)} a ${it(f.z + f.h)} mm`;
+  const ax = f.plane === 'front' ? 'Y ' : f.plane === 'side' ? 'X ' : '', from = f.plane === 'front' ? ', di fronte' : f.plane === 'side' ? ', di lato' : '';
+  return (f.op === 'cut' && f.through ? 'passante' : `da ${ax}${it(f.z)} a ${it(f.z + f.h)} mm`) + from;
 };
 
 function featEditor(f: Feature): HTMLElement {
@@ -175,16 +167,17 @@ function featEditor(f: Feature): HTMLElement {
   const kinds: [string, string][] = [['extrude', 'Estrusione'], ...(e.t === 'circle' ? [['dome', 'Cupola'], ['sphere', 'Sfera']] as [string, string][] : []), ...(f.axis ? [['revolve', 'Rivoluzione']] as [string, string][] : [])];
   const thr = f.op === 'cut' && f.through && ext;
   const opt = h('details', { open: more, class: 'wide', ontoggle: () => (more = opt.open) }, h('summary', {}, 'Altre forme'), h('div', { class: 'grid2' },
+    sel('plane', 'Direzione', f.plane ?? '', [['', 'Dall\'alto'], ['front', 'Di fronte'], ['side', 'Di lato']], (s) => set({ plane: (s || undefined) as Feature['plane'] })),
     sel('edge', 'Bordo', ex.type, [['none', 'Netto'], ['chamfer', 'Smussato'], ['round', 'Arrotondato']], (s) => set({ edge: { ...ex, type: s as any } })),
-    ...(ex.type !== 'none' ? [num('es', 'Misura del bordo', ex.size, (n) => set({ edge: { ...ex, size: n } }, 'es'), { min: 0.1, step: 0.5 }), sel('ew', 'Dove', ex.where, [['top', 'Sopra'], ['bottom', 'Sotto'], ['both', 'Sopra e sotto']], (s) => set({ edge: { ...ex, where: s as any } }), false)] : []),
-    num('top', 'Larghezza in cima', f.top, (n) => set({ top: n }, 'top'), { unit: '%', min: 0, max: 400, step: 5 }), num('tw', 'Torsione', f.twist, (n) => set({ twist: n }, 'tw'), { unit: '°', min: -1440, max: 1440, step: 15 }),
+    ...(ex.type !== 'none' ? [num('es', 'Misura del bordo', ex.size, (n) => set({ edge: { ...ex, size: n } }, 'es'), { min: 0.1, step: 0.5 }), sel('ew', 'Dove', ex.where, f.plane ? [['top', 'Alla fine'], ['bottom', 'All\'inizio'], ['both', 'Da entrambi i lati']] : [['top', 'Sopra'], ['bottom', 'Sotto'], ['both', 'Sopra e sotto']], (s) => set({ edge: { ...ex, where: s as any } }), false)] : []),
+    num('top', f.plane ? 'Larghezza alla fine' : 'Larghezza in cima', f.top, (n) => set({ top: n }, 'top'), { unit: '%', min: 0, max: 400, step: 5 }), num('tw', 'Torsione', f.twist, (n) => set({ twist: n }, 'tw'), { unit: '°', min: -1440, max: 1440, step: 15 }),
     ex.type !== 'none' && (f.top !== 100 || f.twist) ? h('p', { class: 'muted wide' }, 'Il bordo lavorato vale solo con pareti dritte: larghezza 100% e torsione 0°.') : null));
   return h('div', { class: 'grid2' },
     seg([['add', 'Pieno'], ['cut', 'Foro']], f.op, (s) => set({ op: s as Feature['op'] })),
     kinds.length > 1 ? sel('kind', 'Forma', f.kind, kinds, (s) => set({ kind: s as Feature['kind'] })) : null,
     f.op === 'cut' && ext ? chk('thr', 'Passante: attraversa tutto il pezzo', f.through, (b) => set({ through: b })) : null,
-    ext && !thr ? num('h', f.op === 'cut' ? 'Profondità' : 'Altezza', f.h, (n) => set({ h: n }, 'h'), { min: 0.05 }) : null,
-    thr ? null : num('z', 'Parte da quota', f.z, (n) => set({ z: n }, 'z')),
+    ext && !thr ? num('h', f.op === 'cut' ? 'Profondità' : f.plane ? 'Spessore' : 'Altezza', f.h, (n) => set({ h: n }, 'h'), { min: 0.05 }) : null,
+    thr ? null : num('z', f.plane ? `Parte da ${f.plane === 'front' ? 'Y' : 'X'}` : 'Parte da quota', f.z, (n) => set({ z: n }, 'z')),
     ext ? opt : null,
     h('button', { type: 'button', class: 'wide', onclick: () => dropFeat(f.id) }, 'Togli il volume, tieni il disegno'));
 }
@@ -225,7 +218,7 @@ function layersPanel(): HTMLElement {
 function drawPanel(): Kid[] {
   const s = st.selected();
   if (!st.doc.ents.length) return [h('section', {}, h('h2', {}, 'Dal foglio al pezzo'), h('ol', { class: 'steps' }, h('li', {}, 'Disegna un contorno chiuso sul piatto bianco, per esempio con Rettangolo.'), h('li', {}, 'Selezionalo e dagli un\'altezza con Estrudi. Con Foro lo scavi.'), h('li', {}, 'Premi «Salva e crea il codice»: ottieni il progetto e il G-code per la stampante.'))),
-    h('section', {}, h('h2', {}, 'Oppure parti da un esempio'), h('div', { class: 'exs' }, ...EXAMPLES.map((x) => h('button', { type: 'button', onclick: () => loadExample(x.id) }, x.name, h('small', {}, x.tip))), h('button', { type: 'button', onclick: () => $('file').click() }, 'Un tuo disegno', h('small', {}, 'File DXF di AutoCAD e altri CAD, o progetto .v3d')))), layersPanel()];
+    h('section', {}, h('h2', {}, 'Oppure parti da un esempio'), h('div', { class: 'exs' }, ...EXAMPLES.map((x) => h('button', { type: 'button', onclick: () => loadExample(x.id) }, x.name, h('small', {}, x.tip))), h('button', { type: 'button', onclick: () => setMode('ask') }, 'Descrivilo a parole', h('small', {}, 'Oppure manda una foto o un PDF e lo costruisce Claude')), h('button', { type: 'button', onclick: () => $('file').click() }, 'Un tuo disegno', h('small', {}, 'File DXF di AutoCAD e altri CAD, o progetto .v3d')))), layersPanel()];
   if (!s.length) return [volumes(), h('p', { class: 'muted' }, 'Fai clic su un oggetto per vederne le misure e modificarle.'), layersPanel()];
   const out: Kid[] = [], one = s.length === 1 ? s[0] : null, closed = s.filter(isClosed);
   out.push(h('section', {}, h('h2', {}, one ? typeName(one) : `${s.length} oggetti selezionati`), h('div', { class: 'grid2' }, ...(one ? entityFields(one) : []), st.doc.layers.length > 1 ? layerSelect(s) : null)));
@@ -305,9 +298,10 @@ function refresh() {
   setTimeout(() => {
     queued = false;
     const p = $('panel'), a = document.activeElement as HTMLInputElement | null, id = a && p.contains(a) ? a.id : '', top = p.scrollTop;
-    p.replaceChildren(...(mode === 'draw' ? drawPanel() : mode === 'solid' ? solidPanel() : printPanel()).filter((x): x is HTMLElement => !!x));
+    p.replaceChildren(...(mode === 'ask' ? ask.panel() : mode === 'draw' ? drawPanel() : mode === 'solid' ? solidPanel() : printPanel()).filter((x): x is HTMLElement => !!x));
     p.scrollTop = top;
     if (id) { const n = document.getElementById(id) as HTMLInputElement | null; n?.focus({ preventScroll: true }); }
+    if (mode === 'ask') { const no = !body || body.volume <= 0; ask.paint(); $('drop').hidden = ask.working || !no; $('views').hidden = !v3.ok || (no && !ask.working); }
     ($('undo') as HTMLButtonElement).disabled = !st.canUndo; ($('redo') as HTMLButtonElement).disabled = !st.canRedo;
   });
 }
@@ -322,7 +316,7 @@ function rebuild() {
     paintBody();
     const now = !!body && body.volume > 0;
     v3.frame(now ? body!.box : null);
-    if (mode === 'draw' || had !== now) v3.fit();
+    if (mode === 'draw' || mode === 'ask' || had !== now) v3.fit();
     refresh();
   });
 }
@@ -335,16 +329,16 @@ st.on((k) => {
   if (document.activeElement !== $('name')) ($('name') as HTMLInputElement).value = st.doc.name;
   refresh();
 });
-v3.onPick = (id) => { if (mode === 'print') return; if (mode === 'draw') setMode('solid'); else pickFeat(id); };
+v3.onPick = (id) => { if (mode === 'print' || (mode === 'ask' && ask.working)) return; if (mode === 'draw') setMode('solid'); else pickFeat(id); };
 
 function setMode(m: Mode) {
   if (mode === 'draw' && m !== 'draw' && ed.req) ed.cancel();
-  mode = m; document.body.dataset.mode = m;
+  mode = m; document.body.dataset.mode = m; $('composer').hidden = m !== 'ask'; $('drop').hidden = true;
   for (const b of document.querySelectorAll<HTMLElement>('.modes button')) b.setAttribute('aria-current', String(b.dataset.mode === m));
   $('big3d').hidden = m === 'draw'; $('views').hidden = m === 'draw' || !v3.ok; $('nogl').hidden = m === 'draw' || v3.ok; $('cv').hidden = m !== 'draw'; $('zoom').hidden = m !== 'draw';
   v3.mount(m === 'draw' ? $('mini') : $('big3d'));
   if (m === 'print' && result) showResult(); else { v3.setPreview(null); $('layers').hidden = true; }
-  refresh(); if (m === 'draw') { ed.draw(); focusCmd(); }
+  refresh(); if (m === 'draw') { ed.draw(); focusCmd(); } if (m === 'ask') ask.show();
 }
 document.querySelectorAll<HTMLElement>('.modes button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode as Mode)));
 document.querySelectorAll<HTMLElement>('#views button').forEach((b) => (b.onclick = () => v3.look(b.dataset.view as ViewName)));
@@ -435,7 +429,7 @@ function confirmLoss(what: string, go: () => void) {
   form.onsubmit = (e) => { e.preventDefault(); dlg.close(); go(); };
   dlg.showModal();
 }
-function open(d: ReturnType<typeof newDoc>) { if (ed.req) ed.cancel(); ed.marks = []; st.load(d); setMode('draw'); ed.fit(!d.ents.length); }
+function open(d: ReturnType<typeof newDoc>, m: Mode = 'draw') { if (ed.req) ed.cancel(); ed.marks = []; ask.reset(); st.load(d); setMode(m); ed.fit(!d.ents.length); }
 function loadExample(id: string) { const x = EXAMPLES.find((e) => e.id === id)!; confirmLoss(`Aprire «${x.name}»?`, () => { const d = x.make(); d.print = { ...d.print, ...structuredClone(st.doc.print) }; open(d); }); }
 
 $('save').onclick = saveDialog;
@@ -444,7 +438,7 @@ $('undo').onclick = () => { if (ed.req) ed.cancel(); st.undo(); }; $('redo').onc
 $('zin').innerHTML = icon('plus', 20); $('zout').innerHTML = icon('minus', 20); $('zfit').innerHTML = icon('fit', 20);
 $('zin').onclick = () => ed.zoom(1.4); $('zout').onclick = () => ed.zoom(1 / 1.4); $('zfit').onclick = () => ed.fit();
 $('name').onchange = () => { const i = $('name') as HTMLInputElement; st.doc.name = i.value.trim() || 'Pezzo senza nome'; i.value = st.doc.name; st.emit('sel'); st.emit('print'); };
-$('new').onclick = () => confirmLoss('Iniziare un nuovo disegno?', () => { const d = newDoc(); d.print = structuredClone(st.doc.print); open(d); try { localStorage.removeItem('v3d.progetto'); } catch { /* niente da togliere */ } });
+$('new').onclick = () => confirmLoss('Iniziare un nuovo disegno?', () => { const d = newDoc(); d.print = structuredClone(st.doc.print); open(d, mode === 'ask' ? 'ask' : 'draw'); try { localStorage.removeItem('v3d.progetto'); } catch { /* niente da togliere */ } });
 $('open').onclick = () => $('file').click();
 /** Anteprima e scelte prima di importare un DXF. */
 function importDialog(text: string, file: string) {
@@ -477,15 +471,27 @@ function importDialog(text: string, file: string) {
   };
   show(); dlg.showModal();
 }
-async function openFile(f: File | undefined) { if (!f) return; try { if (/\.(dxf|dwg)$/i.test(f.name)) { if (dlg.open) return; if (ed.req) ed.cancel(); importDialog(decodeDxf(new Uint8Array(await f.arrayBuffer())), f.name); return; } const d = parseProject(await f.text()); confirmLoss(`Aprire «${d.name}»?`, () => open(d)); } catch (e) { say(e instanceof Error ? e.message : 'Il file non si apre.', true); } }
+async function openFile(f: File | undefined, more: File[] = []) {
+  if (!f) return;
+  const pics = [f, ...more].filter(isShot);
+  if (pics.length) { if (dlg.open) return; setMode('ask'); ask.attach(pics); return; }
+  try { if (/\.(dxf|dwg)$/i.test(f.name)) { if (dlg.open) return; if (ed.req) ed.cancel(); importDialog(decodeDxf(new Uint8Array(await f.arrayBuffer())), f.name); return; } const d = parseProject(await f.text()); confirmLoss(`Aprire «${d.name}»?`, () => open(d)); } catch (e) { say(e instanceof Error ? e.message : 'Il file non si apre.', true); } }
 $('file').onchange = () => { const i = $('file') as HTMLInputElement; openFile(i.files?.[0]); i.value = ''; };
-addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', (e) => { e.preventDefault(); openFile(e.dataTransfer?.files[0]); });
+let dragT = 0;
+addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); clearTimeout(dragT); dragT = setTimeout(() => $('drop').classList.remove('over'), 200) as unknown as number; });
+addEventListener('drop', (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files ?? [])]; openFile(f[0], f.slice(1)); });
+$('pickshot').onclick = () => $('afile').click();
 const exm = $('exmenu'), exb = $('ex'), menu = (on: boolean) => { (exm as HTMLElement).hidden = !on; exb.setAttribute('aria-expanded', String(on)); };
 exm.append(...EXAMPLES.map((x) => h('button', { type: 'button', role: 'menuitem', onclick: () => { menu(false); loadExample(x.id); } }, x.name, h('small', {}, x.tip))));
 exb.onclick = (e) => { e.stopPropagation(); menu(exm.hidden === true); };
 addEventListener('click', () => menu(false)); exm.addEventListener('keydown', (e) => { if (e.key === 'Escape') { menu(false); exb.focus(); } });
 if (!hosted) addEventListener('beforeunload', (e) => { if (!st.saved && st.doc.ents.length) { try { if (localStorage.getItem('v3d.progetto')) return; } catch { /* archiviazione bloccata: avvisa */ } e.preventDefault(); } });
+
+// ---------------------------------------------------------------- descrivi
+const ask: Ask = new Ask({
+  st, say, hush: () => { $('toast').className = ''; }, ready: () => ready, makeCode: () => { makeCode(); }, refresh, num, featLabel: (id) => { const f = st.doc.feats.find((x) => x.id === id); return f ? featName(f) : ''; },
+  preview: (b) => { if (mode !== 'ask') return; $('drop').hidden = true; const s = b ?? body; v3.setBody(s, st.doc.print.color); v3.frame(s && s.volume > 0 ? s.box : null); v3.fit(); },
+});
 
 // ---------------------------------------------------------------- avvio
 if (!v3.ok) $('mini').hidden = true;

@@ -355,6 +355,8 @@ export class Editor {
       const e = byId.get(f.ent), ol = e && outline(e);
       if (!ol) continue;
       g.beginPath(); this.loops(ol);
+      // le viste di fronte e di lato non coprono la pianta: solo una velatura
+      if (f.plane) { g.globalAlpha = 0.14; g.fillStyle = f.op === 'add' ? this.color : '#5b6472'; g.fill('evenodd'); g.globalAlpha = 1; continue; }
       if (f.op === 'add') { g.fillStyle = '#fff'; g.fill('evenodd'); g.globalAlpha = 0.38; g.fillStyle = this.color; g.fill('evenodd'); g.globalAlpha = 1; } else { g.fillStyle = '#fff'; g.fill('evenodd'); this.hatchFill(e!); }
     }
     for (const e of ents) {

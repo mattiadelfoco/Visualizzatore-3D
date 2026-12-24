@@ -5,7 +5,7 @@ import {
   TAU, add, angle, closestOnPath, cross, curvePts, dist, dot, filletCorner, inPoly, interSeg, len, mid, mul, norm, offsetPath, pathToEntity, perp, polar, polyArea,
   segAt, segDir, segEnd, segFromBulge, segRev, segStart, segSub, sub, subPath, unit, v, type Path, type Seg,
 } from './geom.ts';
-import { chains, dimOffset, ellAt, ellParam, ellSpan, isClosed, isFull, isOpen, mirror, move, outline, rectPts, rotate, scale, toPath, transform, visible, type Ell, type Xf } from './entities.ts';
+import { bbox, chains, dimOffset, ellAt, ellParam, ellSpan, isClosed, isFull, isOpen, mirror, move, outline, rectPts, rotate, scale, toPath, transform, visible, type Ell, type Xf } from './entities.ts';
 import { insertFeature, region } from './solid.ts';
 
 export interface Ctx { ed: Editor; st: Store; say: (m: string, bad?: boolean) => void }
@@ -503,8 +503,8 @@ async function holeCmd(c: Ctx) {
 /** Quota superiore dei volumi pieni sotto i contorni indicati (o di tutto il pezzo). */
 export function maxTop(st: Store, skip: number[]): number {
   const adds = st.doc.feats.filter((f) => { const e = st.get(f.ent); return f.op === 'add' && !skip.includes(f.ent) && !!e && visible(st.doc, e); }), p = st.get(skip[0]), q = p && outline(p)?.[0][0];
-  const topOf = (f: Feature) => { const e = st.get(f.ent); return f.z + (f.kind === 'extrude' ? f.h : e?.t === 'circle' ? e.r * (f.kind === 'sphere' ? 2 : 1) : f.h); };
-  const under = q ? adds.filter((f) => { const e = st.get(f.ent), o = e && outline(e)?.[0]; return o && inPoly(q, o); }) : [];
+  const topOf = (f: Feature) => { const e = st.get(f.ent); if (f.plane && e) return bbox(e).y1; return f.z + (f.kind === 'extrude' ? f.h : e?.t === 'circle' ? e.r * (f.kind === 'sphere' ? 2 : 1) : f.h); };
+  const under = q ? adds.filter((f) => { if (f.plane) return false; const e = st.get(f.ent), o = e && outline(e)?.[0]; return o && inPoly(q, o); }) : [];
   return Math.max(0, ...(under.length ? under : adds).map(topOf));
 }
 async function revolveCmd(c: Ctx) {

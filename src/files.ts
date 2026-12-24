@@ -32,7 +32,9 @@ type Downloads = { save(r: { filename: string; data: Blob }): Promise<unknown> }
 const claude = (globalThis as any).claude as { use?(n: string): Promise<unknown> } | undefined;
 /** Dentro una pagina ospitata i download diretti sono bloccati: si passa dal servizio della pagina, con un unico ZIP. */
 export const hosted = !!claude?.use;
-const service = hosted ? (claude!.use!('downloads').catch(() => null) as Promise<Downloads | null>) : null;
+/** Un servizio della pagina che ospita il programma, oppure null se non c'è. */
+export const useClaude = (n: string): Promise<unknown> => (hosted ? claude!.use!(n).catch(() => null) : Promise.resolve(null));
+const service = hosted ? (useClaude('downloads') as Promise<Downloads | null>) : null;
 
 const direct = (name: string, data: Blob) => { const a = document.createElement('a'), u = URL.createObjectURL(data); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
 

@@ -37,7 +37,11 @@ export interface Feature {
   twist: number;
   edge: Edge;
   axis?: [V, V];
+  /** Vista su cui è disegnato il contorno. Assente = dall'alto; 'front': x e quota, spessore lungo Y; 'side': y e quota, spessore lungo X. */
+  plane?: Plane;
+  name?: string;
 }
+export type Plane = 'front' | 'side';
 
 export interface PrintSettings {
   printer: string;

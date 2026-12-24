@@ -1,6 +1,6 @@
 import Module from 'manifold-3d';
-import type { CrossSection, Manifold } from 'manifold-3d';
-import type { Doc, Edge, Entity, Feature, V } from './types.ts';
+import type { CrossSection, Manifold, Mat4 } from 'manifold-3d';
+import type { Doc, Edge, Entity, Feature, Plane, V } from './types.ts';
 import { bbox, outline, visible } from './entities.ts';
 import { cross, dot, inPoly, sub, unit } from './geom.ts';
 
@@ -100,7 +100,16 @@ function withEdges(cs: CrossSection, z: number, h: number, edge: Edge, op: Featu
   return u;
 }
 
-function buildFeature(f: Feature, e: Entity, zr: [number, number]): Manifold {
+/** Asse lungo cui si estrude ciascuna vista. */
+export const axisOf = (f: Pick<Feature, 'plane'>) => (f.plane === 'front' ? 1 : f.plane === 'side' ? 0 : 2);
+/** Matrici per colonne: portano (orizzontale, verticale, spessore) della vista negli assi del pezzo. */
+const TURN: Record<Plane, Mat4> = { front: [1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1], side: [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1] };
+function buildFeature(f: Feature, e: Entity, box: { min: number[]; max: number[] } | null): Manifold {
+  const a = axisOf(f), m = shapeOf(f, e, box ? [box.min[a], box.max[a]] : [0, 0]);
+  if (!f.plane) return m;
+  const r = m.transform(TURN[f.plane]); m.delete(); return r;
+}
+function shapeOf(f: Feature, e: Entity, zr: [number, number]): Manifold {
   const loops = outline(e);
   if (!loops) throw new Error('Il contorno non è chiuso.');
   if (f.kind === 'sphere' || f.kind === 'dome') {
@@ -156,18 +165,18 @@ export function buildBody(doc: Pick<Doc, 'ents' | 'feats' | 'layers'>): Body {
     all.forEach((m) => m.delete());
     batch = [];
   };
-  let zr: [number, number] | null = null;
+  let zr: { min: number[]; max: number[] } | null = null;
   for (const f of doc.feats) {
     const e = doc.ents.find((x) => x.id === f.ent);
     if (!e || !visible(doc, e)) continue;
     if (f.op !== op) {
       flush(); op = f.op;
       const b = body as Manifold | null, bb = b && !b.isEmpty() ? b.boundingBox() : null;
-      zr = bb ? [bb.min[2], bb.max[2]] : null;
+      zr = bb ? { min: [...bb.min], max: [...bb.max] } : null;
     }
     try {
       if (f.op === 'cut' && !zr) { errors.push({ feat: f.id, msg: 'Questo foro viene prima di qualsiasi volume pieno: spostalo più in basso nell\'elenco.' }); continue; }
-      const raw = buildFeature(f, e, zr ?? [0, 0]);
+      const raw = buildFeature(f, e, zr);
       if (raw.isEmpty()) { raw.delete(); throw new Error('Il volume risulta vuoto.'); }
       const m = raw.asOriginal();
       raw.delete();
@@ -197,7 +206,7 @@ export function insertFeature(doc: Pick<Doc, 'ents' | 'feats'>, f: Feature): voi
   let at = doc.feats.length;
   if (f.op === 'add' && out) {
     const i = doc.feats.findIndex((g) => {
-      if (g.op !== 'cut') return false;
+      if (g.op !== 'cut' || g.plane !== f.plane) return false;
       const h = doc.ents.find((x) => x.id === g.ent), o = h && outline(h)?.[0];
       return !!o && o.every((p) => inPoly(p, out));
     });

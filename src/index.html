@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Visualizzatore 3D</title>
-<meta name="claude:search" content="A CAD program in Italian that runs in the browser: draw on a white print bed with AutoCAD-style tools, snaps, dimensions and a command line, layers, DXF import and export, give closed outlines a height, preview the part in 3D and export G-code for a 3D printer. White sheet, black ink lines, yellow solids. Similar to AutoCAD, Tinkercad, Fusion 360 sketching and a slicer like Cura.">
+<meta name="claude:search" content="A CAD program in Italian that runs in the browser: draw on a white print bed with AutoCAD-style tools, snaps, dimensions and a command line, layers, DXF import and export. Or describe a part in words, or give a photo, sketch, logo or PDF drawing, and Claude builds it. Preview the part in 3D and export G-code for a 3D printer. White sheet, black ink lines, yellow solids. Similar to AutoCAD, Tinkercad and a slicer like Cura.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>/*CSS*/</style>
 </head>
@@ -12,12 +12,14 @@
   <input id="name" class="name" aria-label="Nome del progetto" maxlength="80" spellcheck="false" autocomplete="off">
   <div class="files">
     <button id="new" type="button">Nuovo</button>
-    <button id="open" type="button" title="Apri un progetto (.v3d) o un disegno AutoCAD (.dxf)">Apri</button>
+    <button id="open" type="button" title="Apri un progetto (.v3d), un disegno AutoCAD (.dxf), una foto o un PDF">Apri</button>
     <button id="ex" type="button" aria-haspopup="menu" aria-expanded="false">Esempi</button>
     <div id="exmenu" class="menu" role="menu" hidden></div>
-    <input id="file" type="file" accept=".v3d,.json,.dxf,.dwg" hidden>
+    <input id="file" type="file" accept=".v3d,.json,.dxf,.dwg,.pdf,image/*" hidden>
+    <input id="afile" type="file" accept="image/*,.pdf,application/pdf" multiple hidden>
   </div>
   <nav class="modes" aria-label="Fase di lavoro">
+    <button type="button" data-mode="ask">Descrivi</button>
     <button type="button" data-mode="draw">Disegna</button>
     <button type="button" data-mode="solid">Solido 3D</button>
     <button type="button" data-mode="print">Stampa</button>
@@ -33,6 +35,7 @@
   <section id="stage">
     <canvas id="cv" aria-label="Foglio di disegno"></canvas>
     <div id="big3d" class="three" hidden></div>
+    <div id="drop" class="drop" hidden><p>Trascina qui una foto o un PDF</p><small>Disegni tecnici, schizzi a mano, loghi, foto di oggetti</small><button type="button" id="pickshot">Scegli un file</button></div>
     <div id="nogl" class="nogl" hidden>Questo browser non riesce a mostrare la grafica 3D. Disegno e codice per la stampante funzionano lo stesso.</div>
     <div id="views" class="float tl" hidden>
       <button type="button" data-view="iso">Assonometria</button><button type="button" data-view="top">Alto</button><button type="button" data-view="front">Fronte</button><button type="button" data-view="side">Lato</button>
@@ -48,6 +51,7 @@
   </section>
   <aside id="side">
     <div id="panel"></div>
+    <div id="composer" hidden></div>
     <div id="mini" class="three" aria-label="Anteprima 3D"></div>
   </aside>
 </main>
