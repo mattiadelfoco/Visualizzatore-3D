@@ -68,8 +68,8 @@ I telefoni mandano i dati con la rete mobile o il Wi-Fi, da qualsiasi posto. Il 
 **Per lavorarci ogni giorno** serve un indirizzo fisso:
 
 1. Crea un accesso su [dash.cloudflare.com](https://dash.cloudflare.com). Il piano gratuito basta.
-2. Compra lì un dominio, oppure usane uno che la ditta ha già. Attenzione: portare su Cloudflare un dominio che serve già per sito ed email va fatto con chi lo gestisce. Un dominio nuovo è più semplice.
-3. In *Telefoni* scrivi l'indirizzo, per esempio `ore.tuaditta.ch`, e premi *Collega questo indirizzo*. Si apre Cloudflare: scegli il dominio e conferma. Il resto lo fa il programma.
+2. Compra lì un dominio nuovo, per esempio un `.com`: è la strada più semplice. I `.ch` risulta che Cloudflare non li venda: si comprano altrove e poi si fanno gestire a Cloudflare. Se la ditta ha già un dominio che serve per sito ed email, spostarlo va fatto con chi lo gestisce.
+3. In *Telefoni* scrivi l'indirizzo, per esempio `ore.tuaditta.com`, e premi *Collega questo indirizzo*. Si apre Cloudflare: scegli il dominio e conferma. Il resto lo fa il programma.
 
 ### L'app sul telefono
 

@@ -35,8 +35,8 @@ export function PaginaTelefoni() {
         {s.titolare && d.modo !== 'fisso' || d.fase === 'errore' ? <form className="foglio pila" onSubmit={(e) => { e.preventDefault(); void esegui(comando('fisso', { indirizzo })); }}>
           <h2>Indirizzo fisso</h2>
           {d.fisso && <div className="fila"><Bottone tono="primario" attesa={attesa} onClick={() => void esegui(comando('fisso'))}><RotateCw size={18} aria-hidden />Riaccendi {d.fisso}</Bottone></div>}
-          <p>{d.fisso ? 'Oppure preparane un altro.' : 'Si prepara una volta e poi si riaccende da solo con il PC. Il collegamento è gratuito; serve un dominio, come tuaditta.ch, gestito da Cloudflare.'}</p>
-          <div className="fila" style={{ alignItems: 'end' }}><div style={{ flex: '1 1 16rem' }}><Campo nome="Indirizzo da usare" aiuto="Con un nome davanti al dominio, così il sito della ditta resta com’è.">{(id) => <input id={id} required autoCapitalize="none" spellCheck={false} placeholder="ore.tuaditta.ch" value={indirizzo} onChange={(e) => setIndirizzo(e.target.value)} />}</Campo></div></div>
+          <p>{d.fisso ? 'Oppure preparane un altro.' : 'Si prepara una volta e poi si riaccende da solo con il PC. Il collegamento è gratuito; serve un dominio gestito da Cloudflare. Il modo più semplice è comprare lì un .com.'}</p>
+          <div className="fila" style={{ alignItems: 'end' }}><div style={{ flex: '1 1 16rem' }}><Campo nome="Indirizzo da usare" aiuto="Con un nome davanti al dominio, così il sito della ditta resta com’è.">{(id) => <input id={id} required autoCapitalize="none" spellCheck={false} placeholder="ore.tuaditta.com" value={indirizzo} onChange={(e) => setIndirizzo(e.target.value)} />}</Campo></div></div>
           <div><Bottone tono={d.fisso ? 'secondario' : 'primario'} type="submit" attesa={attesa}>Collega questo indirizzo</Bottone></div>
         </form> : null}
 

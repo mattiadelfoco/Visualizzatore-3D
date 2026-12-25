@@ -682,7 +682,7 @@ export function creaApi(p: Piattaforma) {
   app.post('/telefoni/prova', (c) => { soloQui(c); collegamento().prova(); s.annota(c.get('io'), 'acceso per prova', 'collegamento', null); return c.json({ ok: true }); });
   app.post('/telefoni/fisso', async (c) => {
     soloQui(c);
-    const { indirizzo } = await corpo(c, z.object({ indirizzo: z.string().trim().toLowerCase().transform((x) => x.replace(/^https?:\/\//, '').replace(/\/.*$/, '')).pipe(z.string().max(200).regex(/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.){2,}[a-z]{2,}$/, 'Scrivi un indirizzo come ore.tuaditta.ch, con un nome davanti al dominio.')).optional() }));
+    const { indirizzo } = await corpo(c, z.object({ indirizzo: z.string().trim().toLowerCase().transform((x) => x.replace(/^https?:\/\//, '').replace(/\/.*$/, '')).pipe(z.string().max(200).regex(/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.){2,}[a-z]{2,}$/, 'Scrivi un indirizzo come ore.tuaditta.com, con un nome davanti al dominio.')).optional() }));
     collegamento().fisso(indirizzo);
     s.annota(c.get('io'), 'indirizzo fisso acceso', 'collegamento', null, indirizzo ? { indirizzo } : undefined);
     return c.json({ ok: true });
