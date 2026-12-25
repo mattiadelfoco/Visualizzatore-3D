@@ -32,7 +32,10 @@ function apriFinestra(titolo, ...corpo) { finestra.replaceChildren(el("div", { c
 function conferma(testo, si, fai) { apriFinestra(testo, el("div", { class: "fila spazio" }, el("button", { class: "primo", onclick: occupato(async () => { await fai(); chiudiFinestra(); }) }, si), el("button", { onclick: chiudiFinestra }, "No, lascia così"))); }
 
 // --- Percorso ------------------------------------------------------------------------------------
+let dove_sono = "";
+window.addEventListener("hashchange", () => { const h = location.hash.slice(1) || "inizio"; if (h !== dove_sono) prova(vai)(h); });  // tasti avanti e indietro del browser
 async function vai(dove) {
+  dove_sono = dove;
   clearInterval(tempo); tempo = null; visore?.ferma(); location.hash = dove;
   const [a, id, p] = dove.split("/");
   if (a !== "progetto") { P = R = null; $("#passi").hidden = true; $("#titolo").textContent = ""; return inizio(); }

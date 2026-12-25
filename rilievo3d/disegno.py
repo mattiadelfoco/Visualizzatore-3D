@@ -721,9 +721,9 @@ def _mm(v) -> str:
 
 def tabelle(r: Rilievo, titolo: str) -> list[tuple[str, list[int], list[list[str]]]]:
     """(titolo, larghezze in altezze di testo, righe). La prima riga è l'intestazione."""
-    generali = [["Voce", "Valore"], ["Lavoro", titolo], ["Data", date.today().strftime("%d/%m/%Y")], ["Area", f"{r.area:.3f} m²"],
+    generali = [["Voce", "Valore"], ["Lavoro", titolo], ["Data", date.today().strftime("%d/%m/%Y")], ["Area", f"{r.area:.3f} m²".replace(".", ",")],
                 ["Perimetro", f"{_mm(r.perimetro)} mm"], ["Altezza", f"{_mm(r.altezza)} mm" + ("" if r.soffitto_rilevato else " (stimata)")],
-                ["Volume", f"{r.volume:.2f} m³"], ["Rumore scanner", f"±{r.rumore * 1000:.1f} mm sul singolo punto"]]  # fmt: skip
+                ["Volume", f"{r.volume:.2f} m³".replace(".", ",")], ["Rumore scanner", f"±{r.rumore * 1000:.1f} mm sul singolo punto"]]  # fmt: skip
     pareti = [["Parete", "Lunghezza", "Vista"]]
     pareti += [[w.codice, _mm(w.lunghezza), f"{w.copertura:.0%}"] for w in r.pareti]
     aperture = [["Cod.", "Tipo", "Parete", "Largh.", "Altezza", "Da terra", "Da spigolo", "Rientro"]]
@@ -843,7 +843,8 @@ def _cartiglio(f: Foglio, r: Rilievo, o: OpzioniDisegno, largo, y):
     f.linea((x, b + 5 * s), (x + l, b + 5 * s), "TABELLE")
     f.testo(o.titolo.upper(), (x + s, b + 7 * s), 2.0, Al.MIDDLE_LEFT)
     f.testo("RILIEVO CON SCANNER 3D - PIANTA, SEZIONI E ABACO", (x + s, b + 3.4 * s), 1.0, Al.MIDDLE_LEFT)
-    f.testo(f"Disegno in scala 1:1, unità millimetri - {date.today():%d/%m/%Y} - area {r.area:.2f} m², altezza {r.altezza * 1000:.0f} mm", (x + s, b + 1.4 * s), 0.9, Al.MIDDLE_LEFT)
+    area = f"{r.area:.2f}".replace(".", ",")
+    f.testo(f"Disegno in scala 1:1, unità millimetri - {date.today():%d/%m/%Y} - area {area} m², altezza {r.altezza * 1000:.0f} mm", (x + s, b + 1.4 * s), 0.9, Al.MIDDLE_LEFT)
 
 
 def viste_singole(e, o: OpzioniDisegno, punti=None):

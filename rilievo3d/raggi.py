@@ -254,6 +254,28 @@ class Confronto:
         y = np.where(np.isfinite(t), (q.r - t) / self.sigma, 0.0).clip(-50, 50)
         return y / np.sqrt(1 + (y / TAGLIO) ** 2)
 
+    def cerca_bordi(self, v, limiti, lontano=0.05, passo=0.01):
+        """Sposta un bordo alla volta anche di centimetri: per piccoli passi un bordo può restare fermo nel posto sbagliato."""
+        self.forma.piano = None
+        self.pesa(v)
+        attuale = self.forza * float((self.scarti(v) ** 2).sum())
+        for _ in range(2):
+            mosso = False
+            for sposta in (dict(l=1, u=0.5), dict(l=1, u=-0.5), dict(p=1), dict(z1=1)):  # destra, sinistra, fronte, sopra
+                prove = []
+                for d in np.arange(-lontano, lontano + 1e-6, passo):
+                    if abs(d) < 1e-6:
+                        continue
+                    w = {**v, **{k: v[k] + a * float(d) for k, a in sposta.items()}}
+                    if all(lo <= w[k] <= hi for k, (lo, hi) in limiti.items() if k in sposta) and w["z1"] - w["z0"] > 0.02:
+                        prove.append((self.forza * float((self.scarti(w) ** 2).sum()), w))
+                c, w = min(prove, key=lambda q: q[0], default=(np.inf, v))
+                if c < attuale - 6.0:  # solo se la differenza è netta
+                    v, attuale, mosso = w, c, True
+            if not mosso:
+                break
+        return v
+
     def regola(self, v, liberi, largo, limiti, attesi, passi):
         """Minimi quadrati smorzati; restituisce misure, calo dello scarto e incertezza di ogni parametro."""
         largo = np.array([largo[k] for k in liberi])
@@ -397,6 +419,7 @@ def _regola(x: Elemento, fascio: Fascio) -> tuple[Elemento, float]:
         v.update(dict.fromkeys(PIEGHE, 0.0))
         tutte += PIEGHE
         v, _ = prova.regola(v, tutte, largo, limiti, attesi, LARGHI)
+    v = prova.cerca_bordi(v, limiti)
     v, sd = prova.regola(v, tutte, largo, limiti, attesi, FINI)
     calo = 1 - float((prova.scarti(v) ** 2).sum()) / prima
     if calo < 0.001:
