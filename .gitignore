@@ -5,3 +5,4 @@ __pycache__/
 convertitore_dwg/bin/
 convertitore_dwg/obj/
 /progetti/
+node_modules/

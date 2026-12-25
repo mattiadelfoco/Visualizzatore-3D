@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rilievo3D</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 24V9l12-5 12 5v15l-12 5z' fill='%230b3954'/><path d='M4 9l12 5 12-5M16 14v15' stroke='%23fff' stroke-width='1.6' fill='none'/></svg>">
+<link rel="stylesheet" href="/web/stile.css">
+</head>
+<body>
+<header>
+  <button class="marchio" data-vai="inizio" title="Tutti i progetti"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path d="M4 24V9l12-5 12 5v15l-12 5z" fill="currentColor"/><path d="M4 9l12 5 12-5M16 14v15" stroke="#fff" stroke-width="1.6" fill="none"/></svg><b>Rilievo3D</b></button>
+  <span id="titolo"></span>
+  <nav id="passi" aria-label="Fasi del lavoro" hidden>
+    <button data-passo="scansione"><i>1</i>Scansione</button>
+    <button data-passo="controlla"><i>2</i>Controlla</button>
+    <button data-passo="laser"><i>3</i>Metro laser</button>
+    <button data-passo="esporta"><i>4</i>Esporta</button>
+  </nav>
+</header>
+<main id="pagina"></main>
+<div id="avvisi" role="status" aria-live="polite"></div>
+<dialog id="finestra"></dialog>
+<script type="module" src="/web/app.js"></script>
+</body>
+</html>

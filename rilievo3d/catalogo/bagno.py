@@ -430,6 +430,7 @@ def vasca_incasso(l, p, z0, z1, gruppo="parete", **forma) -> list[Pezzo]:
         pannello("pannello", -l / 2 + 0.004, l / 2 - 0.004, p - 0.022, p - 0.008, z0, z1 - bordo_basso, 0, 0.001),
         scatola("pannello", -l / 2 + 0.008, -l / 2 + 0.022, 0.0, p - 0.022, z0, z1 - bordo_basso, 0.001, 0.001),
         scatola("pannello", l / 2 - 0.022, l / 2 - 0.008, 0.0, p - 0.022, z0, z1 - bordo_basso, 0.001, 0.001),
+        scatola("pannello", -l / 2 + 0.022, l / 2 - 0.022, 0.0, 0.010, z0, z1 - bordo_basso, 0.001, 0.001),
     ]
     scarico = [
         *piletta(xs, p / 2, sez[m][0, 2] - 0.0005, 0.035),

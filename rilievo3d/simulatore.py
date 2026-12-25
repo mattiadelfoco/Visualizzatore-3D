@@ -162,6 +162,15 @@ class Scena:
             asse = np.array(semisfera, float)
             dirs = dirs[dirs @ (asse / np.linalg.norm(asse)) > 0]
         o = np.array(origine, float)
+        t = self._ritorni(o, dirs, rng, rumore, errore_distanza, divergenza)
+        visti = np.isfinite(t)
+        return Scansione(nome, o + dirs[visti] * t[visti, None], o)
+
+    def distanze(self, origine, dirs, rumore=0.010, errore_distanza=0.0, divergenza=0.003, seme=0) -> np.ndarray:
+        """Distanza letta lungo ogni raggio; inf dove non torna nulla."""
+        return self._ritorni(np.array(origine, float), np.asarray(dirs, float), np.random.default_rng(seme), rumore, errore_distanza, divergenza)
+
+    def _ritorni(self, o, dirs, rng, rumore, errore_distanza, divergenza) -> np.ndarray:
         t, mat, inc, norm = self._colpisci(o, dirs)
         if divergenza:  # il raggio ha una sezione: sui bordi colpisce due superfici
             d2 = dirs + rng.normal(0, divergenza, dirs.shape)
@@ -188,11 +197,12 @@ class Scena:
         t[persi] = np.inf
         visti = np.isfinite(t)
         sigma = rumore * np.where(lucido[visti], 1.5, 1.0)
-        t = t[visti] + errore_distanza + rng.normal(0, 1, visti.sum()) * sigma
+        letti = t[visti] + errore_distanza + rng.normal(0, 1, visti.sum()) * sigma
         # Pochi punti sparsi a caso, come sulle cromature.
-        spuri = rng.random(len(t)) < 5e-4
-        t[spuri] *= rng.uniform(0.3, 1.0, spuri.sum())
-        return Scansione(nome, o + dirs[visti] * t[:, None], o)
+        spuri = rng.random(len(letti)) < 5e-4
+        letti[spuri] *= rng.uniform(0.3, 1.0, spuri.sum())
+        t[visti] = letti
+        return t
 
 
 # Stanza dimostrativa: a L, con arredo comune. Le misure sono quelle vere.

@@ -1,0 +1,16 @@
+Bundled license information:
+
+three/build/three.module.js:
+  /**
+   * @license
+   * Copyright 2010-2024 Three.js Authors
+   * SPDX-License-Identifier: MIT
+   */
+
+postprocessing/build/index.js:
+  /**
+   * postprocessing v6.36.7 build Thu Feb 06 2025
+   * https://github.com/pmndrs/postprocessing
+   * Copyright 2015-2025 Raoul van Rüschen
+   * @license Zlib
+   */

@@ -16,6 +16,12 @@ from .modello import Elemento, Rilievo
 
 MURO = 0.12  # spessore disegnato: lo scanner vede solo la faccia interna
 FINITURE = {"pavimento": "gres_grigio", "pareti": "pittura_bianca", "rivestimento": "piastrelle_chiare", "altezza_rivestimento": 0.0, "soffitto": "pittura_bianca"}
+SUPERFICI = {  # finiture della stanza proposte nell'interfaccia; i disegni sono in web/src/materiali.js
+    "pavimento": {"gres_grigio": "Gres grigio 60×60", "gres_chiaro": "Gres sabbia 60×60", "gres_antracite": "Gres antracite 60×60", "gres_marmo": "Gres effetto marmo 60×60", "parquet_rovere": "Parquet rovere", "parquet_noce": "Parquet noce", "resina": "Resina continua"},
+    "rivestimento": {"piastrelle_chiare": "Piastrelle chiare 30×60", "piastrelle_metro": "Metro bianche 10×20", "piastrelle_verdi": "Smaltate verdi 7,5×20", "piastrelle_marmo": "Effetto marmo 30×60", "piastrelle_cemento": "Effetto cemento 60×60", "mosaico": "Mosaico 2,5×2,5"},
+    "pareti": {"pittura_bianca": "Bianco", "pittura_calda": "Avorio", "pittura_grigia": "Grigio", "pittura_salvia": "Salvia", "pittura_blu": "Blu polvere", "pittura_terracotta": "Terracotta"},
+}
+SUPERFICI["soffitto"] = SUPERFICI["pareti"]
 TESSUTI = {  # materiali con un disegno: servono coordinate a grandezza naturale
     "rovere", "noce", "frassino", "marmo", "ardesia", "quarzo", "resina_grigia", "tessuto_grigio", "tessuto_chiaro", "tessuto_blu", "tessuto_verde",
 }  # fmt: skip
@@ -127,9 +133,24 @@ def guscio(r: Rilievo, muro=MURO) -> list[tuple[str, Elemento | None, list[Pezzo
     pav = unary_union([stanza, *soglie])
     fuori.append(("pavimento", None, _piano("pavimento", pav)))
     fuori.append(("soffitto", None, _piano("soffitto", stanza, -1, r.altezza)))
-    cima = stanza.buffer(muro, join_style="mitre").difference(stanza)
-    fuori.append(("sezione_muri", None, _piano("sezione_muri", cima, 1, r.altezza)))
+    for (_, base, pezzi), w, (a, b) in zip(fuori, r.pareti, _teste(r, muro)):  # spessore del muro visto dall'alto
+        d, n = w.direzione, w.normale_interna
+        q = np.array([w.a, w.b, b, a]) - np.array(w.a)
+        pezzi += _piano("sezione_muri", Polygon(np.c_[q @ d, q @ n]), 1, r.altezza)
     return fuori
+
+
+def _teste(r: Rilievo, muro) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Spigoli esterni di ogni parete."""
+    n = len(r.pareti)
+    esterni = []
+    for i, w in enumerate(r.pareti):
+        v, a = r.pareti[i - 1], np.array(w.a)
+        n0, n1 = v.normale_interna, w.normale_interna
+        m = np.array([n0, n1])
+        ok = abs(np.linalg.det(m)) > 0.05
+        esterni.append(a + (np.linalg.solve(m, [-muro, -muro]) if ok else -n1 * muro))
+    return [(esterni[i], esterni[(i + 1) % n]) for i in range(n)]
 
 
 def _verso_dentro(v, f, centro):
@@ -224,7 +245,7 @@ def per_browser(r: Rilievo, muro=MURO) -> tuple[dict, bytes]:
         if b is not None:
             d.update(x=b.x, y=b.y, rotazione=b.rotazione)
         if c["tipo"] == "elemento":
-            d["nome"] = b.nome
+            d.update(nome=b.nome, modello=b.modello, l=b.l, p=b.p, z0=b.z0, z1=b.z1, parete=b.parete, serramento=catalogo.modello(b.modello).ambiente == "serramenti")
         corpi.append(d)
     finestre = [
         dict(parete=w.codice, u0=u0, u1=u1, z0=z0, z1=z1, prof=prof)
