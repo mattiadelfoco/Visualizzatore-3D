@@ -55,7 +55,7 @@ Quando sono complete premi «Crea il rilievo»: richiede uno o due minuti.
 - cliccare un oggetto per correggerne misure, posizione, tipo e materiale, sostituirlo con un altro del catalogo o toglierlo;
 - aggiungere elementi dal catalogo o **importare i tuoi modelli** (OBJ, STL, PLY, GLB, DXF, DWG);
 - accendere «Punti misurati», che sovrappone la scansione al modello: verde dove coincidono, rosso dove no;
-- creare un'immagine fotorealistica con i materiali scelti.
+- premere «Rendering» per un'immagine fotorealistica con i materiali scelti (migliora da sola finché la lasci lavorare).
 
 Le misure segnate «non vista dallo scanner» sono stimate: vanno prese a mano.
 

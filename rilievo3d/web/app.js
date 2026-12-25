@@ -120,16 +120,16 @@ async function controlla() {
   const { Visore } = await import("/web/visore.js");
   if (!visore) { const casa = el("div", { style: "position:absolute;inset:0" }); try { visore = new Visore(casa, { alScegliere: (c) => scegli(c), alMisurare: (m) => avviso(`Distanza: ${m} mm`) }); } catch { scena.append(el("p", { class: "nota errore" }, "Questo browser non riesce a mostrare il 3D: aggiorna Chrome, Edge o Firefox. Piante e sezioni funzionano lo stesso.")); } if (visore) visore.casa = casa; }
   if (visore) { scena.append(visore.casa, sug); visore.info = visore.progetto === P.id ? visore.info : null; visore.progetto = P.id; }
-  const nomi = { esterno: "Dall'alto in 3D", interno: "Dentro la stanza", alto: "Pianta 3D" }; let viste = [];
+  const nomi = { esterno: "Dall'alto", interno: "Dentro la stanza", alto: "Pianta 3D" }; let viste = [];
   const suggerimenti = { esterno: "Trascina per girare, rotella per avvicinarti, clic su un oggetto per modificarlo", interno: "Trascina per guardarti attorno, W A S D o frecce per camminare", alto: "Rotella per avvicinarti, clic su un oggetto per modificarlo" };
   const mostra = async (v) => { vista = v; const piano = v.startsWith("d"); scena.hidden = piano; scena.style.display = piano ? "none" : ""; disegno.hidden = !piano; disegno.style.display = piano ? "" : "none"; if (piano) await apriDisegno(disegno, +v.slice(1)); else { visore?.guarda(v); sug.textContent = suggerimenti[v]; } strumenti(); };
   const strumenti = () => {
     const tre = !vista.startsWith("d");
     riempi(barra, el("div", { class: "gruppo", role: "group", "aria-label": "Vista" }, Object.entries(nomi).map(([k, n]) => el("button", { "aria-pressed": String(vista === k), onclick: () => mostra(k) }, n))),
-      el("select", { "aria-label": "Disegni 2D", onchange: (e) => e.target.value && prova(mostra)(e.target.value) }, el("option", { value: "" }, viste.length ? "Pianta e sezioni…" : "Preparo i disegni…"), viste.map((n, i) => el("option", { value: `d${i}`, selected: vista === `d${i}` }, n))),
+      el("select", { "aria-label": "Disegni 2D", onchange: (e) => e.target.value && prova(mostra)(e.target.value) }, el("option", { value: "" }, viste.length ? "Disegni 2D…" : "Preparo…"), viste.map((n, i) => el("option", { value: `d${i}`, selected: vista === `d${i}` }, n))),
       tre && visore ? el("button", { "aria-pressed": String(!!visore.metro), onclick: () => { visore.misuraDistanza(!visore.metro); if (visore.metro) avviso("Clicca due punti per misurare la distanza."); strumenti(); } }, "Misura") : null,
       tre && visore ? el("button", { "aria-pressed": String(confronto), title: "I punti dello scanner sopra il modello: verdi dove coincidono", onclick: prova(async () => { confronto = !confronto; strumenti(); await punti(); }) }, "Punti misurati") : null,
-      tre && visore ? el("button", { class: "primo fine", onclick: () => foto(scena) }, "Fotorealistica") : null,
+      tre && visore ? el("button", { class: "primo fine", onclick: () => foto(scena) }, "Rendering") : null,
       el("button", { class: tre ? "" : "fine", disabled: !R.annullabile, onclick: prova(async () => { await chiedi(api("/annulla"), "POST", {}); await ricarica(); }) }, "Annulla"));
   };
   const punti = async () => { if (!confronto) return visore.mostraPunti(null); const b = await (await fetch(api("/punti.bin"))).arrayBuffer(), n = b.byteLength / 16; visore.mostraPunti(new Float32Array(b, 0, n * 3), new Float32Array(b, n * 12, n)); };
