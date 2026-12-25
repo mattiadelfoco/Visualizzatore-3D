@@ -32,6 +32,8 @@ class Opzioni:
     modo: str = "allineate"  # oppure "automatico"
     rotazioni: list[float | None] = field(default_factory=list)
     correzione: float = 0.0  # metri da aggiungere a ogni distanza misurata
+    rifinisci: bool = True  # misure e forme corrette sui singoli raggi (circa un minuto)
+    processi: int | None = None  # quanti calcoli insieme; None = secondo il computer
 
 
 def correggi_distanza(s: Scansione, correzione: float) -> Scansione:
@@ -209,6 +211,13 @@ def elabora(
     from .abbina import abbina
 
     ril.elementi = abbina(esito)
+    if raggi and opz.rifinisci:
+        from .raggi import rifinisci_tutti
+
+        avanzamento(95, "Rifinisco misure e forme sui singoli raggi")
+        ril.elementi = rifinisci_tutti(
+            esito, ril.elementi, opz.processi, lambda fatti, tutti: avanzamento(95 + 4 * fatti // tutti, f"Rifinisco misure e forme sui singoli raggi ({fatti} di {tutti})")
+        )
     return esito
 
 

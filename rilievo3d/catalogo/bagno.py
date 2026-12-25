@@ -593,8 +593,8 @@ def soffione(l, p, z0, z1) -> list[Pezzo]:
 # --- Riscaldamento, elettrodomestici, accessori ---------------------------------------------
 
 
-def termoarredo(l, p, z0, z1) -> list[Pezzo]:
-    """Scaldasalviette a tubi curvi con spazi per gli asciugamani."""
+def termoarredo(l, p, z0, z1, tubi=None) -> list[Pezzo]:
+    """Scaldasalviette a tubi curvi con spazi per gli asciugamani; tubi: quote rilevate dei tubi, da z0."""
     r = 0.0115
     y = max(p - 0.028, 0.035)
     m = 0.016
@@ -603,10 +603,8 @@ def termoarredo(l, p, z0, z1) -> list[Pezzo]:
     n = max(4, int((z1 - z0 - 0.06) / passo))
     salti = {int(n * 0.30), int(n * 0.30) + 1, int(n * 0.62), int(n * 0.62) + 1, int(n * 0.86), int(n * 0.86) + 1}
     x = np.linspace(-l / 2 + m, l / 2 - m, 13)
-    for i in range(n + 1):
-        if i in salti:
-            continue
-        z = z0 + 0.03 + i * (z1 - z0 - 0.06) / n
+    for z in tubi or [0.03 + i * (z1 - z0 - 0.06) / n for i in range(n + 1) if i not in salti]:
+        z = min(z0 + z, z1 - r)
         via = np.c_[x, y + 0.004 + (p - r - y - 0.004) * (1 - (2 * x / l) ** 2) ** 0.8, np.full(len(x), z)]
         pezzi.append(tubo("smalto", via, r, 14))
     for sx in (-1, 1):

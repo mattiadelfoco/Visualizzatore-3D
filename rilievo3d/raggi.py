@@ -9,8 +9,12 @@ sul muro: sono loro a dire con precisione dove l'oggetto finisce.
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+import os
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from multiprocessing import get_context
 
 import numpy as np
 
@@ -22,6 +26,7 @@ from .modello import Elemento, Rilievo
 TAGLIO = 3.0  # oltre tre scarti tipici un raggio conta sempre meno
 FORMA = 0.003  # il modello di catalogo non è mai identico all'oggetto vero, metri
 MARGINE = 0.07
+NOMINALE = 0.002  # quanto può scostarsi un prodotto dalla sua misura di commercio, oltre all'incertezza del rilievo
 
 # Di quanto le misure possono allontanarsi dal valore di partenza (scarto tipico, metri).
 GIOCO = {"u": 0.02, "l": 0.02, "p": 0.02, "z0": 0.012, "z1": 0.015}
@@ -295,8 +300,85 @@ class Confronto:
         return v, dict(zip(liberi, np.sqrt(np.diag(np.linalg.inv(h)))))
 
 
-def rifinisci(x: Elemento, raggi: Raggi, elementi: list[Elemento]) -> tuple[Elemento, float]:
-    """L'elemento con misure e forma corrette sui raggi, e di quanto è calato lo scarto (0 = invariato)."""
+def _tratto(voti):
+    """Intervallo di indici con la somma più alta."""
+    s = np.r_[0.0, np.cumsum(voti)]
+    minimi = np.minimum.accumulate(s)
+    fine = int(np.argmax(s - minimi))
+    return int(np.argmin(s[: fine + 1])), fine
+
+
+def _tubi(x: Elemento, raggi: Raggi) -> Elemento:
+    """Scaldasalviette: fra un tubo e l'altro i raggi arrivano al muro, sui tubi no. Si contano e si misurano così.
+
+    I tubi si ripetono uguali: cercarli per tentativi rischia di scambiarne uno con il vicino.
+    """
+    passo, r = 0.004, 0.0115
+    fascio = raggi.verso(x, ((-x.l / 2 - 0.10, 0, max(x.z0 - 0.12, 0)), (x.l / 2 + 0.10, x.p + 0.05, x.z1 + 0.12)), [], 400_000)
+    if fascio is None or len(fascio.r) < 2000:
+        return x
+    q = fascio
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (x.p - r - 0.006 - q.o[:, 1]) / q.d[:, 1]  # dove il raggio attraversa il piano dei tubi
+    a, z = q.o[:, 0] + q.d[:, 0] * t, q.o[:, 2] + q.d[:, 2] * t
+    stacco = q.sfondo - t
+    ok = (t > 0) & (stacco > 3 * q.sigma) & (np.abs(q.r - t) < stacco + 4 * q.sigma)
+    # Quanto è più probabile che il raggio si sia fermato lì piuttosto che sul muro dietro.
+    voto = np.clip(((q.r - q.sfondo) ** 2 - (q.r - t) ** 2) / (2 * q.sigma**2), -2.5, 2.5)
+    a, z, voto = a[ok], z[ok], voto[ok]
+    lo = max(x.z0 - 0.10, 0.0)
+    n = int((x.z1 + 0.10 - lo) / passo)
+    dentro = np.abs(np.abs(a) - (x.l / 2 - 0.016)) < 0.013
+    fila = np.bincount(((z[dentro] - lo) / passo).astype(int).clip(0, n - 1), voto[dentro], n)
+    i0, i1 = _tratto(fila)
+    z0, z1 = lo + i0 * passo, lo + i1 * passo
+    if abs(z0 - x.z0) > 0.09 or abs(z1 - x.z1) > 0.09:
+        return x
+    centro = np.abs(a) < x.l / 2 - 0.045
+    j = ((z[centro] - z0) / passo).astype(int)
+    n = int((z1 - z0) / passo)
+    j_ok = (j >= 0) & (j < n)
+    voti = np.r_[0.0, np.cumsum(np.bincount(j[j_ok], voto[centro][j_ok], n))]
+    w = round(2 * r / passo)  # ogni tubo occupa w caselle: si sceglie la fila di tubi più credibile, senza sovrapposizioni
+    meglio, scelta = np.zeros(n + 1), np.zeros(n + 1, bool)
+    for i in range(1, n + 1):
+        meglio[i] = meglio[i - 1]
+        if i >= w:
+            v = meglio[max(i - w - 1, 0)] + voti[i] - voti[i - w]
+            if v > meglio[i] + 6:
+                meglio[i], scelta[i] = v, True
+    tubi, i = [], n
+    while i > 0:
+        if scelta[i]:
+            tubi.append(round((i - w / 2) * passo, 4))
+            i -= w + 1
+        else:
+            i -= 1
+    if len(tubi) < 4:
+        return x
+    return replace(x, z0=float(z0), z1=float(z1), opzioni={**x.opzioni, "tubi": tubi[::-1]})
+
+
+def _prepara(x: Elemento, raggi: Raggi, elementi: list[Elemento]) -> tuple[Elemento, Fascio | None]:
+    """I raggi che servono a rifinire l'elemento; i vicini contano come sfondo già noto."""
+    if x.modello == "termoarredo":
+        x = _tubi(x, raggi)
+    vert, _ = _di(x)
+    lo, hi = vert.min(0) - MARGINE, vert.max(0) + MARGINE
+    lo[2] = max(lo[2], 0.0)
+    mio, base = _locali(x)
+    altri = []
+    for y in elementi:
+        if y.codice == x.codice or y.escluso or y.modello == "vano" or np.hypot(*(np.array(y.centro)[:2] - np.array(x.centro)[:2])) > 2.5:
+            continue
+        w, g = _di(y)
+        a, b = _locali(y)
+        altri.append(((w @ a + b - base) @ mio.T, g))
+    fascio = raggi.verso(x, (lo, hi), altri)
+    return x, fascio if fascio is not None and len(fascio.r) >= 400 else None
+
+
+def _regola(x: Elemento, fascio: Fascio) -> tuple[Elemento, float]:
     m = catalogo.modello(x.modello)
     v = {"u": 0.0, "l": x.l, "p": x.p, "z0": x.z0, "z1": x.z1}
     v.update({k: float(np.clip(x.opzioni.get(k, t), a, b)) for k, (a, t, b) in m.forma.items()})
@@ -306,22 +388,6 @@ def rifinisci(x: Elemento, raggi: Raggi, elementi: list[Elemento]) -> tuple[Elem
     largo = {**GIOCO, **{k: (b - a) / 2.5 for k, (a, _, b) in m.forma.items()}, **dict.fromkeys(PIEGHE, LIBERTA)}
     limiti = {"l": (m.l[0], m.l[2]), "p": (m.p[0], m.p[2]), **{k: (a, b) for k, (a, _, b) in m.forma.items()}, **dict.fromkeys(PIEGHE, (-0.4, 0.4))}
     forma = Forma(x.modello, fisse)
-    vert, _ = forma.reticolo(v)
-    lo, hi = vert.min(0) - MARGINE, vert.max(0) + MARGINE
-    lo[2] = max(lo[2], 0.0)
-
-    mio, base = _locali(x)
-    altri = []
-    for y in elementi:
-        if y is x or y.escluso or y.modello == "vano" or np.hypot(*(np.array(y.centro)[:2] - np.array(x.centro)[:2])) > 2.5:
-            continue
-        w, g = _di(y)
-        a, b = _locali(y)
-        altri.append(((w @ a + b - base) @ mio.T, g))
-    fascio = raggi.verso(x, (lo, hi), altri)
-    if fascio is None or len(fascio.r) < 400:
-        return x, 0.0
-
     prova = Confronto(forma, fascio)
     prova.pesa(v)
     prima = float((prova.scarti(v) ** 2).sum())
@@ -341,18 +407,74 @@ def rifinisci(x: Elemento, raggi: Raggi, elementi: list[Elemento]) -> tuple[Elem
     opzioni = {**fisse, **{k: round(v[k], 4) for k in m.forma}}
     if PIEGHE[0] in v:
         opzioni["sagoma"] = [round(v[k], 4) for k in PIEGHE]
+    sd = {k: round(float(np.hypot(sd[k], 0.001)), 4) for k in ("l", "p", "z0", "z1") if k in sd}
+    misurato = {**x.misurato, **{k: float(v[k]) for k in sd}}
+    nominali = []
+    for k in x.nominali:  # la misura di commercio resta solo se anche i raggi la confermano
+        if k in sd and abs(getattr(x, k) - v[k]) <= NOMINALE + 2 * sd[k]:
+            v[k] = getattr(x, k)
+            nominali.append(k)
+        elif k not in sd:
+            nominali.append(k)
     d = x.base[0]
     fuori = replace(x, l=v["l"], p=v["p"], z0=v["z0"], z1=v["z1"], x=float(x.x + d[0] * v["u"]), y=float(x.y + d[1] * v["u"]), opzioni=opzioni)
-    fuori.incertezza = {k: round(float(np.hypot(sd[k], 0.001)), 4) for k in ("l", "p", "z0", "z1") if k in sd}
+    fuori.misurato, fuori.nominali, fuori.incertezza = misurato, nominali, sd
     return fuori, float(calo)
 
 
-def rifinisci_tutti(e, elementi: list[Elemento]) -> list[Elemento]:
-    """Ogni elemento sui propri raggi; i vicini contano come sfondo già noto."""
+def rifinisci(x: Elemento, raggi: Raggi, elementi: list[Elemento]) -> tuple[Elemento, float]:
+    """L'elemento con misure e forma corrette sui raggi, e di quanto è calato lo scarto (0 = invariato)."""
+    x, fascio = _prepara(x, raggi, elementi)
+    return (x, 0.0) if fascio is None else _regola(x, fascio)
+
+
+def _avvia():
+    from .catalogo.importa import carica_personali
+
+    carica_personali()
+
+
+@contextmanager
+def _un_filo():
+    """I processi figli usano un processore ciascuno, altrimenti si rallentano a vicenda."""
+    nomi = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+    prima = {k: os.environ.get(k) for k in nomi}
+    os.environ.update(dict.fromkeys(nomi, "1"))
+    try:
+        yield
+    finally:
+        for k, v in prima.items():
+            os.environ.pop(k) if v is None else os.environ.update({k: v})
+
+
+def rifinisci_tutti(e, elementi: list[Elemento], processi: int | None = None, avanzamento=lambda fatti, tutti: None) -> list[Elemento]:
+    """Ogni elemento sui propri raggi, più elementi insieme se il computer ha più processori."""
     raggi = Raggi(e)
     if not raggi.riprese:
         return elementi
-    quali = [i for i, x in enumerate(elementi) if x.modello not in SALTA and not x.escluso]
-    with ThreadPoolExecutor(4) as gruppo:
-        nuovi = dict(zip(quali, gruppo.map(lambda i: rifinisci(elementi[i], raggi, elementi)[0], quali)))
-    return [nuovi.get(i, x) for i, x in enumerate(elementi)]
+    nuovi = list(elementi)
+    lavori = {}
+    for i, x in enumerate(elementi):
+        if x.modello not in SALTA and not x.escluso and not x.modello.startswith(("porta", "finestra", "vetromattone")):
+            nuovi[i], fascio = _prepara(x, raggi, elementi)
+            if fascio is not None:
+                lavori[i] = fascio
+    if processi is None:
+        processi = min(4, max(1, (os.cpu_count() or 2) - 1))
+    fatti = 0
+    if processi > 1 and len(lavori) > 1:
+        try:
+            with _un_filo(), ProcessPoolExecutor(min(processi, len(lavori)), mp_context=get_context("spawn"), initializer=_avvia) as gruppo:
+                attese = {gruppo.submit(_regola, nuovi[i], lavori[i]): i for i in sorted(lavori, key=lambda i: -len(lavori[i].r))}
+                for a in as_completed(attese):
+                    nuovi[attese[a]] = a.result()[0]
+                    del lavori[attese[a]]
+                    fatti += 1
+                    avanzamento(fatti, fatti + len(lavori))
+        except (BrokenProcessPool, OSError):  # processi figli non disponibili: si va avanti qui, più piano
+            pass
+    for i in list(lavori):
+        nuovi[i] = _regola(nuovi[i], lavori.pop(i))[0]
+        fatti += 1
+        avanzamento(fatti, fatti + len(lavori))
+    return nuovi

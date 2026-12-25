@@ -269,7 +269,7 @@ def crea(nome: str, l, p, z0, z1, opzioni: dict, qualita=1.0) -> tuple[Pezzo, ..
     """Come geometria, ma senza arrotondare né ricordare: serve mentre si regola una forma."""
     m = modello(nome)
     with finezza(qualita):
-        return tuple(m.crea(l, p, z0, z1, **{k: v for k, v in opzioni.items() if k in m.opzioni or k in m.forma}))
+        return tuple(m.crea(l, p, z0, z1, **{k: v for k, v in opzioni.items() if k in m.opzioni or k in m.forma or k == "tubi"}))
 
 
 def geometria(nome: str, l, p, z0, z1, opzioni: dict | None = None, qualita=1.0) -> tuple[Pezzo, ...]:
@@ -278,6 +278,8 @@ def geometria(nome: str, l, p, z0, z1, opzioni: dict | None = None, qualita=1.0)
     buone = {k: v for k, v in (opzioni or {}).items() if k in m.opzioni or k == "muro" and m.ambiente == "serramenti"}
     if m.sagoma and len((opzioni or {}).get("sagoma") or ()) == SAGOMA:
         buone["sagoma"] = tuple(round(float(np.clip(v, -0.5, 0.5)), 4) for v in opzioni["sagoma"])
+    if nome == "termoarredo" and (opzioni or {}).get("tubi"):
+        buone["tubi"] = tuple(round(float(v), 4) for v in opzioni["tubi"])
     for k, v in (opzioni or {}).items():
         if k in m.forma:
             buone[k] = round(float(np.clip(v, m.forma[k][0], m.forma[k][2])), 4)
