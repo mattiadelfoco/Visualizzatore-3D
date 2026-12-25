@@ -1,5 +1,6 @@
 package ch.mexia.app;
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -16,6 +17,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -50,12 +52,11 @@ public class MainActivity extends Activity {
     private View avviso;
     private ValueCallback<Uri[]> attesaFoto;
     private File scatto;
+    private long ultimaCaduta;
 
     @Override protected void onCreate(Bundle stato) {
         super.onCreate(stato);
         tutto = new FrameLayout(this);
-        web = new WebView(this);
-        tutto.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(tutto);
         prepara();
         if (!daCollegamento(getIntent())) apri();
@@ -169,6 +170,8 @@ public class MainActivity extends Activity {
     // ---- pagina ----
 
     private void prepara() {
+        web = new WebView(this);
+        tutto.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -194,10 +197,31 @@ public class MainActivity extends Activity {
             if (u.getScheme() != null && FUORI.contains(u.getScheme())) lancia(new Intent(Intent.ACTION_VIEW, u));
             return true;
         }
+        @Override @TargetApi(26) public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { return riparti(v, d.didCrash()); }
         @Override public void onPageStarted(WebView v, String u, Bitmap i) { if (avviso != null) nascondi(); }
         @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame()) nonRaggiungibile(); }
         /** A PC spento risponde Cloudflare con una sua pagina di errore. */
         @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) { if (r.isForMainFrame() && e.getStatusCode() >= 500) nonRaggiungibile(); }
+    }
+
+    /** Con poca memoria Android può chiudere il motore delle pagine: se ne apre uno nuovo dove si era rimasti. Quello che si è già salvato resta sul telefono. */
+    private boolean riparti(WebView morto, boolean caduto) {
+        if (morto != web) return true;
+        String dove = web.getUrl();
+        long ora = System.currentTimeMillis();
+        boolean insiste = caduto && ora - ultimaCaduta < 20000;
+        ultimaCaduta = ora;
+        if (attesaFoto != null) attesaFoto = null;
+        tutto.removeView(web);
+        web.destroy();
+        prepara();
+        if (insiste) nonParte(); else if (dove != null && nostra(Uri.parse(dove))) vai(dove); else apri();
+        return true;
+    }
+
+    private void nonParte() {
+        LinearLayout l = foglio("L’app si è fermata", "Prova a riaprirla. Se succede ancora, aggiorna “Android System WebView” dal Play Store.");
+        l.addView(bottone("Riprova", new View.OnClickListener() { @Override public void onClick(View v) { apri(); } }));
     }
 
     private boolean lancia(Intent i) {

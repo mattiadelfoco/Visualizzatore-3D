@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Costruisce dist/MexiA.apk su Ubuntu o Debian, senza Android Studio.
-# Servono: default-jdk-headless aapt apksigner zipalign dalvik-exchange libandroid-23-java, python3 con Pillow.
+# Servono: default-jdk-headless aapt apksigner zipalign dalvik-exchange curl unzip, python3 con Pillow. La libreria di Android la scarica da Google.
 # La chiave di firma sta fuori dal progetto (CHIAVE). Va conservata: senza, un aggiornamento chiede di togliere prima l'app.
 set -euo pipefail
 cd "$(dirname "$0")"
 unset JAVA_TOOL_OPTIONS
 CHIAVE=${CHIAVE:-$HOME/mexia-chiave-app.jks} PASSWORD=${CHIAVE_PASSWORD:-mexia-app}
-SDK=/usr/lib/android-sdk/platforms/android-23/android.jar
+SDK=$PWD/../dist/scaricati/android-34.jar
+if [ ! -f "$SDK" ]; then
+  T=$(mktemp -d); curl -fsSL -o "$T/p.zip" https://dl.google.com/android/repository/platform-34-ext7_r03.zip
+  echo "16fdb74c55e59ae3ef52def135aec713508467bd56d7dabcd8c9be31fa8b20f3  $T/p.zip" | sha256sum -c - >/dev/null
+  mkdir -p "$(dirname "$SDK")"; unzip -p "$T/p.zip" android-34/android.jar > "$T/android.jar"; mv "$T/android.jar" "$SDK"; rm -rf "$T"
+fi
 VERSIONE=$(node -p "require('../package.json').version") NUMERO=${NUMERO:-$(date +%y%m%d%H)}
 L=../dist/android; rm -rf "$L"; mkdir -p "$L/res" "$L/classi" "$L/gen"
 cp -r res/. "$L/res/"
