@@ -39,7 +39,8 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .lato { background: var(--carta); overflow: auto; padding: 14px; border-right: 1px solid var(--linea); } .lato.destro { border: 0; border-left: 1px solid var(--linea); }
 .centro { position: relative; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
 .strumenti { display: flex; gap: 6px; padding: 8px 10px; background: var(--carta); border-bottom: 1px solid var(--linea); align-items: center; flex-wrap: wrap; }
-.strumenti .gruppo { display: flex; } .strumenti .gruppo button { border-radius: 0; margin-left: -1px; padding: 6px 12px; } .strumenti .gruppo button:first-child { border-radius: 7px 0 0 7px; } .strumenti .gruppo button:last-child { border-radius: 0 7px 7px 0; }
+.strumenti .gruppo { display: flex; } .strumenti .gruppo button { border-radius: 0; margin-left: -1px; padding: 6px 9px; }
+.strumenti select { width: 150px; flex: 0 1 auto; } .strumenti > button { padding: 6px 9px; } .strumenti .gruppo button:first-child { border-radius: 7px 0 0 7px; } .strumenti .gruppo button:last-child { border-radius: 0 7px 7px 0; }
 .strumenti [aria-pressed=true] { background: #e2eef5; border-color: var(--blu2); color: var(--blu); font-weight: 600; position: relative; z-index: 1; }
 .scena { flex: 1; position: relative; min-height: 0; overflow: hidden; background: #e9ebee; } .scena canvas { display: block; touch-action: none; }
 .etichette { position: absolute; inset: 0; pointer-events: none; overflow: hidden; } .etichette span { position: absolute; left: 0; top: 0; font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; color: #fff; padding: 1px 7px; border-radius: 5px; white-space: nowrap; background: var(--arancio); } .etichette .metro { background: #1864ab; font-size: 15px; }

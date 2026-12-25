@@ -164,3 +164,17 @@ def test_scanner_simulato_in_rete():
     finally:
         finto.ferma()
         lidar.chiudi()
+
+
+def test_un_rettangolo_smussato_non_diventa_un_cerchio():
+    from rilievo3d.proiezione import compatta
+
+    l, p, s = 1.94, 0.279, 0.0006
+    q = [(s, 0), (l - s, 0), (l - s / 3, s / 3), (l, s), (l, p - s), (l - s / 3, p - s / 3), (l - s, p), (s, p), (s / 3, p - s / 3), (0, p - s), (0, s), (s / 3, s / 3)]
+    c = compatta(np.array(q), chiusa=True)
+    v = np.array(c.vertici)
+    assert v[:, 0].min() > -0.01 and v[:, 0].max() < l + 0.01 and v[:, 1].min() > -0.01 and v[:, 1].max() < p + 0.01
+    lunghi = np.hypot(*np.diff(np.vstack([v, v[:1]])[:, :2], axis=0).T) > 0.1
+    assert lunghi.sum() == 4 and np.abs(v[lunghi, 2]).max() < 1e-9
+    a = np.linspace(0, 2 * np.pi, 32, endpoint=False)
+    assert len(compatta(np.c_[0.2 * np.cos(a), 0.2 * np.sin(a)], chiusa=True).vertici) == 2

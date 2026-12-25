@@ -378,7 +378,9 @@ def compatta(p, chiusa=False, tol=0.0003, tipo="profilo") -> Curva | None:
         if len(p) >= 10:
             a, b, c = p[0], p[len(p) // 3], p[2 * len(p) // 3]
             k = _cerchio(a, b, c)
-            if k and np.abs(np.hypot(*(p - k[0]).T) - k[1]).max() < tol:
+            # Gli angoli di un rettangolo stanno tutti su un cerchio: contano anche i lati, che devono essere corti.
+            lato = np.hypot(*(np.roll(p, -1, 0) - p).T).max()
+            if k and lato < 0.7 * k[1] and np.abs(np.hypot(*(p - k[0]).T) - k[1]).max() < tol:
                 (x, y), r = k
                 return Curva(np.array([[x - r, y, 1.0], [x + r, y, 1.0]]), True, tipo)
         # Si parte dallo spigolo più vivo, così nessun arco lo scavalca.

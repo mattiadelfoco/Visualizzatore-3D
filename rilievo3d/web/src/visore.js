@@ -192,7 +192,7 @@ export class Visore {
     if (s) {
       const a = (s.rotazione * Math.PI) / 180, P = (x, y, z) => new THREE.Vector3(s.x + Math.cos(a) * x - Math.sin(a) * y, s.y + Math.sin(a) * x + Math.cos(a) * y, z), l = s.l / 2, v = [];
       for (const z of [s.z0, s.z1]) v.push(P(-l, 0, z), P(l, 0, z), P(l, 0, z), P(l, s.p, z), P(l, s.p, z), P(-l, s.p, z), P(-l, s.p, z), P(-l, 0, z)); for (const [x, y] of [[-l, 0], [l, 0], [l, s.p], [-l, s.p]]) v.push(P(x, y, s.z0), P(x, y, s.z1));
-      linea(v, 0xe8590c); scritta(P(0, s.p, s.z1), `${mm(s.l)}`, "quota"); scritta(P(l, s.p / 2, s.z1), `${mm(s.p)}`, "quota"); scritta(P(-l, s.p, (s.z0 + s.z1) / 2), `${mm(s.z1 - s.z0)}`, "quota"); if (s.z0 > 0.03) { linea([P(-l, s.p, 0), P(-l, s.p, s.z0)], 0xe8590c); scritta(P(-l, s.p, s.z0 / 2), `${mm(s.z0)}`, "quota"); }
+      linea(v, 0xe8590c); scritta(P(0, s.p, s.z1), `L ${mm(s.l)}`, "quota"); scritta(P(l, s.p / 2, s.z1), `P ${mm(s.p)}`, "quota"); scritta(P(-l, s.p, (s.z0 + s.z1) / 2), `H ${mm(s.z1 - s.z0)}`, "quota"); if (s.z0 > 0.03) { linea([P(-l, s.p, 0), P(-l, s.p, s.z0)], 0xe8590c); scritta(P(-l, s.p, s.z0 / 2), `da terra ${mm(s.z0)}`, "quota"); }
     }
     if (this.metro) {
       for (const p of this.metro) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.012, 16, 12), new THREE.MeshBasicMaterial({ color: 0x1971c2, depthTest: false, transparent: true })); m.position.copy(p); m.renderOrder = 9; this.segni.add(m); }
@@ -202,7 +202,13 @@ export class Visore {
   }
   _posaScritte() {
     const w = this.dove.clientWidth, h = this.dove.clientHeight, q = new THREE.Vector3();
-    for (const [p, e] of this.scritte || []) { q.copy(p); this.mondo.localToWorld(q).project(this.camera); e.style.display = q.z < 1 && !this.foto ? "" : "none"; e.style.transform = `translate(-50%,-50%) translate(${((q.x + 1) / 2) * w}px,${((1 - q.y) / 2) * h}px)`; }
+    const messe = [];
+    for (const [p, e] of this.scritte || []) {
+      q.copy(p); this.mondo.localToWorld(q).project(this.camera); const visibile = q.z < 1 && !this.foto; e.style.display = visibile ? "" : "none"; if (!visibile) continue;
+      const x = ((q.x + 1) / 2) * w, largo = e.offsetWidth / 2 + 2; let y = ((1 - q.y) / 2) * h;
+      for (let giro = 0; giro < 6; giro++) { const urta = messe.find((m) => Math.abs(m[0] - x) < m[2] + largo && Math.abs(m[1] - y) < 22); if (!urta) break; y = urta[1] + 23; }  // mai una scritta sopra l'altra
+      messe.push([x, y, largo]); e.style.transform = `translate(-50%,-50%) translate(${x}px,${y}px)`;
+    }
   }
   mostraPunti(posizioni, scarti) { // scarti in millimetri fra punto misurato e modello
     if (this.punti) { this.mondo.remove(this.punti); this.punti.geometry.dispose(); this.punti = null; }

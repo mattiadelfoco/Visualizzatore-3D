@@ -1,0 +1,49 @@
+﻿DATI GENERALI
+Voce;Valore
+Lavoro;Prova guidata
+Data;25/12/2026
+Area;6,797 m²
+Perimetro;10659 mm
+Altezza;2930 mm
+Volume;19,91 m³
+Rumore scanner;±8.0 mm sul singolo punto
+
+PARETI (mm)
+Parete;Lunghezza;Vista
+P1;2500;100%
+P2;395;100%
+P3;495;100%
+P4;1940;100%
+P5;2995;100%
+P6;2335;100%
+
+PORTE, FINESTRE, SPECCHI (mm)
+Cod.;Tipo;Parete;Largh.;Altezza;Da terra;Da spigolo;Rientro
+E6;Specchio;P1;800;845;1155;551;+6
+E7;Porta a battente;P6;755;2105;0;630;70
+
+ELEMENTI (mm)
+Cod.;Elemento;Parete;Largh.;Sporg.;Altezza;Da terra;Cima;Dallo spigolo;Note
+E1;Vasca pannellata;P5;1600;750;585;0;585;0;largh. letta 1598
+E2;Mobile con lavabo integrato;P1;800;490;569;305;873;549;
+E3;Trave o veletta;P4;1940;279;300;2630;2930;0;
+E4;Termoarredo;P5;603;95;1300;351;1651;1989;
+E5;WC sospeso;P1;378;505;344;91;435;1557;in parte non vista: sotto
+E8;Placca di scarico;P1;245;12;165;930;1095;1619;in parte non vista: posizione
+
+VERIFICA CON METRO LASER (mm)
+Cod.;Misura da ricontrollare;Rilievo;Laser;Diff.
+M1;Larghezza da P6 a P4, a 485 mm da P3 e 1200 mm da terra;2995;;
+M2;Profondità da P1 a P5, a 1020 mm da P2 e 1200 mm da terra;2335;;
+M3;Altezza pavimento-soffitto vicino allo scanner;2930;;
+M4;Parete P1, da spigolo a spigolo;2500;;
+M5;Parete P2, da spigolo a spigolo;395;;
+M6;Parete P3, da spigolo a spigolo;495;;
+M7;Parete P4, da spigolo a spigolo;1940;;
+M8;Parete P5, da spigolo a spigolo;2995;;
+M9;Parete P6, da spigolo a spigolo;2335;;
+M10;Specchio S1: larghezza;800;;
+M11;Specchio S1: altezza;845;;
+M12;Porta PT1: larghezza;755;;
+M13;Porta PT1: altezza;2105;;
+

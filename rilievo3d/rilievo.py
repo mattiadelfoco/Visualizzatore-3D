@@ -84,6 +84,11 @@ class Esito:
     curve: dict = field(default_factory=dict)  # linee già calcolate, per vista
 
 
+def _dubbio(note) -> float:
+    """Quanto le riprese smentiscono gli angoli dichiarati: punti in contraddizione e posizioni fuori dal treppiede."""
+    return max((n.get("contraddizione") or 0.0 for n in note), default=0.0) + sum(bool(n.get("spostata")) for n in note)
+
+
 def elabora(
     scansioni: list[Scansione], opzioni: Opzioni | None = None, avanzamento: Callable[[int, str], None] = lambda p, t: None
 ) -> Esito:
@@ -98,7 +103,17 @@ def elabora(
         scansioni = list(gruppo.map(lambda s: _prepara(s, opz.correzione), scansioni))
 
     avanzamento(12, "Metto a piombo e unisco le riprese")
-    scansioni, note = unisci(scansioni, opz.modo, opz.rotazioni or None)
+    giri = opz.rotazioni or None
+    prima = scansioni
+    scansioni, note = unisci(prima, opz.modo, giri)
+    if giri and None not in giri and any(g % 180 for g in giri) and _dubbio(note) > CONTRADDETTI:
+        # La testa può essere stata girata dall'altra parte: se così le riprese combaciano, vale quello.
+        altri = [(-g) % 360 for g in giri]
+        prova = unisci(prima, opz.modo, altri)
+        if _dubbio(prova[1]) < 0.5 * _dubbio(note):
+            (scansioni, note), giri = prova, altri
+            avvisi.append("La testa è stata girata verso destra invece che verso sinistra: ne ho tenuto conto, il rilievo è corretto.")
+    del prima
     for n in note:
         if n["sovrapposizione"] < 0.4:
             avvisi.append(f"«{n['scansione']}» si sovrappone poco alle altre ({n['sovrapposizione']:.0%}): controlla l'allineamento.")
@@ -136,7 +151,7 @@ def elabora(
 
     if raggi:
         avanzamento(30, "Assesto le riprese sui piani della stanza")
-        intere, taratura, _ = assesta(intere, contorno, altezza, soffitto, giri=opz.rotazioni or None)
+        intere, taratura, _ = assesta(intere, contorno, altezza, soffitto, giri=giri)
         scansioni = [_leggera(s) for s in intere]
         p, _ = riduci(np.vstack([s.punti for s in scansioni]), 0.025)
         nn, planarita = normali(p)
