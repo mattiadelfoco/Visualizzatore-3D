@@ -1,0 +1,166 @@
+"""Prove rapide: python -m pytest -q"""
+
+import json
+import time
+
+import numpy as np
+import pytest
+
+from rilievo3d import catalogo
+from rilievo3d import unitree_l2 as l2
+from rilievo3d.modello import Elemento, ErroreRilievo, Parete, Rilievo, Scansione
+
+
+def stanza(l=3.0, p=2.4, h=2.7) -> Rilievo:
+    c = [(0, 0), (l, 0), (l, p), (0, p)]
+    pareti = [Parete(f"P{i + 1}", c[i], c[(i + 1) % 4], 1.0) for i in range(4)]
+    wc = catalogo.modello("wc_sospeso")
+    el = [Elemento("E1", "wc_sospeso", wc.nome, 0.36, 0.54, 0.05, 0.42, 1.0, 0.0, 0.0, "P1"), Elemento("E2", "porta", "Porta", 0.8, 0.06, 0, 2.1, l, 1.0, 90.0, "P2")]
+    return Rilievo(contorno=c, altezza=h, soffitto_rilevato=True, pareti=pareti, oggetti=[], stazioni=[(1.5, 1.2, 1.3)], area=l * p, perimetro=2 * (l + p), rumore=0.01, avvisi=[], allineamento=[], elementi=el)
+
+
+@pytest.mark.parametrize("id", [m for m in catalogo.MODELLI if m != "vano"])
+def test_modelli_nelle_misure_chieste(id):
+    m = catalogo.modello(id)
+    v = np.vstack([p.v for p in catalogo.geometria(id, m.l[1], m.p[1], m.z0, m.z1, {}, 0.5)])
+    assert np.isfinite(v).all() and v[:, 2].max() <= m.z1 + 0.6
+    assert np.ptp(v[:, 0]) > 0.3 * m.l[1]
+    if id != "porta_esterna":  # il binario corre sulla parete oltre la porta
+        assert np.ptp(v[:, 0]) <= m.l[1] + 0.25
+
+
+def test_pacchetti_unitree():
+    assert l2.PACCHETTO_PUNTI.itemsize == 1044 and l2.PACCHETTO_IMU.itemsize == 80
+    dati, imu = l2.pacchetti_simulati(lambda d: np.full(len(d), 2.0), 0.2, [1.0, 0, 0])
+    assert l2.valido(imu) and all(l2.valido(b) for b in dati) and not l2.valido(dati[0][:-1])
+    q = l2.punti(np.frombuffer(b"".join(dati), l2.PACCHETTO_PUNTI))
+    assert len(q) > 5000 and np.abs(np.linalg.norm(q, axis=1) - 2.0).max() < 0.05
+
+
+def test_metro_laser_corregge_la_stanza():
+    from rilievo3d.verifica import aggancia, misure_di_verifica
+
+    r = stanza()
+    m = misure_di_verifica(r)[:3]
+    a = aggancia(r, {x.codice: x.valore * 1000 + 6 for x in m})
+    dopo = {x.codice: x.valore for x in misure_di_verifica(a.rilievo)}
+    assert all(abs(dopo[x.codice] - x.valore - 0.006) < 0.0015 for x in m)
+    assert r.altezza == 2.7  # il rilievo di partenza non cambia
+
+
+def test_pavimento_a_zero():
+    from rilievo3d.assestamento import _a_terra
+
+    rng = np.random.default_rng(0)
+    p = np.c_[rng.uniform(-1, 1, (20000, 2)), rng.normal(0.007, 0.01, 20000)]
+    p[:4000, 2] += 0.04  # un piatto doccia
+    s = _a_terra([Scansione("a", p, np.array([0, 0, 1.4]))])[0]
+    assert abs(np.median(s.punti[4000:, 2])) < 0.0015
+
+
+def test_json_andata_e_ritorno(tmp_path):
+    from rilievo3d.rilievo import carica_json, salva_json
+
+    r = stanza()
+    r.elementi[0].incertezza, r.elementi[0].opzioni = {"l": 0.002}, {"sagoma": [0.1] * 24, "coperchio": "chiuso"}
+    salva_json(r, tmp_path / "r.json")
+    q = carica_json(tmp_path / "r.json")
+    assert q.elementi[0] == r.elementi[0] and q.pareti[0].codice == "P1" and json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
+
+
+def test_dwg_andata_e_ritorno(tmp_path):
+    import ezdxf
+
+    from rilievo3d.disegno import OpzioniDisegno, salva_dxf, tavola_2d
+    from rilievo3d.dwg import converti, leggi
+    from rilievo3d.modello3d import modello_3d
+    from rilievo3d.rilievo import Esito
+
+    e = Esito(stanza(), None, None)
+    for nome, doc in (("2d", tavola_2d(e, OpzioniDisegno(quote_pianta=[1.1]))), ("3d", modello_3d(e, 0.12))):
+        salva_dxf(doc, tmp_path / f"{nome}.dxf")
+        try:
+            converti(tmp_path / f"{nome}.dxf", tmp_path / f"{nome}.dwg")
+        except ErroreRilievo as x:
+            pytest.skip(str(x))
+        leggi(tmp_path / f"{nome}.dwg", tmp_path / f"{nome}_r.dxf")
+        a, b = (ezdxf.readfile(tmp_path / f) for f in (f"{nome}.dxf", f"{nome}_r.dxf"))
+        quote = lambda d: sorted(round(q.get_measurement(), 3) for q in d.modelspace().query("DIMENSION"))
+        assert quote(a) == quote(b) and len(a.modelspace()) == len(b.modelspace()) and not b.audit().errors
+        if nome == "2d":
+            assert {3000.0, 2400.0, 2700.0, 360.0} <= set(quote(a))
+
+
+def test_importa_modello(tmp_path, monkeypatch):
+    import trimesh
+
+    from rilievo3d.catalogo import importa as imp
+
+    monkeypatch.setattr(imp, "cartella", lambda: tmp_path)
+    trimesh.creation.box((600, 400, 850)).export(tmp_path / "mobile.stl")
+    m = imp.importa(tmp_path / "mobile.stl", "Mobile di prova", unita="mm")
+    try:
+        v = np.vstack([p.v for p in catalogo.geometria(m.id, m.l[1], m.p[1], 0, m.z1 - m.z0, {}, 1)])
+        assert np.allclose(np.ptp(v, axis=0), [0.6, 0.4, 0.85], atol=1e-4)
+    finally:
+        imp.elimina(m.id)
+
+
+@pytest.fixture
+def cliente(tmp_path):
+    from rilievo3d.rilievo import salva_json
+    from rilievo3d.server import crea_app
+
+    app = crea_app(tmp_path)
+    p = app.archivio.crea("Bagno di prova")
+    salva_json(stanza(), p.cartella / "rilievo.json")
+    c = app.test_client()
+    c.environ_base["HTTP_HOST"] = "127.0.0.1"
+    return c, p
+
+
+def test_interfaccia_solo_da_questo_computer(cliente):
+    c, _ = cliente
+    assert c.get("/", headers={"Host": "altro.example"}).status_code == 403
+    assert c.post("/api/progetti", json={}).status_code == 403
+    assert c.get("/web/../server.py").status_code == 404 and c.get("/api/progetti/..%2f..").status_code in (400, 404)
+
+
+def test_interfaccia_correzioni(cliente):
+    c, p = cliente
+    ok = {"X-Rilievo": "1"}
+    u = f"/api/progetti/{p.id}"
+    assert c.patch(f"{u}/elementi/E1", json={"l": 380, "sinistra": 1500}, headers=ok).status_code == 200
+    x = next(x for x in c.get(f"{u}/rilievo").json["elementi"] if x["codice"] == "E1")
+    assert (x["l"], x["sinistra"], x["destra"]) == (380, 1500, 1120)
+    assert c.patch(f"{u}/elementi/E1", json={"l": "abc"}, headers=ok).status_code == 400
+    codice = c.post(f"{u}/elementi", json={"modello": "lavatrice", "parete": "P3"}, headers=ok).json["codice"]
+    assert codice == "E3" and c.get(f"{u}/scena.json").status_code == 200 and len(c.get(f"{u}/scena.bin").data) > 10000
+    c.post(f"{u}/annulla", json={}, headers=ok)
+    c.post(f"{u}/annulla", json={}, headers=ok)
+    r = c.get(f"{u}/rilievo").json
+    assert len(r["elementi"]) == 2 and next(x for x in r["elementi"] if x["codice"] == "E1")["l"] == 360
+    assert c.post(f"{u}/laser", json={"M1": 9999}, headers=ok).status_code == 400
+    f = c.post(f"{u}/esporta", json={"che": ["csv", "glb"]}, headers=ok).json
+    assert len(f) == 2 and c.get(f"{u}/disegni/{f[0]['file']}").status_code == 200
+    assert c.get(f"{u}/viste/0.svg").data.startswith(b"<")
+
+
+def test_scanner_simulato_in_rete():
+    from rilievo3d.bagni import genera_bagno
+
+    b = genera_bagno(3)
+    porta = 16201
+    lidar, finto = l2.Lidar(porta), l2.ScannerSimulato(b, porta)
+    lidar.apri()
+    finto.avvia()
+    try:
+        fine = time.time() + 20
+        while not lidar.stato().collegato and time.time() < fine:
+            time.sleep(0.2)
+        s = lidar.riprendi(1.5, "prova")
+        assert len(s.punti) > 20_000
+        assert np.linalg.norm(s.punti, axis=1).max() < 8
+    finally:
+        finto.ferma()
+        lidar.chiudi()

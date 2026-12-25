@@ -212,7 +212,7 @@ def assesta(scansioni: list[Scansione], contorno, altezza, soffitto: bool, tarat
         incertezza = float(np.sqrt((len(utili) - 1) / max(len(utili), 1) * ((prove - prove.mean()) ** 2).sum()))
         if incertezza > 0.0035 or abs(delta) > 0.04 or abs(delta) < 1.5 * incertezza:
             fuori, _, _ = assesta(scansioni, contorno, altezza, soffitto, taratura=False)
-            return fuori, 0.0, incertezza
+            return _a_terra(fuori), 0.0, incertezza
     def applica(muovi):
         return [allunga(s, delta).trasformata(mossa[i] if muovi else np.eye(4)) if i in mossa else s for i, s in enumerate(scansioni)]
 
@@ -220,7 +220,33 @@ def assesta(scansioni: list[Scansione], contorno, altezza, soffitto: bool, tarat
     # Rifinire non deve mai peggiorare: se succede, le riprese restano dove le aveva messe l'unione.
     if discordanza(fuori, fissi, altezza) > discordanza(scansioni, fissi, altezza) + 0.0005:
         fuori = applica(False)
-    return fuori, float(delta), incertezza
+    return _a_terra(fuori), float(delta), incertezza
+
+
+def _a_terra(scansioni: list[Scansione]) -> list[Scansione]:
+    """Riporta il pavimento a quota zero: correggere le distanze lo alza o lo abbassa, e con lui tutte le altezze."""
+    z = []
+    for s in scansioni:
+        if s.origine is None:
+            continue
+        v = s.punti - s.origine
+        k = (np.abs(s.punti[:, 2]) < 0.05) & (-v[:, 2] > 0.35 * np.linalg.norm(v, axis=1))
+        z.append(s.punti[k, 2])
+    z = np.concatenate(z) if z else np.zeros(0)
+    if len(z) < 500:
+        return scansioni
+    conta, bordi = np.histogram(z, np.arange(-0.05, 0.0501, 0.002))
+    conta = np.convolve(conta, np.ones(5), "same")  # il livello più frequente: un piatto doccia basso non lo sposta
+    centro = float(bordi[np.argmax(conta)] + 0.001)
+    for _ in range(12):
+        vicini = z[np.abs(z - centro) < 0.012]
+        nuovo = float(vicini.mean())
+        if abs(nuovo - centro) < 2e-5:
+            break
+        centro = nuovo
+    t = np.eye(4)
+    t[2, 3] = -centro
+    return [s.trasformata(t) for s in scansioni]
 
 
 def allunga(s: Scansione, delta: float) -> Scansione:
