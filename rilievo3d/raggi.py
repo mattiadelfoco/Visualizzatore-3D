@@ -26,6 +26,9 @@ from .modello import Elemento, Rilievo
 TAGLIO = 3.0  # oltre tre scarti tipici un raggio conta sempre meno
 FORMA = 0.003  # il modello di catalogo non è mai identico all'oggetto vero, metri
 MARGINE = 0.07
+# Errore che resta oltre a quello statistico dei raggi (bordi sfumati, forma vera diversa da quella di catalogo),
+# in metri e come scarto tipico, osservato confrontando i bagni simulati con uno scanner da ±9 mm sul singolo punto.
+RESIDUO = {"l": 0.0036, "p": 0.0018, "z0": 0.0042, "z1": 0.0019}
 NOMINALE = 0.002  # quanto può scostarsi un prodotto dalla sua misura di commercio, oltre all'incertezza del rilievo
 
 # Di quanto le misure possono allontanarsi dal valore di partenza (scarto tipico, metri).
@@ -488,6 +491,7 @@ def rifinisci_tutti(e, elementi: list[Elemento], processi: int | None = None, av
             nuovi[i], fascio = _prepara(x, raggi, elementi)
             if fascio is not None:
                 lavori[i] = fascio
+    lavori_fatti = list(lavori)
     if processi is None:
         processi = min(4, max(1, (os.cpu_count() or 2) - 1))
     fatti = 0
@@ -510,6 +514,9 @@ def rifinisci_tutti(e, elementi: list[Elemento], processi: int | None = None, av
         if x.modello == "termoarredo" and not x.escluso and (y := _tubi(replace(x, opzioni={k: v for k, v in x.opzioni.items() if k != "tubi"}), raggi)).opzioni.get("tubi"):
             if not x.opzioni.get("tubi") or abs(y.z0 - x.z0) > 0.003 or abs(y.z1 - x.z1) > 0.003:
                 nuovi[i] = rifinisci(y, raggi, elementi)[0]
+    scala = float(np.clip(e.rilievo.rumore / 0.009, 0.3, 1.5))
+    for i in lavori_fatti:
+        nuovi[i] = replace(nuovi[i], incertezza={k: round(float(np.hypot(v, RESIDUO[k] * scala)), 4) for k, v in nuovi[i].incertezza.items()})
     return [_accosta(x, e.rilievo) for x in nuovi]
 
 

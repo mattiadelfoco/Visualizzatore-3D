@@ -144,7 +144,7 @@ class Elemento:
     nominali: list[str] = field(default_factory=list)  # misure portate al valore di commercio
     stimate: list[str] = field(default_factory=list)  # misure non viste dallo scanner
     escluso: bool = False
-    incertezza: dict = field(default_factory=dict)  # misura -> scarto tipico atteso, metri
+    incertezza: dict = field(default_factory=dict)  # misura -> scarto tipico atteso, metri (l'interfaccia ne mostra il doppio)
 
     @property
     def base(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
