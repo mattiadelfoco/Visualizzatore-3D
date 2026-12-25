@@ -151,7 +151,9 @@ def elabora(
 
     if raggi:
         avanzamento(30, "Assesto le riprese sui piani della stanza")
-        intere, taratura, _ = assesta(intere, contorno, altezza, soffitto, giri=giri)
+        intere, taratura, incerta = assesta(intere, contorno, altezza, soffitto, giri=giri)
+        if incerta is not None and incerta > 0.0035:
+            avvisi.append(f"La correzione della distanza dello scanner è incerta (±{incerta * 2000:.0f} mm sulle misure della stanza): prendi le tre misure con il metro laser, il programma corregge il resto.")
         scansioni = [_leggera(s) for s in intere]
         p, _ = riduci(np.vstack([s.punti for s in scansioni]), 0.025)
         nn, planarita = normali(p)

@@ -21,6 +21,7 @@ GIOCO_SPOSTAMENTO = 0.008  # metri
 GIOCO_ROTAZIONE = 0.0004  # radianti
 GIOCO_PERNO = 0.0007  # metri: di quanto la testa può scostarsi dal suo cerchio
 PUNTI_UTILI = 0.05
+ERRORE_TIPICO = 0.008  # metri: quanto sbaglia di solito, tutto da una parte, la distanza di uno scanner economico
 
 
 @dataclass
@@ -237,9 +238,15 @@ def assesta(scansioni: list[Scansione], contorno, altezza, soffitto: bool, tarat
         utili = [k for k in range(npi) if hp[k, -1, -1] > 0]
         prove = np.array([risolvi(hp.sum(0) - hp[k], gp.sum(0) - gp[k])[-1] for k in utili])
         incertezza = float(np.sqrt((len(utili) - 1) / max(len(utili), 1) * ((prove - prove.mean()) ** 2).sum()))
-        if incertezza > 0.0035 or abs(delta) > 0.04 or abs(delta) < 1.5 * incertezza:
+        if incertezza > ERRORE_TIPICO or abs(delta) > 0.04:
             fuori, _, _ = assesta(scansioni, contorno, altezza, soffitto, taratura=False, giri=giri)
             return _a_terra(fuori), 0.0, incertezza
+        # Una stima incerta vale in proporzione: buttarla via lascerebbe tutto l'errore, prenderla intera ne aggiungerebbe.
+        fiducia = ERRORE_TIPICO**2 / (ERRORE_TIPICO**2 + incertezza**2)
+        if fiducia < 0.97:
+            delta *= fiducia
+            fuori, _, _ = assesta([allunga(s, delta) for s in scansioni], contorno, altezza, soffitto, taratura=False, giri=giri)
+            return fuori, float(delta), incertezza
     def applica(muovi):
         return [allunga(s, delta).trasformata(mossa[i] if muovi else np.eye(4)) if i in mossa else s for i, s in enumerate(scansioni)]
 

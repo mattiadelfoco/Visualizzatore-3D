@@ -188,3 +188,22 @@ def test_angolo_visto_male_torna_netto_e_lo_smusso_vero_resta():
     assert len(c) == 6 and np.hypot(*(c - [0.0, 0.299]).T).min() < 1e-9
     smusso = np.array([[0.0, 0.0], [2.0, 0.0], [2.0, 1.92], [1.92, 2.0], [0.0, 2.0]])
     assert len(_spigoli_netti(smusso)) == 5
+
+
+def test_mobile_sospeso_e_lavatrice_che_si_toccano_sono_due_oggetti():
+    from rilievo3d.modello import Parete
+    from rilievo3d.oggetti import _separa_per_fondo
+
+    muro = Parete("P1", (0.0, 0.0), (3.0, 0.0), 1.0)
+    caso = np.random.default_rng(0)
+
+    def scatola(u0, u1, z0, z1, p, n=4000):
+        fronte = np.c_[caso.uniform(u0, u1, n), np.full(n, p), caso.uniform(z0, z1, n)]
+        sopra = np.c_[caso.uniform(u0, u1, n), caso.uniform(0.02, p, n), np.full(n, z1)]
+        return np.vstack([fronte, sopra]) + caso.normal(0, 0.008, (2 * n, 3))
+
+    lavatrice, mobile = scatola(0.3, 0.9, 0.0, 0.85, 0.58), scatola(0.9, 1.8, 0.35, 0.86, 0.5)
+    parti = _separa_per_fondo(np.vstack([lavatrice, mobile]), [muro])
+    assert len(parti) == 2 and abs(np.percentile(parti[0][:, 0], 99.5) - 0.9) < 0.06
+    assert len(_separa_per_fondo(scatola(0.3, 1.9, 0.0, 0.86, 0.58), [muro])) == 1
+    assert len(_separa_per_fondo(scatola(0.3, 1.9, 0.30, 0.86, 0.58), [muro])) == 1

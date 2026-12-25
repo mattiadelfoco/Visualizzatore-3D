@@ -468,7 +468,8 @@ def _lavabo(ctx: Contesto, o: Oggetto) -> Prova | None:
         if ey is not None and 0.28 < ey[1] < 0.68:
             p = ey[1]
     # Fin dove scende il frontale: è il fondo del mobile.
-    fronte = q[(q[:, 1] > p - 0.07) & (q[:, 1] < p + 0.02) & (q[:, 2] < 0.75)]
+    # Solo la parte centrale: di fianco può esserci una lavatrice, che arriva a terra.
+    fronte = q[(q[:, 1] > p - 0.07) & (q[:, 1] < p + 0.02) & (q[:, 2] < 0.75) & (np.abs(q[:, 0] - u) < 0.42 * l)]
     z0 = float(np.percentile(fronte[:, 2], 1.5)) if len(fronte) > 80 else None
     if z0 is not None and z0 < 0.14:
         z0 = 0.0
@@ -658,7 +659,8 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
                         x.z0 = _sotto_colonna(rif, ctx, x)
                     else:
                         _filo_piano(ctx, rif, x)
-                    metti(rif, _adatta(ctx, rif, x), o)
+                    sotto = x.modello == "lavabo_sospeso" and x.z0 > 0.02  # la ceramica si restringe verso il basso: il fondo si vede di striscio
+                    metti(rif, _adatta(ctx, rif, x), o, stimate=["z0"] if sotto else [])
                     continue
         if muro and p < 0.17 and 0.30 < l and h > 0.40 and o.z0 > 0.04:
             alto = o.z1 > 1.25 or h > 1.0

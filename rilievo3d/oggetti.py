@@ -100,7 +100,7 @@ def trova_oggetti(p, poligono: Polygon, altezza, pareti: list[Parete], raggi, ru
     if len(q) > 50:
         g = Griglia(poligono, altezza, raggi, 0.03 if poligono.area < 15 else 0.04)
         rng = np.random.default_rng(0)
-        gruppi = [x for y in _gruppi(q, g) for x in _separa_vicini(y, pareti)]
+        gruppi = [z for y in _gruppi(q, g) for x in _separa_vicini(y, pareti) for z in _separa_per_fondo(x, pareti)]
         for pq in _unisci_travi(gruppi, altezza - margine):
             ampiezza = np.sort(np.percentile(pq, 99, axis=0) - np.percentile(pq, 1, axis=0))
             if len(pq) < 40 or ampiezza[2] < 0.10 or ampiezza[1] < 0.05 or _solo_parete(pq, pareti, margine):
@@ -183,10 +183,10 @@ def _gruppi(q, g: Griglia):
     return [q[gruppo == i] for i in np.unique(gruppo) if i > 0]
 
 
-def _separa_vicini(q, pareti, passo=0.01, vuoto=0.04):
+def _separa_vicini(q, pareti, passo=0.01, vuoto=0.025):
     """Divide due oggetti affiancati che pochi punti sparsi nel mezzo avevano fatto sembrare uno solo.
 
-    Si taglia solo dove, da parte a parte e a ogni altezza, non c'è quasi nulla per almeno 4 cm:
+    Si taglia solo dove, da parte a parte e a ogni altezza, non c'è quasi nulla per almeno 2 o 3 cm:
     fra le gambe di un tavolo il piano c'è sempre, quindi il tavolo resta intero.
     """
     if len(q) < 800:
@@ -207,6 +207,42 @@ def _separa_vicini(q, pareti, passo=0.01, vuoto=0.04):
             if len(z) * passo >= vuoto and min(prima, dopo) > max(300, 0.05 * len(q)):
                 return [*_separa_vicini(q[k < z[0]], pareti), *_separa_vicini(q[k > z[-1]], pareti)]
     return [q]
+
+
+def _separa_per_fondo(q, pareti, passo=0.03, minimo=0.33):
+    """Divide un mobile sospeso da ciò che gli sta accanto fino a terra, anche se si toccano.
+
+    Lungo la parete si guarda fin dove scende il frontale: dove passa di colpo da terra a sospeso cambia oggetto.
+    """
+    if len(q) < 800 or q[:, 2].max() > 1.5 or q[:, 2].min() > 0.12:
+        return [q]
+    c = np.median(q[:, :2], axis=0)
+    vicine = [w for w in pareti if 0 < (c - w.a) @ w.direzione < w.lunghezza]
+    if not vicine:
+        return [q]
+    w = min(vicine, key=lambda w: abs((c - w.a) @ w.normale_interna))
+    t, y = (q[:, :2] - w.a) @ w.direzione, (q[:, :2] - w.a) @ w.normale_interna
+    if np.ptp(t) < 2 * minimo + 0.1 or np.percentile(y, 50) > 0.7:
+        return [q]
+    k = ((t - t.min()) / passo).astype(int)
+    fondo = np.full(k.max() + 1, np.nan)
+    for i in range(len(fondo)):
+        qui = k == i
+        if qui.sum() < 12:
+            continue
+        davanti = qui & (y > np.percentile(y[qui], 97) - 0.12) & (q[:, 2] < 0.75)
+        if davanti.sum() >= 6:
+            fondo[i] = np.percentile(q[davanti, 2], 4)
+    noti = np.flatnonzero(np.isfinite(fondo))
+    if len(noti) < 2 * minimo / passo:
+        return [q]
+    sospeso = ndimage.median_filter((np.interp(np.arange(len(fondo)), noti, fondo[noti]) > 0.19).astype(np.uint8), 5, mode="nearest")
+    cambi = [0, *(np.flatnonzero(np.diff(sospeso)) + 1), len(sospeso)]
+    tratti = [(a, b) for a, b in zip(cambi, cambi[1:])]
+    if len(tratti) < 2 or min(b - a for a, b in tratti) * passo < minimo:
+        return [q]
+    parti = [q[(k >= a) & (k < b)] for a, b in tratti]
+    return parti if min(len(x) for x in parti) > 300 else [q]
 
 
 def _unisci_travi(gruppi, soffitto):
