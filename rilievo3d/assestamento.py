@@ -19,6 +19,7 @@ from .modello import Scansione
 
 GIOCO_SPOSTAMENTO = 0.008  # metri
 GIOCO_ROTAZIONE = 0.0004  # radianti
+GIOCO_PERNO = 0.0007  # metri: di quanto la testa può scostarsi dal suo cerchio
 PUNTI_UTILI = 0.05
 
 
@@ -109,8 +110,24 @@ def discordanza(scansioni, piani, altezza, soglia=0.045) -> float:
     return float(np.sqrt(np.mean(np.square(scarti)))) if scarti else 0.0
 
 
-def assesta(scansioni: list[Scansione], contorno, altezza, soffitto: bool, taratura=True):
-    """Riprese aggiustate, correzione della distanza (metri) e sua incertezza."""
+def _perno(origini: np.ndarray, giri: np.ndarray):
+    """La testa gira su un perno: le origini delle riprese stanno su un cerchio, ognuna al suo angolo.
+
+    Restituisce (matrice, termine noto) del vincolo sulle posizioni in pianta; servono almeno tre riprese.
+    """
+    m = np.zeros((2 * len(giri), 4))
+    m[0::2, 0], m[1::2, 1] = 1, 1
+    m[0::2, 2], m[0::2, 3] = np.cos(giri), -np.sin(giri)
+    m[1::2, 2], m[1::2, 3] = np.sin(giri), np.cos(giri)
+    k = (np.eye(len(m)) - m @ np.linalg.pinv(m)) / GIOCO_PERNO**2
+    return k, -k @ origini.ravel()
+
+
+def assesta(scansioni: list[Scansione], contorno, altezza, soffitto: bool, taratura=True, giri=None):
+    """Riprese aggiustate, correzione della distanza (metri) e sua incertezza.
+
+    giri: angolo di ogni ripresa (gradi) se sono fatte ruotando la testa sullo stesso treppiede.
+    """
     piani = _piani(contorno, altezza, soffitto)
     fissi = _piani(contorno, altezza, soffitto)
     con = [i for i, s in enumerate(scansioni) if s.origine is not None]
@@ -165,13 +182,23 @@ def assesta(scansioni: list[Scansione], contorno, altezza, soffitto: bool, tarat
         for js in range(ns):
             freno[6 * js : 6 * js + 3], freno[6 * js + 3 : 6 * js + 6] = 1 / GIOCO_ROTAZIONE**2, 1 / GIOCO_SPOSTAMENTO**2
         molla[: 6 * ns] = -freno[: 6 * ns] * spostate
+        rigido = np.zeros((dim, dim))
+        if giri is not None and ns >= 3:
+            qui = np.array([mossa[i][:3, :3] @ scansioni[i].origine + mossa[i][:3, 3] for i in con])
+            xy = np.array([6 * js + 3 + a for js in range(ns) for a in (0, 1)])
+            rigido[np.ix_(xy, xy)], molla_xy = _perno(qui[:, :2], np.radians(np.asarray(giri, float)[con]))
+            molla[xy] += molla_xy
+            alto = np.arange(ns) * 6 + 5
+            piatto = (np.eye(ns) - 1 / ns) / GIOCO_PERNO**2
+            rigido[np.ix_(alto, alto)] += piatto
+            molla[alto] -= piatto @ qui[:, 2]
         fermi = [2, 3, 4]  # la prima ripresa non ruota né scorre in pianta
         if not taratura or giro < 2:
             fermi.append(dim - 1)
 
         def risolvi(h, g):
             # I campioni di una parete non sono indipendenti: contano come PUNTI_UTILI.
-            h, g = h * PUNTI_UTILI + np.diag(freno), g * PUNTI_UTILI + molla
+            h, g = h * PUNTI_UTILI + np.diag(freno) + rigido, g * PUNTI_UTILI + molla
             liberi = np.setdiff1d(np.flatnonzero(np.diag(h) > 0), fermi)
             hh = h[np.ix_(liberi, liberi)]
             x = np.zeros(dim)
@@ -211,7 +238,7 @@ def assesta(scansioni: list[Scansione], contorno, altezza, soffitto: bool, tarat
         prove = np.array([risolvi(hp.sum(0) - hp[k], gp.sum(0) - gp[k])[-1] for k in utili])
         incertezza = float(np.sqrt((len(utili) - 1) / max(len(utili), 1) * ((prove - prove.mean()) ** 2).sum()))
         if incertezza > 0.0035 or abs(delta) > 0.04 or abs(delta) < 1.5 * incertezza:
-            fuori, _, _ = assesta(scansioni, contorno, altezza, soffitto, taratura=False)
+            fuori, _, _ = assesta(scansioni, contorno, altezza, soffitto, taratura=False, giri=giri)
             return _a_terra(fuori), 0.0, incertezza
     def applica(muovi):
         return [allunga(s, delta).trasformata(mossa[i] if muovi else np.eye(4)) if i in mossa else s for i, s in enumerate(scansioni)]

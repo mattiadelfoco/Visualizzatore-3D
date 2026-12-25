@@ -167,7 +167,7 @@ def _tenta(rng) -> Bagno | None:
     l, p, z1 = _mm(rng, 345, 380), _mm(rng, 500, 560), _mm(rng, 400, 440)
     z0 = _mm(rng, 80, 120) if sospesi else 0.0
     p += 0.12 if cassetta else 0
-    if not cerca("WC", rng.permutation(2), S.wc(l, p, z0, z1, sospesi, tipo_wc, cassetta), materiale="lucido"):
+    if not cerca("WC", rng.permutation(2), S.wc(l, p, z0, z1, sospesi, tipo_wc, cassetta), materiale="lucido", piano=z1 + (0.315 if cassetta else 0)):
         return None
     if not cassetta and h > 1.3:  # piastra di scarico sopra il vaso
         o = oggetti[-1]
@@ -175,7 +175,8 @@ def _tenta(rng) -> Bagno | None:
             dove = ((0, alto_sx), (0, -1), alto_sx - o["cy"]) if o["parete"] == 0 else ((lx, 0), (0, 1), o["cy"])
             sc.appoggia(S.placca(0.245, 0.165, 1.0), *dove, nome="Placca")
     if rng.random() < 0.75:
-        cerca("Bidet", rng.permutation(2), S.bidet(_mm(rng, 345, 380), _mm(rng, 500, 560), z0, _mm(rng, 385, 420), sospesi))
+        lati, l, p, z1 = rng.permutation(2), _mm(rng, 345, 380), _mm(rng, 500, 560), _mm(rng, 385, 420)
+        cerca("Bidet", lati, S.bidet(l, p, z0, z1, sospesi), piano=z1)
 
     if rng.random() < 0.5:  # termoarredo a tubi orizzontali
         l, alto, base = _mm(rng, 450, 600, 50), _mm(rng, 1100, 1700, 100), _mm(rng, 350, 600)

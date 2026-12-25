@@ -13,8 +13,10 @@ from scipy.spatial import cKDTree
 from shapely.geometry import Polygon
 
 from .assestamento import assesta
+from .bordi import rifila
 from .geometria import direzione_dominante, leviga, mat4, normali, riduci, rot_z, scarta_riflessi, stima_rumore
 from .linee import Visibilita
+from .muri import filo_vero
 from .modello import Apertura, Elemento, ErroreRilievo, Oggetto, Parete, Prisma, Rilievo, Scansione
 from .oggetti import nome_da_forma, numera, trova_oggetti
 from .registrazione import CONTRADDETTI, unisci
@@ -63,8 +65,12 @@ def _leggera(s: Scansione, massimo=900_000) -> Scansione:
     """Per riconoscere pareti e oggetti bastano meno punti; le superfici usano tutto."""
     if len(s.punti) <= massimo:
         return s
-    k = np.sort(np.random.default_rng(0).choice(len(s.punti), massimo, replace=False))
-    return Scansione(s.nome, s.punti[k], s.origine, None, s.scartati, s.rumore)
+    rng = np.random.default_rng(0)
+    k = np.sort(rng.choice(len(s.punti), massimo, replace=False))
+    grezzi = s.grezzi  # i ritorni originali servono a rifinire le misure: se ne tengono di più
+    if grezzi is not None and len(grezzi) > 2 * massimo:
+        grezzi = grezzi[np.sort(rng.choice(len(grezzi), 2 * massimo, replace=False))]
+    return Scansione(s.nome, s.punti[k], s.origine, None, s.scartati, s.rumore, grezzi)
 
 
 @dataclass
@@ -130,7 +136,7 @@ def elabora(
 
     if raggi:
         avanzamento(30, "Assesto le riprese sui piani della stanza")
-        intere, taratura, _ = assesta(intere, contorno, altezza, soffitto)
+        intere, taratura, _ = assesta(intere, contorno, altezza, soffitto, giri=opz.rotazioni or None)
         scansioni = [_leggera(s) for s in intere]
         p, _ = riduci(np.vstack([s.punti for s in scansioni]), 0.025)
         nn, planarita = normali(p)
@@ -139,6 +145,12 @@ def elabora(
         altezza, soffitto = quota_soffitto(p, nn)
         raggi = [(s.origine, s.punti) for s in scansioni if s.origine is not None]
         contorno = contorno_stanza(p, nn, altezza, soffitto, [o for o, _ in raggi], raggi)
+        contorno, giro = filo_vero(contorno, intere, altezza)
+        if giro:  # la parete più lunga esattamente in orizzontale o in verticale
+            g = mat4(rot_z(-giro))
+            contorno = contorno @ g[:2, :2].T
+            scansioni, intere = [s.trasformata(g) for s in scansioni], [s.trasformata(g) for s in intere]
+            p, nn = p @ g[:3, :3].T, nn @ g[:3, :3].T
 
     # Origine nello spigolo in basso a sinistra, lato più lungo in orizzontale.
     t = np.eye(4)
@@ -167,7 +179,7 @@ def elabora(
     sigle = {"porta": "PT", "finestra": "F", "nicchia": "N", "specchio": "S"}
     conta = dict.fromkeys(sigle, 0)
     for w in pareti:
-        w.aperture = trova_aperture(w, altezza, raggi, rumore, interni)
+        w.aperture = [rifila(w, a, intere, altezza) for a in trova_aperture(w, altezza, raggi, rumore, interni)]
         for a in w.aperture:
             conta[a.tipo] += 1
             a.codice = f"{sigle[a.tipo]}{conta[a.tipo]}"

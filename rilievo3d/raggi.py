@@ -254,14 +254,14 @@ class Confronto:
         y = np.where(np.isfinite(t), (q.r - t) / self.sigma, 0.0).clip(-50, 50)
         return y / np.sqrt(1 + (y / TAGLIO) ** 2)
 
-    def cerca_bordi(self, v, limiti, lontano=0.05, passo=0.01):
+    def cerca_bordi(self, v, limiti, lontano=0.05, passo=0.01, alto=True):
         """Sposta un bordo alla volta anche di centimetri: per piccoli passi un bordo può restare fermo nel posto sbagliato."""
         self.forma.piano = None
         self.pesa(v)
         attuale = self.forza * float((self.scarti(v) ** 2).sum())
         for _ in range(2):
             mosso = False
-            for sposta in (dict(l=1, u=0.5), dict(l=1, u=-0.5), dict(p=1), dict(z1=1)):  # destra, sinistra, fronte, sopra
+            for sposta in (dict(l=1, u=0.5), dict(l=1, u=-0.5), dict(p=1), *([dict(z1=1)] if alto else [])):  # destra, sinistra, fronte, sopra
                 prove = []
                 for d in np.arange(-lontano, lontano + 1e-6, passo):
                     if abs(d) < 1e-6:
@@ -336,7 +336,7 @@ def _tubi(x: Elemento, raggi: Raggi) -> Elemento:
     I tubi si ripetono uguali: cercarli per tentativi rischia di scambiarne uno con il vicino.
     """
     passo, r = 0.004, 0.0115
-    fascio = raggi.verso(x, ((-x.l / 2 - 0.10, 0, max(x.z0 - 0.12, 0)), (x.l / 2 + 0.10, x.p + 0.05, x.z1 + 0.12)), [], 400_000)
+    fascio = raggi.verso(x, ((-x.l / 2 - 0.10, 0, max(x.z0 - 0.22, 0)), (x.l / 2 + 0.10, x.p + 0.05, x.z1 + 0.22)), [], 400_000)
     if fascio is None or len(fascio.r) < 2000:
         return x
     q = fascio
@@ -348,13 +348,17 @@ def _tubi(x: Elemento, raggi: Raggi) -> Elemento:
     # Quanto è più probabile che il raggio si sia fermato lì piuttosto che sul muro dietro.
     voto = np.clip(((q.r - q.sfondo) ** 2 - (q.r - t) ** 2) / (2 * q.sigma**2), -2.5, 2.5)
     a, z, voto = a[ok], z[ok], voto[ok]
-    lo = max(x.z0 - 0.10, 0.0)
-    n = int((x.z1 + 0.10 - lo) / passo)
+    lo = max(x.z0 - 0.20, 0.0)
+    n = int((x.z1 + 0.20 - lo) / passo)
     dentro = np.abs(np.abs(a) - (x.l / 2 - 0.016)) < 0.013
     fila = np.bincount(((z[dentro] - lo) / passo).astype(int).clip(0, n - 1), voto[dentro], n)
     i0, i1 = _tratto(fila)
+    liscia = np.convolve(fila, np.ones(3) / 3, "same")
+    pieno = np.flatnonzero(liscia[i0:i1] > 0.5 * np.median(fila[i0:i1])) if i1 - i0 > 20 else []
+    if len(pieno):  # le code incerte ai due capi non sono montante
+        i0, i1 = i0 + int(pieno[0]), i0 + int(pieno[-1]) + 1
     z0, z1 = lo + i0 * passo, lo + i1 * passo
-    if abs(z0 - x.z0) > 0.09 or abs(z1 - x.z1) > 0.09:
+    if abs(z0 - x.z0) > 0.18 or abs(z1 - x.z1) > 0.18:
         return x
     centro = np.abs(a) < x.l / 2 - 0.045
     j = ((z[centro] - z0) / passo).astype(int)
@@ -406,6 +410,8 @@ def _regola(x: Elemento, fascio: Fascio) -> tuple[Elemento, float]:
     v.update({k: float(np.clip(x.opzioni.get(k, t), a, b)) for k, (a, t, b) in m.forma.items()})
     fisse = {k: o for k, o in x.opzioni.items() if k not in m.forma}
     misure = ["u", "l", "p", "z1"] + (["z0"] if x.z0 > 0.02 else [])
+    if x.opzioni.get("tubi"):  # altezza e tubi sono già stati contati e misurati sui raggi
+        misure = ["u", "l", "p"]
     attesi = {**{k: v[k] for k in misure}, **{k: 0.5 * (v[k] + m.forma[k][1]) for k in m.forma}, **dict.fromkeys(PIEGHE, 0.0)}
     largo = {**GIOCO, **{k: (b - a) / 2.5 for k, (a, _, b) in m.forma.items()}, **dict.fromkeys(PIEGHE, LIBERTA)}
     limiti = {"l": (m.l[0], m.l[2]), "p": (m.p[0], m.p[2]), **{k: (a, b) for k, (a, _, b) in m.forma.items()}, **dict.fromkeys(PIEGHE, (-0.4, 0.4))}
@@ -419,7 +425,7 @@ def _regola(x: Elemento, fascio: Fascio) -> tuple[Elemento, float]:
         v.update(dict.fromkeys(PIEGHE, 0.0))
         tutte += PIEGHE
         v, _ = prova.regola(v, tutte, largo, limiti, attesi, LARGHI)
-    v = prova.cerca_bordi(v, limiti)
+    v = prova.cerca_bordi(v, limiti, alto="z1" in misure)
     v, sd = prova.regola(v, tutte, largo, limiti, attesi, FINI)
     calo = 1 - float((prova.scarti(v) ** 2).sum()) / prima
     if calo < 0.001:
@@ -500,4 +506,35 @@ def rifinisci_tutti(e, elementi: list[Elemento], processi: int | None = None, av
         nuovi[i] = _regola(nuovi[i], lavori.pop(i))[0]
         fatti += 1
         avanzamento(fatti, fatti + len(lavori))
-    return nuovi
+    return [_accosta(x, e.rilievo) for x in nuovi]
+
+
+def _accosta(x: Elemento, r: Rilievo) -> Elemento:
+    """Una vasca in un angolo tocca il muro: quel capo non si vede, ma il muro è misurato molto bene."""
+    if not x.modello.startswith("vasca") or x.parete is None:
+        return x
+    d, n, base = x.base
+    capi = {}
+    for w in r.pareti:
+        nw = w.normale_interna
+        if abs(nw @ d) < 0.9:
+            continue
+        lungo = [(np.array(q) - base) @ n for q in (w.a, w.b)]
+        if not min(lungo) < x.p / 2 < max(lungo):
+            continue
+        s = -np.sign(nw @ d)
+        muro = float((np.array(w.a) - base - n * x.p / 2) @ nw / (d @ nw))
+        if abs(muro - s * x.l / 2) < 0.035:
+            capi[s] = muro
+    if not capi:
+        return x
+    lo, hi = capi.get(-1.0, -x.l / 2), capi.get(1.0, x.l / 2)
+    l, nominali = hi - lo, [k for k in x.nominali if k != "l"]
+    for serie in catalogo.modello(x.modello).serie_l:
+        if len(capi) == 1 and abs(serie - l) <= NOMINALE + 0.002:
+            lo, hi = (hi - serie, hi) if 1.0 in capi else (lo, lo + serie)
+            l = serie
+            nominali.append("l")
+            break
+    c = base + d * (lo + hi) / 2
+    return replace(x, l=float(l), x=float(c[0]), y=float(c[1]), nominali=nominali)

@@ -279,20 +279,21 @@ def _adatta(ctx: Contesto, rif: Riferimento, x: Prova, misure=("u", "l", "p", "z
 # --- Misure di commercio ----------------------------------------------------------------------
 
 
-def _serie(ctx: Contesto, x: Prova):
+def _serie(ctx: Contesto, x: Prova, tolleranza=None):
     """Porta le misure al valore di commercio quando lo scarto sta nell'errore di misura."""
+    tolleranza = ctx.tol if tolleranza is None else tolleranza
     m = catalogo.modello(x.modello)
     nominali = []
     for nome, serie in (("l", m.serie_l), ("p", m.serie_p)):
         v = getattr(x, nome)
         if serie:
             s = min(serie, key=lambda s: abs(s - v))
-            if abs(s - v) <= ctx.tol:
+            if abs(s - v) <= tolleranza:
                 setattr(x, nome, s)
                 nominali.append(nome)
     if m.serie_h:
         s = min(m.serie_h, key=lambda s: abs(s - (x.z1 - x.z0)))
-        if abs(s - (x.z1 - x.z0)) <= ctx.tol:
+        if abs(s - (x.z1 - x.z0)) <= tolleranza:
             x.z1 = x.z0 + s
             nominali.append("z1")
     return nominali
@@ -686,7 +687,7 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
             else:
                 continue
             misurato = {k: round(float(getattr(x, k)), 4) for k in ("l", "p", "z0", "z1")}
-            nominali = _serie(ctx, x)
+            nominali = _serie(ctx, x, 0.003)  # i bordi sono misurati sui raggi: basta poco per dire che non è quella di commercio
             fuori.append(_elemento(ctx, rif, x, f"E{len(fuori) + 1}", a.codice, misurato, nominali, ["l"] if a.parziale else []))
     if dove == "bagno":
         # Un bagno ha sempre un WC: se c'è solo un «bidet» era un WC ripreso senza coperchio.

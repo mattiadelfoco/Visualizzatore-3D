@@ -393,6 +393,7 @@ def lavabo_sospeso(l, p, z0, z1, **forma) -> list[Pezzo]:
 
 FORMA_VASCA = {
     "bordo": (0.035, 0.062, 0.130),  # davanti e dietro
+    "rientro": (0.0, 0.008, 0.035),  # del pannello rispetto al bordo
     "testa": (0.035, 0.072, 0.160),  # ai due capi
     "raggio": (0.04, 0.105, 0.24),
     "catino": (0.28, 0.42, 0.55),
@@ -427,9 +428,9 @@ def vasca_incasso(l, p, z0, z1, gruppo="parete", **forma) -> list[Pezzo]:
     corpo = loft("ceramica", sez, piega=50, sotto=False)
     xs = x1 - f["schiena_dx"] - 0.055 - 0.13 if f["schiena_dx"] <= f["schiena_sx"] else x0 + f["schiena_sx"] + 0.185
     pannelli = [
-        pannello("pannello", -l / 2 + 0.004, l / 2 - 0.004, p - 0.022, p - 0.008, z0, z1 - bordo_basso, 0, 0.001),
-        scatola("pannello", -l / 2 + 0.008, -l / 2 + 0.022, 0.0, p - 0.022, z0, z1 - bordo_basso, 0.001, 0.001),
-        scatola("pannello", l / 2 - 0.022, l / 2 - 0.008, 0.0, p - 0.022, z0, z1 - bordo_basso, 0.001, 0.001),
+        pannello("pannello", -l / 2 + f["rientro"], l / 2 - f["rientro"], p - f["rientro"] - 0.014, p - f["rientro"], z0, z1 - bordo_basso, 0, 0.001),
+        scatola("pannello", -l / 2 + f["rientro"] + 0.0005, -l / 2 + f["rientro"] + 0.0145, 0.0, p - f["rientro"] - 0.014, z0, z1 - bordo_basso, 0.001, 0.001),
+        scatola("pannello", l / 2 - f["rientro"] - 0.0145, l / 2 - f["rientro"] - 0.0005, 0.0, p - f["rientro"] - 0.014, z0, z1 - bordo_basso, 0.001, 0.001),
         scatola("pannello", -l / 2 + 0.022, l / 2 - 0.022, 0.0, 0.010, z0, z1 - bordo_basso, 0.001, 0.001),
     ]
     scarico = [

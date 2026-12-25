@@ -548,11 +548,12 @@ def _specchio(oltre, prof, a, n, interni):
     quota, s = max(prove)
     if quota < 0.55:
         return None
-    fini = []
-    for x in np.arange(s - 0.02, s + 0.0201, 0.002):
-        d, _ = interni.query(_ribalta(oltre, prof, n, x), distance_upper_bound=0.05)
-        fini.append((float(np.mean(np.minimum(d, 0.05))), x))
-    return round(float(min(fini)[1]), 4)
+    k = np.random.default_rng(1).choice(len(oltre), min(2000, len(oltre)), replace=False)
+    prove = np.arange(-0.03, 0.2101, 0.002)
+    scarti = np.array([np.minimum(interni.query(_ribalta(oltre[k], prof[k], n, x), distance_upper_bound=0.05)[0], 0.05).mean() for x in prove])
+    # Se nello specchio si vede solo una parete perpendicolare, ogni sporgenza va bene: vale quella di uno specchio comune.
+    buone = prove[scarti < scarti.min() + 0.0004]
+    return round(float(buone[np.argmin(np.abs(buone - 0.02))]), 4)
 
 
 def _bordi_specchio(oltre, prof, a, u, n, sporgenza, interni):
