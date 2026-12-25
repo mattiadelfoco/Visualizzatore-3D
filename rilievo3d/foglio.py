@@ -38,6 +38,7 @@ def nuovo_documento(livelli=LAYER):
     doc = ezdxf.new("R2000", setup=["linetypes"])
     doc.units = 4  # millimetri
     doc.header["$MEASUREMENT"] = 1
+    doc.header["$DIMSTYLE"] = "Standard"  # quello predefinito di ezdxf (ISO-25) qui non esiste e bloccherebbe la conversione
     doc.header["$LTSCALE"] = 10
     doc.header["$PDSIZE"] = 0
     doc.header["$LWDISPLAY"] = 1
