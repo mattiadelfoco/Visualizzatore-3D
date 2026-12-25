@@ -178,3 +178,13 @@ def test_un_rettangolo_smussato_non_diventa_un_cerchio():
     assert lunghi.sum() == 4 and np.abs(v[lunghi, 2]).max() < 1e-9
     a = np.linspace(0, 2 * np.pi, 32, endpoint=False)
     assert len(compatta(np.c_[0.2 * np.cos(a), 0.2 * np.sin(a)], chiusa=True).vertici) == 2
+
+
+def test_angolo_visto_male_torna_netto_e_lo_smusso_vero_resta():
+    from rilievo3d.stanza import _spigoli_netti
+
+    stanza = np.array([[0.305, 0.0], [2.4, 0.0], [2.4, 2.34], [0.0, 2.34], [0.0, 0.315], [0.055, 0.299], [0.305, 0.299]])
+    c = _spigoli_netti(stanza)
+    assert len(c) == 6 and np.hypot(*(c - [0.0, 0.299]).T).min() < 1e-9
+    smusso = np.array([[0.0, 0.0], [2.0, 0.0], [2.0, 1.92], [1.92, 2.0], [0.0, 2.0]])
+    assert len(_spigoli_netti(smusso)) == 5

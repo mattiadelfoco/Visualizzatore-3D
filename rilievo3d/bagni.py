@@ -22,7 +22,7 @@ class Bagno:
     contorno: list[tuple[float, float]]
     altezza: float
     scanner: tuple[float, float, float]
-    oggetti: list[dict] = field(default_factory=list)  # nome, cx, cy, l, p, z0, z1, piano
+    oggetti: list[dict] = field(default_factory=list)  # nome, cx, cy, l, p, z0, z1, piano (quota del piano), corpo (sporgenza senza maniglie)
     aperture: list[dict] = field(default_factory=list)  # tipo, parete, u0, u1, z0, z1
     fuori_squadra: float = 0.0
     altre_posizioni: list[tuple[float, float, float]] = field(default_factory=list)
@@ -63,7 +63,7 @@ def _tenta(rng) -> Bagno | None:
     oggetti, occupato = [], []
     alto_sx = contorno[-1][1]
 
-    def posa(nome, lato, y, pezzi, distacco=0.0, piano=None, spazio=None, materiale="lucido"):
+    def posa(nome, lato, y, pezzi, distacco=0.0, piano=None, corpo=None, spazio=None, materiale="lucido"):
         """Appoggia un oggetto alla parete sinistra (0) o destra (1), centrato in y."""
         lo, hi = S.ingombro(pezzi)
         l, p = hi[0] - lo[0], hi[1] + distacco
@@ -78,7 +78,7 @@ def _tenta(rng) -> Bagno | None:
         else:
             sc.appoggia(pezzi, (lx, 0), (0, 1), y, materiale, nome, distacco)
         c = r.centroid
-        oggetti.append(dict(nome=nome, cx=c.x, cy=c.y, l=float(l), p=float(p), z0=float(lo[2]), z1=float(hi[2]), piano=piano, parete=lato))
+        oggetti.append(dict(nome=nome, cx=c.x, cy=c.y, l=float(l), p=float(p), z0=float(lo[2]), z1=float(hi[2]), piano=piano, corpo=corpo, parete=lato))
         return True
 
     def cerca(nome, lati, crea, prove=14, **altro):
@@ -145,7 +145,7 @@ def _tenta(rng) -> Bagno | None:
     fatto = False
     for _ in range(16):
         y = _mm(rng, int(l * 500) + 30, max(int(l * 500) + 40, int((ly - l / 2) * 1000)))
-        if posa("Lavabo", 1, y, pezzi, piano=z1):
+        if posa("Lavabo", 1, y, pezzi, piano=z1, corpo=None if genere == "ceramica" else p):
             fatto = True
             break
     if not fatto:
@@ -167,7 +167,7 @@ def _tenta(rng) -> Bagno | None:
     l, p, z1 = _mm(rng, 345, 380), _mm(rng, 500, 560), _mm(rng, 400, 440)
     z0 = _mm(rng, 80, 120) if sospesi else 0.0
     p += 0.12 if cassetta else 0
-    if not cerca("WC", rng.permutation(2), S.wc(l, p, z0, z1, sospesi, tipo_wc, cassetta), materiale="lucido", piano=z1 + (0.315 if cassetta else 0)):
+    if not cerca("WC", rng.permutation(2), S.wc(l, p, z0, z1, sospesi, tipo_wc, cassetta), materiale="lucido", piano=z1 + (0.350 if cassetta else 0)):
         return None
     if not cassetta and h > 1.3:  # piastra di scarico sopra il vaso
         o = oggetti[-1]

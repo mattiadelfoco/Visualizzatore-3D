@@ -506,6 +506,9 @@ def rifinisci_tutti(e, elementi: list[Elemento], processi: int | None = None, av
         nuovi[i] = _regola(nuovi[i], lavori.pop(i))[0]
         fatti += 1
         avanzamento(fatti, fatti + len(lavori))
+    for i, x in enumerate(nuovi):  # tubi non riconosciuti al primo giro: ora che il posto è esatto si riprova
+        if x.modello == "termoarredo" and not x.escluso and not x.opzioni.get("tubi") and (y := _tubi(x, raggi)).opzioni.get("tubi"):
+            nuovi[i] = rifinisci(y, raggi, elementi)[0]
     return [_accosta(x, e.rilievo) for x in nuovi]
 
 

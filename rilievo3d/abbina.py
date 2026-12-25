@@ -626,6 +626,8 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
         rif, u = ctx.di_oggetto(o)
         l, p, h, muro = o.larghezza, o.profondita, o.altezza, o.parete is not None
         nome = o.nome.rstrip(" 0123456789")
+        if muro and l < 0.17 and p > 0.30 and h > 0.40 and o.z0 > 0.04 and (altra := _altra_parete(ctx, o)):
+            (rif, u), l, p = altra, p, l  # sottile e in un angolo: sta appeso all'altra parete
         if nome == "Trave":
             metti(rif, Prova("trave", u, l, p, o.z0, r.altezza, {}), o, serie=False)
             continue
@@ -752,11 +754,12 @@ def _bordi_piatto(ctx: Contesto, rif, u, l, p, z1):
     ex, ey = _denso(q[:, 0], quota=0.35, salto=4), _denso(q[:, 1], quota=0.35, salto=4)
     a, b = ex if ex is not None else (u - l / 2, u + l / 2)
     y = ey[1] if ey is not None else p
-    if a < 0.07:
+    # Fra il piatto e il muro d'angolo non resta mai una fessura: se non si vede il bordo è perché è nascosto.
+    if a < 0.14:
         a = 0.0
-    if b > w.lunghezza - 0.07:
+    if b > w.lunghezza - 0.14:
         b = w.lunghezza
-    if abs((b - a) - l) > 0.12 or abs(y - p) > 0.10:
+    if abs((b - a) - l) > 0.16 or abs(y - p) > 0.10:
         return l, p, u
     # Se di fronte c'è un altro muro il piatto arriva fin lì.
     k = ctx.r.pareti.index(w)

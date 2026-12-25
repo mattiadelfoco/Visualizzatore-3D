@@ -181,7 +181,7 @@ def contorno_stanza(p, nn, altezza, soffitto, stazioni, raggi):
     c = np.array(Polygon(unione.exterior).simplify(0.004).exterior.coords)[:-1]
     if Polygon(c).exterior.is_ccw is False:
         c = c[::-1]
-    c = _al_picco(_senza_allineati(c), p, nn, altezza)
+    c = _al_picco(_spigoli_netti(_senza_allineati(c)), p, nn, altezza)
     if len(c) < 3 or Polygon(c).area < 1:
         raise ErroreRilievo("Il contorno della stanza non è chiuso: lo scanner deve essere dentro la stanza e vedere le pareti.")
     return c
@@ -326,6 +326,29 @@ def _al_picco(c, p, nn, altezza):
         if abs(n1[0] * n2[1] - n1[1] * n2[0]) > 0.17:
             fuori[i] = np.linalg.solve(np.array([n1, n2]), [d1, d2])
     return fuori
+
+
+def _spigoli_netti(c, massimo=0.16):
+    """Un trattino obliquo di una spanna fra due muri ad angolo è un angolo visto male, non uno smusso."""
+    i = 0
+    while i < len(c) and len(c) > 4:
+        k = len(c)
+        a0, a, b, b1 = c[i - 1], c[i], c[(i + 1) % k], c[(i + 2) % k]
+        lung = np.hypot(*(b - a))
+        u0, u1, u2 = ((y - x) / max(np.hypot(*(y - x)), 1e-9) for x, y in ((a0, a), (a, b), (b, b1)))
+        gira = lambda x, y: abs(x[0] * y[1] - x[1] * y[0])
+        if lung < 1.5 * massimo and gira(u0, u2) > 0.95 and min(gira(u0, u1), gira(u1, u2)) > 0.1:
+            t = np.linalg.solve(np.c_[u0, -u2], b - a)[0]
+            v = a + u0 * t
+            corto, lungo = sorted((np.hypot(*(v - a)), np.hypot(*(v - b))))
+            if lungo < massimo and (corto < 0.5 * lungo or lung < 0.05):  # uno smusso vero ha i due lati simili
+                c = c.copy()
+                c[i] = v
+                c = np.delete(c, (i + 1) % k, 0)
+                i = 0
+                continue
+        i += 1
+    return c
 
 
 def _senza_allineati(c):

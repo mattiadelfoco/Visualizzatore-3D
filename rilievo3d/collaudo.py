@@ -119,7 +119,7 @@ def confronta(b: Bagno, r: Rilievo) -> list[dict]:
                 riga(f"{nome}: {che}", "", o["z1" if che == "altezza" else "l"], None)
             continue
         liberi.remove(x)
-        largo, prof = o["l"], o["p"]
+        largo, prof = o["l"], o.get("corpo") or o["p"]  # le maniglie dei cassetti non sono la profondità del mobile
         if x.parete is None or o["nome"] in ("Piatto doccia", "Vasca"):  # in un angolo larghezza e sporgenza sono scambiabili
             if abs(x.l - prof) + abs(x.p - largo) < abs(x.l - largo) + abs(x.p - prof):
                 largo, prof = prof, largo
