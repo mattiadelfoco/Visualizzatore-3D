@@ -100,7 +100,7 @@ def trova_oggetti(p, poligono: Polygon, altezza, pareti: list[Parete], raggi, ru
     if len(q) > 50:
         g = Griglia(poligono, altezza, raggi, 0.03 if poligono.area < 15 else 0.04)
         rng = np.random.default_rng(0)
-        gruppi = [z for y in _gruppi(q, g) for x in _separa_vicini(y, pareti) for z in _separa_per_fondo(x, pareti)]
+        gruppi = [z for y in _gruppi(q, g) for x in _separa_vicini(y, pareti) for z in _separa_per_fondo(x, pareti, g)]
         for pq in _unisci_travi(gruppi, altezza - margine):
             ampiezza = np.sort(np.percentile(pq, 99, axis=0) - np.percentile(pq, 1, axis=0))
             if len(pq) < 40 or ampiezza[2] < 0.10 or ampiezza[1] < 0.05 or _solo_parete(pq, pareti, margine):
@@ -209,10 +209,11 @@ def _separa_vicini(q, pareti, passo=0.01, vuoto=0.025):
     return [q]
 
 
-def _separa_per_fondo(q, pareti, passo=0.03, minimo=0.33):
+def _separa_per_fondo(q, pareti, griglia, passo=0.03, minimo=0.33):
     """Divide un mobile sospeso da ciò che gli sta accanto fino a terra, anche se si toccano.
 
     Lungo la parete si guarda fin dove scende il frontale: dove passa di colpo da terra a sospeso cambia oggetto.
+    Non vedere la parte bassa non basta, può essere coperta: sotto al mobile sospeso devono essere passati dei raggi.
     """
     if len(q) < 800 or q[:, 2].max() > 1.5 or q[:, 2].min() > 0.12:
         return [q]
@@ -241,6 +242,13 @@ def _separa_per_fondo(q, pareti, passo=0.03, minimo=0.33):
     tratti = [(a, b) for a, b in zip(cambi, cambi[1:])]
     if len(tratti) < 2 or min(b - a for a, b in tratti) * passo < minimo:
         return [q]
+    for a, b in tratti:
+        if sospeso[a]:
+            fronte = np.percentile(y[(k >= a) & (k < b)], 97)
+            uu, yy, zz = np.meshgrid(np.arange(a * passo + 0.04, b * passo - 0.04, 0.03), np.arange(fronte - 0.22, fronte - 0.05, 0.03), (0.06, 0.09, 0.12))
+            sotto = np.array(w.a) + (uu.ravel() + t.min())[:, None] * w.direzione + yy.ravel()[:, None] * w.normale_interna
+            if griglia.quota_vuota(np.c_[sotto, zz.ravel()]) < 0.15:
+                return [q]
     parti = [q[(k >= a) & (k < b)] for a, b in tratti]
     return parti if min(len(x) for x in parti) > 300 else [q]
 

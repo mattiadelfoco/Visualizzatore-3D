@@ -203,7 +203,12 @@ def test_mobile_sospeso_e_lavatrice_che_si_toccano_sono_due_oggetti():
         return np.vstack([fronte, sopra]) + caso.normal(0, 0.008, (2 * n, 3))
 
     lavatrice, mobile = scatola(0.3, 0.9, 0.0, 0.85, 0.58), scatola(0.9, 1.8, 0.35, 0.86, 0.5)
-    parti = _separa_per_fondo(np.vstack([lavatrice, mobile]), [muro])
+    class Raggi:
+        def __init__(self, vuoto):
+            self.quota_vuota = lambda punti: vuoto
+
+    parti = _separa_per_fondo(np.vstack([lavatrice, mobile]), [muro], Raggi(0.8))
     assert len(parti) == 2 and abs(np.percentile(parti[0][:, 0], 99.5) - 0.9) < 0.06
-    assert len(_separa_per_fondo(scatola(0.3, 1.9, 0.0, 0.86, 0.58), [muro])) == 1
-    assert len(_separa_per_fondo(scatola(0.3, 1.9, 0.30, 0.86, 0.58), [muro])) == 1
+    assert len(_separa_per_fondo(np.vstack([lavatrice, mobile]), [muro], Raggi(0.0))) == 1  # la parte bassa è solo coperta
+    assert len(_separa_per_fondo(scatola(0.3, 1.9, 0.0, 0.86, 0.58), [muro], Raggi(0.8))) == 1
+    assert len(_separa_per_fondo(scatola(0.3, 1.9, 0.30, 0.86, 0.58), [muro], Raggi(0.8))) == 1

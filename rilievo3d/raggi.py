@@ -521,8 +521,9 @@ def rifinisci_tutti(e, elementi: list[Elemento], processi: int | None = None, av
 
 
 def _accosta(x: Elemento, r: Rilievo) -> Elemento:
-    """Una vasca in un angolo tocca il muro: quel capo non si vede, ma il muro è misurato molto bene."""
-    if not x.modello.startswith("vasca") or x.parete is None:
+    """Vasche e piatti doccia in un angolo toccano il muro: quel capo non si vede, ma il muro è misurato molto bene."""
+    piatto = x.modello == "piatto_doccia"
+    if not (piatto or x.modello.startswith("vasca")) or x.parete is None:
         return x
     d, n, base = x.base
     capi = {}
@@ -535,13 +536,18 @@ def _accosta(x: Elemento, r: Rilievo) -> Elemento:
             continue
         s = -np.sign(nw @ d)
         muro = float((np.array(w.a) - base - n * x.p / 2) @ nw / (d @ nw))
-        if abs(muro - s * x.l / 2) < 0.035:
+        if abs(muro - s * x.l / 2) < (0.05 if piatto else 0.035):
             capi[s] = muro
     if not capi:
         return x
     lo, hi = capi.get(-1.0, -x.l / 2), capi.get(1.0, x.l / 2)
     l, nominali = hi - lo, [k for k in x.nominali if k != "l"]
     for serie in catalogo.modello(x.modello).serie_l:
+        if piatto and len(capi) == 1 and -0.004 < l - serie < 0.021:  # contro un muro storto resta una fuga: vale il bordo che si vede
+            lo, hi = (lo, lo + serie) if 1.0 in capi else (hi - serie, hi)
+            l = serie
+            nominali.append("l")
+            break
         if len(capi) == 1 and abs(serie - l) <= NOMINALE + 0.002:
             lo, hi = (hi - serie, hi) if 1.0 in capi else (lo, lo + serie)
             l = serie
