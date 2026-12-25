@@ -235,7 +235,7 @@ def pannello(parte, x0, x1, y0, y1, z0, z1, r=0.0, smusso=0.0015) -> Pezzo:
     return girato(loft(parte, basso + alto), "y")
 
 
-def tornito(parte, profilo, centro=(0, 0, 0), asse=(0, 0, 1), n=40, linee=(), piega=38.0) -> Pezzo:
+def tornito(parte, profilo, centro=(0, 0, 0), asse=(0, 0, 1), n=40, linee=(), piega=38.0, tappi=True) -> Pezzo:
     """Solido di rotazione. profilo: coppie (raggio, quota lungo l'asse) dal basso all'alto."""
     n = _n(n, 10)
     e3 = np.asarray(asse, float) / np.linalg.norm(asse)
@@ -245,8 +245,7 @@ def tornito(parte, profilo, centro=(0, 0, 0), asse=(0, 0, 1), n=40, linee=(), pi
     a = np.linspace(0, 2 * np.pi, n, endpoint=False)
     giro = np.outer(np.cos(a), e1) + np.outer(np.sin(a), e2)
     sez = [np.asarray(centro) + giro * max(r, 1e-6) + e3 * z for r, z in profilo]
-    p = loft(parte, sez, linee=linee, piega=piega)
-    return p
+    return loft(parte, sez, sotto=tappi, sopra=tappi, linee=linee, piega=piega)
 
 
 def cilindro(parte, a, b, r, smusso=0.001, n=32) -> Pezzo:
@@ -334,7 +333,7 @@ def estruso(parte, poligono, z0, z1, piega=30.0) -> Pezzo:
 
 def cuscino(parte, x0, x1, y0, y1, z0, z1, r=0.05, gonfio=0.02) -> Pezzo:
     """Imbottitura: spigoli molto morbidi e superficie appena bombata."""
-    r = min(r, (z1 - z0) * 0.49, (x1 - x0) * 0.4, (y1 - y0) * 0.4)
+    r = min(r, (z1 - z0 - gonfio) * 0.49, (x1 - x0) * 0.4, (y1 - y0) * 0.4)
 
     def s(d):
         return rett(x0 + d, x1 - d, y0 + d, y1 - d, max(r * 1.2 - d * 0.6, 0.004), 6)
@@ -381,12 +380,12 @@ def separa(v, f, piega=38.0):
     _, gruppo = connected_components(coo_matrix((np.ones(len(righe)), (righe, colonne)), (3 * m, 3 * m)), directed=False)
     nuovi, primo, inv = np.unique(gruppo, return_index=True, return_inverse=True)
     vert = v[f.T.ravel()[primo]]
-    # Peso di ogni faccia: l'angolo che occupa nel vertice.
+    # Peso di ogni faccia: l'angolo che occupa nel vertice per la sua area, così le facce piane restano piane anche accanto a uno smusso.
     lati = np.stack([v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 1]], v[f[:, 0]] - v[f[:, 2]]], 1)
     lati /= np.maximum(np.linalg.norm(lati, axis=2, keepdims=True), 1e-20)
     ang = np.stack([np.arccos(np.clip(-np.einsum("ij,ij->i", lati[:, i], lati[:, i - 1]), -1, 1)) for i in range(3)])
     norm = np.zeros((len(nuovi), 3))
-    np.add.at(norm, inv, np.tile(u, (3, 1)) * ang.ravel()[:, None])
+    np.add.at(norm, inv, np.tile(u, (3, 1)) * (ang * area[:, 0]).ravel()[:, None])
     norm /= np.maximum(np.linalg.norm(norm, axis=1, keepdims=True), 1e-20)
     # Lati vivi: pieghe e bordi liberi.
     doppio = np.zeros(len(basso), bool)

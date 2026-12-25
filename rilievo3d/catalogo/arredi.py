@@ -65,7 +65,7 @@ def piano_induzione(x, y, z, w=0.58) -> list[Pezzo]:
     d = 0.51 / 2
     pezzi = [scatola("vetro_nero", x - w / 2, x + w / 2, y - d, y + d, z, z + 0.005, 0.006, 0.0012)]
     for sx, sy, r in ((-0.27, 0.23, 0.090), (0.27, 0.23, 0.072), (-0.27, -0.23, 0.072), (0.27, -0.23, 0.090)):
-        pezzi.append(tornito("serigrafia", [(r, 0), (r, 0.0002), (r - 0.0018, 0.0002), (r - 0.0018, 0)], (x + sx * w, y + sy * 0.49, z + 0.005), n=56, linee=(1,)))
+        pezzi.append(tornito("serigrafia", [(r, 0), (r, 0.0002), (r - 0.0018, 0.0002), (r - 0.0018, 0)], (x + sx * w, y + sy * 0.49, z + 0.005), n=56, linee=(1,), tappi=False))
     return pezzi
 
 

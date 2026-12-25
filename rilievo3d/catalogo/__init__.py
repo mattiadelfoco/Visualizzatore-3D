@@ -12,7 +12,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from . import arredi, bagno, serramenti
+from . import altri_arredi, altri_serramenti, altro_bagno, arredi, bagno, serramenti
 from .forme import SAGOMA, Pezzo, finezza, sagomato
 
 # parte del modello -> materiale di partenza
@@ -25,7 +25,7 @@ PARTI = {
     "davanzale": "marmo", "zoccolo": "alluminio", "lavello": "acciaio", "vetro_nero": "vetro_nero", "serigrafia": "plastica_grigia", "acciaio": "acciaio",
     "frigo": "acciaio", "piano_legno": "rovere", "gambe": "rovere", "seduta": "tessuto_grigio", "rivestimento": "tessuto_grigio", "cuscini": "tessuto_chiaro",
     "piedini": "nero_opaco", "giroletto": "tessuto_grigio", "materasso": "tessuto_chiaro", "coperta": "tessuto_blu", "nero": "nero_opaco",
-    "schermo": "vetro_nero", "generico": "argilla", "muratura": "intonaco",
+    "schermo": "vetro_nero", "paralume": "paralume", "foglia": "foglia", "terra": "terra", "generico": "argilla", "muratura": "intonaco",
 }  # fmt: skip
 
 MATERIALI = {  # nome: (descrizione, colore RGB)
@@ -42,7 +42,7 @@ MATERIALI = {  # nome: (descrizione, colore RGB)
     "smalto_bianco": ("Smalto bianco", (244, 244, 242)), "lamiera_bianca": ("Lamiera verniciata", (242, 243, 244)), "pvc_bianco": ("PVC bianco", (243, 243, 240)),
     "plastica_bianca": ("Plastica bianca", (238, 238, 236)), "plastica_grigia": ("Plastica grigia", (120, 123, 127)), "gomma": ("Gomma", (28, 28, 28)),
     "carta": ("Carta", (246, 245, 242)), "tessuto_grigio": ("Tessuto grigio", (142, 143, 144)), "tessuto_chiaro": ("Tessuto chiaro", (226, 221, 211)),
-    "tessuto_blu": ("Tessuto blu", (76, 94, 118)), "tessuto_verde": ("Tessuto verde", (92, 108, 90)), "argilla": ("Neutro", (204, 199, 190)), "intonaco": ("Intonaco", (240, 238, 233)),
+    "tessuto_blu": ("Tessuto blu", (76, 94, 118)), "tessuto_verde": ("Tessuto verde", (92, 108, 90)), "argilla": ("Neutro", (204, 199, 190)), "paralume": ("Diffusore opalino", (250, 244, 230)), "foglia": ("Foglie", (74, 110, 62)), "terra": ("Terriccio", (62, 46, 34)), "intonaco": ("Intonaco", (240, 238, 233)),
 }  # fmt: skip
 
 LACCATI = ["laccato_bianco", "laccato_grigio", "laccato_verde", "laccato_blu", "rovere", "noce", "frassino"]
@@ -155,7 +155,99 @@ _ELENCO = [
     Modello("finestra", "Finestra", "Porte e finestre", _S.finestra, (0.30, 1.00, 3.50), (0.0, 0.15, 0.60), 0.95, 2.20, "serramenti", opzioni={"ante": (0, 1, 2, 3)}),
     Modello("vano", "Passaggio aperto", "Porte e finestre", _S.vano, (0.30, 0.90, 4.00), (0.0, 0.10, 1.00), 0.0, 2.10, "serramenti"),
 ]  # fmt: skip
+_P, _Q, _T = altro_bagno, altri_arredi, altri_serramenti
+_MANO = {"mano": ("destra", "sinistra")}
+_ELENCO += [
+    Modello("lavabo_colonna", "Lavabo su colonna", "Lavabi", _P.lavabo_colonna, (0.45, 0.62, 0.80), (0.36, 0.50, 0.60), 0.0, 0.85, forma=_B.FORMA_LAVABO),
+    Modello("lavamani", "Lavamani", "Lavabi", _P.lavamani, (0.25, 0.40, 0.60), (0.18, 0.24, 0.40), 0.72, 0.85),
+    Modello("mobile_doppio", "Mobile con due lavabi", "Lavabi", _P.mobile_doppio, (1.10, 1.40, 2.40), (0.40, 0.50, 0.60), 0.33, 0.85, serie_l=_50),
+    Modello("lavatoio", "Lavatoio", "Lavabi", _P.lavatoio, (0.45, 0.60, 1.20), (0.45, 0.60, 0.70), 0.0, 0.88),
+    Modello("orinatoio", "Orinatoio", "Sanitari", _P.orinatoio, (0.28, 0.36, 0.45), (0.28, 0.35, 0.45), 0.62, 1.22),
+    Modello("turca", "Vaso alla turca", "Sanitari", _P.turca, (0.45, 0.60, 0.80), (0.55, 0.80, 0.95), 0.0, 0.02),
+    Modello("cassetta_esterna", "Cassetta di scarico esterna", "Sanitari", _P.cassetta_alta, (0.33, 0.38, 0.48), (0.10, 0.14, 0.22), 0.95, 1.35),
+    Modello("rubinetto_muro", "Miscelatore a muro", "Lavabi", _P.rubinetto_muro, (0.14, 0.20, 0.30), (0.12, 0.19, 0.28), 1.00, 1.12),
+    Modello("vasca_angolare", "Vasca angolare", "Vasche e docce", _P.vasca_angolare, (1.10, 1.40, 1.60), (1.10, 1.40, 1.60), 0.0, 0.57, serie_l=_100, serie_p=_100),
+    Modello("vasca_piedini", "Vasca con piedini", "Vasche e docce", _P.vasca_piedini, (1.40, 1.70, 1.90), (0.65, 0.78, 0.95), 0.0, 0.62, parete=False),
+    Modello("canalina", "Canalina di scarico", "Vasche e docce", _P.canalina, (0.30, 0.80, 1.50), (0.04, 0.07, 0.15), 0.0, 0.004),
+    Modello("soffione_soffitto", "Soffione a soffitto", "Vasche e docce", _P.soffione_soffitto, (0.15, 0.30, 0.60), (0.15, 0.30, 0.60), 2.15, 2.60, parete=False),
+    Modello("sedile_doccia", "Sedile doccia", "Vasche e docce", _P.sedile_doccia, (0.30, 0.38, 0.60), (0.28, 0.36, 0.50), 0.36, 0.48),
+    Modello("maniglione", "Maniglione di sicurezza", "Accessori", _P.maniglione, (0.25, 0.60, 1.20), (0.06, 0.09, 0.12), 0.80, 0.834),
+    Modello("maniglione_ribaltabile", "Maniglione ribaltabile", "Accessori", _P.maniglione_ribaltabile, (0.08, 0.10, 0.16), (0.50, 0.80, 0.95), 0.60, 0.80),
+    Modello("asciugatrice", "Asciugatrice", "Elettrodomestici", _P.asciugatrice, (0.45, 0.60, 0.70), (0.45, 0.62, 0.70), 0.0, 0.85, serie_l=(0.60,), serie_h=(0.85,)),
+    Modello("colonna_bucato", "Colonna lavatrice e asciugatrice", "Elettrodomestici", _P.colonna_bucato, (0.55, 0.60, 0.70), (0.45, 0.62, 0.70), 0.0, 1.71, serie_l=(0.60,)),
+    Modello("piastra", "Radiatore a piastra", "Riscaldamento", _P.piastra, (0.30, 1.00, 2.60), (0.05, 0.10, 0.18), 0.12, 0.72),
+    Modello("radiatore_ghisa", "Radiatore in ghisa", "Riscaldamento", _P.radiatore_ghisa, (0.18, 0.72, 2.40), (0.08, 0.15, 0.25), 0.0, 0.75),
+    Modello("ventilconvettore", "Ventilconvettore", "Riscaldamento", _P.ventilconvettore, (0.65, 1.00, 1.60), (0.13, 0.22, 0.30), 0.0, 0.58, "casa"),
+    Modello("caldaia", "Caldaia murale", "Riscaldamento", _P.caldaia, (0.36, 0.42, 0.60), (0.22, 0.30, 0.45), 1.30, 2.05),
+    Modello("specchio_tondo", "Specchio tondo", "Accessori", _P.specchio_tondo, (0.25, 0.70, 1.20), (0.01, 0.025, 0.06), 1.15, 1.85),
+    Modello("dispenser", "Dosatore di sapone", "Accessori", _P.dispenser, (0.055, 0.07, 0.10), (0.08, 0.11, 0.16), 1.00, 1.18),
+    Modello("scopino", "Scopino", "Accessori", _P.scopino, (0.08, 0.10, 0.14), (0.08, 0.10, 0.14), 0.0, 0.38, parete=False),
+    Modello("cestino", "Cestino", "Accessori", _P.cestino, (0.15, 0.20, 0.45), (0.15, 0.20, 0.45), 0.0, 0.27, parete=False),
+    Modello("cesta", "Portabiancheria", "Accessori", _P.cesta, (0.28, 0.42, 0.65), (0.22, 0.32, 0.50), 0.0, 0.58, parete=False),
+    Modello("appendino", "Ganci per accappatoi", "Accessori", _P.appendino, (0.05, 0.40, 1.20), (0.03, 0.05, 0.10), 1.60, 1.68),
+    Modello("asciugacapelli", "Asciugacapelli a muro", "Accessori", _P.asciugacapelli, (0.14, 0.19, 0.28), (0.07, 0.10, 0.18), 1.30, 1.55),
+    Modello("asciugamani", "Asciugamani elettrico", "Accessori", _P.asciugamani, (0.18, 0.28, 0.35), (0.10, 0.18, 0.28), 1.05, 1.35),
+    Modello("lampada_specchio", "Lampada per specchio", "Illuminazione", _P.lampada_specchio, (0.25, 0.60, 1.20), (0.05, 0.10, 0.18), 1.95, 1.99),
+    Modello("isola_cucina", "Isola cucina", "Cucina", _Q.isola_cucina, (0.80, 1.80, 3.60), (0.60, 0.90, 1.30), 0.0, 0.90, "cucina", parete=False),
+    Modello("cucina_gas", "Cucina a gas", "Cucina", _Q.cucina_gas, (0.50, 0.60, 0.95), (0.50, 0.60, 0.70), 0.0, 0.90, "cucina", serie_l=(0.50, 0.60, 0.80, 0.90)),
+    Modello("lavello", "Base con lavello", "Cucina", _Q.lavello, (0.45, 0.90, 1.80), (0.50, 0.60, 0.70), 0.0, 0.90, "cucina"),
+    Modello("lavastoviglie", "Lavastoviglie", "Cucina", _Q.lavastoviglie, (0.44, 0.60, 0.62), (0.52, 0.60, 0.65), 0.0, 0.85, "cucina", serie_l=(0.45, 0.60)),
+    Modello("forno_microonde", "Forno a microonde", "Cucina", _Q.forno_microonde, (0.42, 0.50, 0.62), (0.30, 0.38, 0.55), 0.90, 1.20, "cucina"),
+    Modello("frigo_americano", "Frigorifero a due ante", "Cucina", _Q.frigo_americano, (0.80, 0.91, 1.00), (0.62, 0.75, 0.90), 0.0, 1.78, "cucina"),
+    Modello("cantinetta", "Cantinetta vini", "Cucina", _Q.cantinetta, (0.28, 0.60, 0.70), (0.45, 0.58, 0.70), 0.0, 1.20, "cucina"),
+    Modello("cappa_isola", "Cappa a isola", "Cucina", _Q.cappa_isola, (0.60, 0.90, 1.20), (0.45, 0.60, 0.70), 1.60, 2.70, "cucina", parete=False),
+    Modello("letto_castello", "Letto a castello", "Arredi", _Q.letto_castello, (0.80, 0.98, 1.40), (1.80, 2.08, 2.20), 0.0, 1.65, "casa"),
+    Modello("culla", "Culla", "Arredi", _Q.culla, (0.50, 0.68, 0.85), (0.90, 1.28, 1.50), 0.0, 0.95, "casa", parete=False),
+    Modello("pouf", "Pouf", "Arredi", _Q.pouf, (0.35, 0.60, 1.20), (0.35, 0.50, 1.00), 0.0, 0.42, "casa", parete=False),
+    Modello("tavolino", "Tavolino", "Arredi", _Q.tavolino, (0.40, 1.00, 1.60), (0.35, 0.60, 1.00), 0.0, 0.42, "casa", parete=False),
+    Modello("panca", "Panca", "Arredi", _Q.panca, (0.60, 1.20, 2.40), (0.25, 0.36, 0.50), 0.0, 0.46, "casa", parete=False),
+    Modello("poltrona_ufficio", "Sedia da ufficio", "Arredi", _Q.poltrona_ufficio, (0.55, 0.66, 0.75), (0.55, 0.66, 0.75), 0.0, 1.10, "casa", parete=False),
+    Modello("armadio_scorrevole", "Armadio scorrevole", "Arredi", _Q.armadio_scorrevole, (1.20, 2.40, 4.50), (0.55, 0.65, 0.75), 0.0, 2.35, "casa"),
+    Modello("scarpiera", "Scarpiera", "Arredi", _Q.scarpiera, (0.45, 0.75, 1.40), (0.15, 0.22, 0.38), 0.0, 1.20, "casa"),
+    Modello("scaffale", "Scaffale metallico", "Arredi", _Q.scaffale, (0.50, 0.90, 2.00), (0.25, 0.40, 0.70), 0.0, 1.80, "casa"),
+    Modello("appendiabiti", "Appendiabiti", "Arredi", _Q.appendiabiti, (0.35, 0.50, 0.65), (0.35, 0.50, 0.65), 0.0, 1.78, "casa", parete=False),
+    Modello("pianoforte", "Pianoforte verticale", "Arredi", _Q.pianoforte, (1.35, 1.48, 1.58), (0.48, 0.60, 0.70), 0.0, 1.15, "casa"),
+    Modello("tappeto", "Tappeto", "Arredi", _Q.tappeto, (0.40, 1.60, 4.00), (0.40, 2.30, 4.00), 0.0, 0.010, "casa", parete=False),
+    Modello("tenda", "Tenda", "Arredi", _Q.tenda, (0.50, 1.60, 4.00), (0.08, 0.14, 0.25), 0.0, 2.55, "casa"),
+    Modello("pianta", "Pianta in vaso", "Arredi", _Q.pianta, (0.25, 0.70, 1.40), (0.25, 0.70, 1.40), 0.0, 1.35, "casa", parete=False),
+    Modello("quadro", "Quadro", "Accessori", _Q.quadro, (0.15, 0.60, 2.00), (0.01, 0.025, 0.06), 1.25, 1.75, "casa"),
+    Modello("lampada_terra", "Lampada da terra", "Illuminazione", _Q.lampada_terra, (0.25, 0.42, 0.60), (0.25, 0.42, 0.60), 0.0, 1.60, "casa", parete=False),
+    Modello("lampadario", "Lampada a sospensione", "Illuminazione", _Q.lampadario, (0.15, 0.40, 0.90), (0.15, 0.40, 0.90), 1.70, 2.70, "casa", parete=False),
+    Modello("plafoniera", "Plafoniera", "Illuminazione", _Q.plafoniera, (0.18, 0.36, 0.70), (0.18, 0.36, 0.70), 2.60, 2.70, "casa", parete=False),
+    Modello("faretto", "Faretto a incasso", "Illuminazione", _Q.faretto, (0.05, 0.085, 0.16), (0.05, 0.085, 0.16), 2.66, 2.70, "casa", parete=False),
+    Modello("applique", "Applique", "Illuminazione", _Q.applique, (0.08, 0.14, 0.40), (0.08, 0.14, 0.25), 1.60, 1.85, "casa"),
+    Modello("camino", "Camino", "Riscaldamento", _Q.camino, (0.90, 1.30, 2.00), (0.25, 0.45, 0.90), 0.0, 2.70, "casa"),
+    Modello("stufa_pellet", "Stufa a pellet", "Riscaldamento", _Q.stufa_pellet, (0.40, 0.50, 0.65), (0.40, 0.55, 0.70), 0.0, 1.05, "casa"),
+    Modello("scala", "Rampa di scale", "Edificio", _Q.scala, (0.60, 0.90, 2.00), (0.50, 3.00, 6.00), 0.0, 2.80, "casa"),
+    Modello("ringhiera", "Ringhiera", "Edificio", _Q.ringhiera, (0.40, 2.00, 6.00), (0.03, 0.05, 0.12), 0.0, 1.00, "casa", parete=False),
+    Modello("pilastro", "Pilastro o cassonetto", "Edificio", _Q.pilastro, (0.08, 0.30, 1.50), (0.05, 0.30, 1.50), 0.0, 2.70, "casa"),
+    Modello("colonna_tonda", "Colonna tonda", "Edificio", _Q.colonna_tonda, (0.10, 0.30, 0.90), (0.10, 0.30, 0.90), 0.0, 2.70, "casa", parete=False),
+    Modello("gradino", "Gradino o pedana", "Edificio", _Q.gradino, (0.30, 0.90, 6.00), (0.15, 0.30, 6.00), 0.0, 0.17, "casa"),
+    Modello("presa", "Presa o interruttore", "Impianti", _Q.presa, (0.07, 0.12, 0.30), (0.004, 0.009, 0.02), 0.26, 0.34, "casa"),
+    Modello("citofono", "Videocitofono", "Impianti", _Q.citofono, (0.08, 0.13, 0.30), (0.015, 0.025, 0.07), 1.35, 1.55, "casa"),
+    Modello("porta_vetro", "Porta con vetro", "Porte e finestre", _T.porta_vetro, (0.55, 0.80, 1.20), (0.0, 0.08, 0.60), 0.0, 2.10, "serramenti", serie_l=(0.60, 0.70, 0.75, 0.80, 0.90), serie_h=(2.10,), opzioni=_MANO),
+    Modello("porta_doppia", "Porta a due ante", "Porte e finestre", _T.porta_doppia, (0.90, 1.20, 2.20), (0.0, 0.08, 0.60), 0.0, 2.10, "serramenti", serie_h=(2.10,)),
+    Modello("porta_libro", "Porta a libro", "Porte e finestre", _T.porta_libro, (0.50, 0.80, 1.20), (0.0, 0.05, 0.60), 0.0, 2.10, "serramenti", serie_l=(0.60, 0.70, 0.80, 0.90), serie_h=(2.10,)),
+    Modello("porta_esterna", "Porta scorrevole esterna", "Porte e finestre", _T.porta_esterna, (0.55, 0.85, 1.40), (0.0, 0.05, 0.60), 0.0, 2.10, "serramenti", opzioni=_MANO),
+    Modello("porta_blindata", "Portoncino d'ingresso", "Porte e finestre", _T.porta_blindata, (0.75, 0.90, 1.20), (0.0, 0.08, 0.60), 0.0, 2.10, "serramenti", serie_l=(0.80, 0.90, 1.00), serie_h=(2.10,), opzioni=_MANO),
+    Modello("portafinestra", "Portafinestra", "Porte e finestre", _T.portafinestra, (0.60, 1.20, 3.50), (0.0, 0.15, 0.60), 0.0, 2.20, "serramenti", opzioni={"ante": (0, 1, 2, 3)}),
+    Modello("finestra_scorrevole", "Finestra scorrevole", "Porte e finestre", _T.finestra_scorrevole, (0.90, 1.80, 4.00), (0.0, 0.12, 0.60), 0.95, 2.20, "serramenti"),
+    Modello("finestra_fissa", "Vetrata fissa", "Porte e finestre", _T.finestra_fissa, (0.20, 1.00, 4.00), (0.0, 0.15, 0.60), 0.95, 2.20, "serramenti"),
+    Modello("vetromattone", "Vetromattone", "Porte e finestre", _T.vetromattone, (0.18, 1.00, 4.00), (0.0, 0.02, 0.30), 0.95, 2.20, "serramenti"),
+]  # fmt: skip
 MODELLI: dict[str, Modello] = {m.id: m for m in _ELENCO}
+
+
+def aggiungi(m: Modello) -> None:
+    """Mette un modello nel catalogo (o lo sostituisce, se l'id c'è già)."""
+    MODELLI[m.id] = m
+    _geometria.cache_clear()
+
+
+def togli(nome: str) -> None:
+    if nome in MODELLI and MODELLI[nome].file:
+        del MODELLI[nome]
+        _geometria.cache_clear()
 
 
 def modello(nome: str) -> Modello:

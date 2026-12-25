@@ -179,7 +179,7 @@ def wc_monoblocco(l, p, z0, z1, seduta=0.43, coperchio="chiuso", cassetta=0.165,
     """WC con cassetta appoggiata; z1 è la cima della cassetta."""
     z = min(seduta, z1 - 0.2) - SEDILE
     pc = min(cassetta, p * 0.36)
-    w = min(l * 0.99, 0.40)
+    w = min(l - 0.010, 0.40)
 
     def c(d):
         return di(w - 2 * d, 0.004 + d, pc - d, 0.012, 0.030, 3.2, m=20)
@@ -252,9 +252,9 @@ def _top_lavabo(l, y0, p, z0, z1, catini, r=0.012, parte="ceramica") -> list[Pez
             return rett(a + (d if sin else 0), b - (d if des else 0), y0 + d, p - d, raggi, 8)
 
         sezioni = bordo(s, z0, 0.003, -1, 3) + bordo(s, z1, 0.005, 1, 4)
-        fondo, c = _catino_rett(xc - w / 2, xc + w / 2, y0 + 0.115, p - 0.040, z1, min(0.105, (z1 - z0) + 0.085))
+        fondo, c = _catino_rett(xc - w / 2, xc + w / 2, y0 + 0.115, p - 0.060, z1, min(0.105, (z1 - z0) + 0.085))
         n = len(sezioni)
-        pezzi.append(loft(parte, sezioni + fondo, piega=48, sotto=True))
+        pezzi.append(loft(parte, sezioni + fondo, piega=48, sotto=False))  # sotto c'è il mobile
         pezzi += piletta(*c, fondo[-1][0, 2] - 0.001)
         pezzi.append(tornito("rubinetteria", [(0.011, 0), (0.011, 0.002), (0.008, 0.003)], (xc, y0 + 0.1195, z1 - 0.040), (0, 1, 0)))
     return pezzi
@@ -280,13 +280,16 @@ def _frontali(l, y, z0, z1, file, colonne, presa="gola", parte="ante") -> list[P
     return fuori
 
 
-def _mobile(l, p, z0, z1, file=2, colonne=1, presa="gola") -> list[Pezzo]:
+def _mobile(l, p, z0, z1, file=2, colonne=1, presa="gola", vuoto=0.0) -> list[Pezzo]:
+    """vuoto: quanto spazio lasciare in alto, dentro il mobile, per il catino."""
     corpo = scatola("ante", -l / 2, l / 2, 0.0, p - 0.021, z0, z1, 0.0008, 0.0008)
     if presa == "gola":  # il rientro scuro dietro alle gole
-        corpo = scatola("ante", -l / 2, l / 2, 0.0, p - 0.045, z0, z1, 0.0008, 0.0008)
+        corpo = scatola("ante", -l / 2, l / 2, 0.0, p - 0.045, z0, z1 - vuoto, 0.0008, 0.0008)
         fianchi = [scatola("ante", x, x + 0.018, p - 0.046, p - 0.021, z0, z1, 0.0008, 0.0008) for x in (-l / 2, l / 2 - 0.018)]
         fondo = scatola("ante", -l / 2, l / 2, p - 0.046, p - 0.021, z0, z0 + 0.018, 0.0008, 0.0008)
         scuro = scatola("gola", -l / 2 + 0.018, l / 2 - 0.018, p - 0.0455, p - 0.044, z0 + 0.018, z1, 0.0004, 0.0003)
+        if vuoto:
+            fianchi += [scatola("ante", x, x + 0.018, 0.0, p - 0.046, z1 - vuoto, z1, 0.0008, 0.0008) for x in (-l / 2, l / 2 - 0.018)]
         return [corpo, *fianchi, fondo, scuro, *_frontali(l, p - 0.020, z0, z1, file, colonne, presa)]
     return [corpo, *_frontali(l, p - 0.020, z0, z1, file, colonne, presa)]
 
@@ -297,7 +300,7 @@ def mobile_lavabo(l, p, z0, z1, cassetti=2) -> list[Pezzo]:
     doppio = l >= 1.15
     w = min(0.56, l / (2 if doppio else 1) - 0.10)
     catini = [(-l / 4, w), (l / 4, w)] if doppio else [(0.0, w if l < 0.9 else 0.58)]
-    pezzi = [*_mobile(l - 0.006, p - 0.004, z0, z1 - top, cassetti, 2 if doppio else 1), *_top_lavabo(l, 0, p, z1 - top, z1, catini)]
+    pezzi = [*_mobile(l - 0.006, p - 0.004, z0, z1 - top, cassetti, 2 if doppio else 1, vuoto=0.115), *_top_lavabo(l, 0, p, z1 - top, z1, catini)]
     for x, _ in catini:
         pezzi += miscelatore(0.062, z1, x=x)
     return pezzi
@@ -461,7 +464,10 @@ def vasca_libera(l, p, z0, z1) -> list[Pezzo]:
     prof = min(0.44, h - 0.10)
     for t in np.linspace(0.0, 1, 14):
         k = 0.022 + 0.10 * t + 0.16 * max(0, (t - 0.72) / 0.28) ** 2
-        fuori.append(a_quota(ovale(l - 2 * k * 1.25, k, p - k, 2.5, 88), z1 - 0.004 - prof * np.sin(t * np.pi / 2) ** 1.05))
+        z = z1 - 0.004 - prof * np.sin(t * np.pi / 2) ** 1.05
+        q = (z - z0) / h  # il guscio si stringe verso terra: l'invaso resta sempre due centimetri più dentro
+        kx, ky = max(k * 1.25, l * 0.10 * (1 - q**1.8) + 0.022), max(k, p * 0.13 * (1 - q**1.6) + 0.022)
+        fuori.append(a_quota(ovale(l - 2 * kx, ky, p - ky, 2.5, 88), z))
     return [loft("ceramica", fuori, piega=55), *piletta(0, p / 2, z1 - 0.004 - prof - 0.0005, 0.035)]
 
 

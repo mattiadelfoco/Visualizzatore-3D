@@ -1,5 +1,5 @@
-// Converte un DXF in DWG usando ACadSharp (licenza MIT).
-// Uso: dxf2dwg ingresso.dxf uscita.dwg
+// Converte un DXF in DWG, o un DWG in DXF, usando ACadSharp (licenza MIT).
+// Uso: dxf2dwg ingresso.dxf uscita.dwg   oppure   dxf2dwg ingresso.dwg uscita.dxf
 // Esce con 0 se il DWG e' stato scritto e riletto con lo stesso numero di entita'.
 using System;
 using System.Linq;
@@ -19,6 +19,14 @@ namespace Rilievo3D
             }
             try
             {
+                if (args[0].EndsWith(".dwg", StringComparison.OrdinalIgnoreCase))
+                {
+                    CadDocument disegno = DwgReader.Read(args[0], Notifica);
+                    DxfWriter.Write(args[1], disegno, false, null, Notifica);
+                    Console.WriteLine("versione=" + disegno.Header.Version + " entita=" + disegno.Entities.Count());
+                    return 0;
+                }
+
                 CadDocument doc = DxfReader.Read(args[0], Notifica);
                 int attese = doc.Entities.Count();
                 DwgWriter.Write(args[1], doc, notification: Notifica);
