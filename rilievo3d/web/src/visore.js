@@ -3,10 +3,10 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
-import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { EffectComposer, RenderPass, EffectPass, SMAAEffect, ToneMappingEffect, ToneMappingMode } from "postprocessing";
 import { N8AOPostPass } from "n8ao";
-import { WebGLPathTracer, PhysicalSpotLight, DenoiseMaterial } from "three-gpu-pathtracer";
+import { WebGLPathTracer, PhysicalSpotLight } from "three-gpu-pathtracer";
+import { Pulizia } from "./pulisci.js";
 import { materiale } from "./materiali.js";
 
 const mm = (v) => Math.round(v * 1000);
@@ -253,12 +253,12 @@ export class Visore {
     const n = Math.floor(p.samples); if (n !== f.fatti && n > 0) { f.fatti = n; this._mostra(n); f.avanza(n, f.campioni); }
   }
   _mostra(n) {
-    const r = this.renderer; if (!this.quadro) this.quadro = new FullScreenQuad(new DenoiseMaterial());
-    const m = this.quadro.material, resta = Math.max(0, 1 - n / 900); m.map = this.tracciatore.target.texture; m.sigma = 1 + 4 * resta; m.threshold = 0.02 + 0.10 * resta * resta; m.kSigma = 1;
-    m.toneMapped = true; r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = this.esposizione; r.autoClear = false; r.setRenderTarget(null); r.clear(); this.quadro.render(r); r.autoClear = true; r.toneMapping = THREE.NoToneMapping;
+    const r = this.renderer, t = this.tracciatore.target; if (!this.pulizia) this.pulizia = new Pulizia();
+    const k = this.foto; if (k.largo !== t.width || k.alto !== t.height) { k.largo = t.width; k.alto = t.height; this.pulizia.prepara(r, this.scena, this.camera, t.width, t.height); }
+    r.autoClear = false; r.setRenderTarget(null); r.clear(); this.pulizia.mostra(r, t.texture, n, this.esposizione); r.autoClear = true;
   }
   ferma() {
-    const f = this.foto; if (!f) return; this.foto = null; this.scena.environment = f.amb; this.scena.environmentIntensity = 1; this.scena.background = f.fondo; f.cielo.dispose(); this.riempi.intensity = 2.6;
+    const f = this.foto; if (!f) return; this.foto = null; this.pulizia?.libera(); this.scena.environment = f.amb; this.scena.environmentIntensity = 1; this.scena.background = f.fondo; f.cielo.dispose(); this.riempi.intensity = 2.6;
     this.riflessi.forEach((o) => (o.visible = true)); this.segni.visible = true; if (this.punti) this.punti.visible = true;
     for (const c of this.corpi) for (const m of c.children) if (m.userData.materiale) m.material = materiale(m.userData.materiale);
     this.serve = true; f.avanza(-1, 0);
