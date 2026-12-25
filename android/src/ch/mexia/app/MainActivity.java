@@ -52,7 +52,8 @@ public class MainActivity extends Activity {
     private View avviso;
     private ValueCallback<Uri[]> attesaFoto;
     private File scatto;
-    private long ultimaCaduta;
+    /** quante volte di fila il motore è caduto prima di mostrare la pagina */
+    private int cadute;
 
     @Override protected void onCreate(Bundle stato) {
         super.onCreate(stato);
@@ -199,6 +200,7 @@ public class MainActivity extends Activity {
         }
         @Override @TargetApi(26) public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { return riparti(v, d.didCrash()); }
         @Override public void onPageStarted(WebView v, String u, Bitmap i) { if (avviso != null) nascondi(); }
+        @Override public void onPageFinished(WebView v, String u) { if (avviso == null) cadute = 0; }
         @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame()) nonRaggiungibile(); }
         /** A PC spento risponde Cloudflare con una sua pagina di errore. */
         @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) { if (r.isForMainFrame() && e.getStatusCode() >= 500) nonRaggiungibile(); }
@@ -208,20 +210,18 @@ public class MainActivity extends Activity {
     private boolean riparti(WebView morto, boolean caduto) {
         if (morto != web) return true;
         String dove = web.getUrl();
-        long ora = System.currentTimeMillis();
-        boolean insiste = caduto && ora - ultimaCaduta < 20000;
-        ultimaCaduta = ora;
-        if (attesaFoto != null) attesaFoto = null;
+        if (caduto) cadute++;
+        attesaFoto = null;
         tutto.removeView(web);
         web.destroy();
         prepara();
-        if (insiste) nonParte(); else if (dove != null && nostra(Uri.parse(dove))) vai(dove); else apri();
+        if (cadute > 1) nonParte(); else if (dove != null && nostra(Uri.parse(dove))) vai(dove); else apri();
         return true;
     }
 
     private void nonParte() {
         LinearLayout l = foglio("L’app si è fermata", "Prova a riaprirla. Se succede ancora, aggiorna “Android System WebView” dal Play Store.");
-        l.addView(bottone("Riprova", new View.OnClickListener() { @Override public void onClick(View v) { apri(); } }));
+        l.addView(bottone("Riprova", new View.OnClickListener() { @Override public void onClick(View v) { cadute = 0; apri(); } }));
     }
 
     private boolean lancia(Intent i) {
