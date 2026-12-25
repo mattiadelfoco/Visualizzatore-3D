@@ -49,7 +49,7 @@ Il programma segnala anche quando si superano i limiti della Legge sul lavoro: 5
 
 Serve un PC con Windows 10 o 11 che resti acceso e collegato a internet durante il lavoro.
 
-1. Apri `MexiA-Setup.exe`. Il programma non ha una firma a pagamento, quindi Windows può mostrare "PC protetto da Windows": scegli *Ulteriori informazioni*, poi *Esegui comunque*.
+1. Scarica [MexiA-Setup.exe](https://github.com/mattiadelfoco/Visualizzatore-3D/raw/claude/wizardly-mendel-l4x4tv/scarica/MexiA-Setup.exe) e aprilo. Il programma non ha una firma a pagamento, quindi Windows può mostrare "PC protetto da Windows": scegli *Ulteriori informazioni*, poi *Esegui comunque*.
 2. Al primo avvio crea l'accesso di chi gestisce tutto.
 3. In *Impostazioni* incolla la chiave per leggere le foto e scegli dove tenere la copia di sicurezza (vedi sotto).
 4. In *Telefoni* accendi il collegamento.
