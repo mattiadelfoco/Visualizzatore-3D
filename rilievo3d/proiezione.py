@@ -105,14 +105,26 @@ def proietta(corpi: list[Corpo], vista: Vista, px=0.0015, spigoli=True, tol=0.00
             fondo[r0:r1, c0:c1][shapely.contains_xy(g, aa, bb)] = -1.0
     largo = maximum_filter(fondo, 3)  # vicino a un bordo basta che il corpo si veda da un lato
 
+    # Sagoma intera e sagoma in vista di ogni corpo: i pezzi che si coprono fra loro non lo rendono «nascosto».
     quanto = {n: [0, 0] for n in fuori}
+    sagoma, in_luce, di_chi = np.zeros((nr, nc), bool), np.zeros((nr, nc), bool), None
+
+    def chiudi():
+        if di_chi is not None:
+            quanto[di_chi][0] += int(in_luce.sum())
+            quanto[di_chi][1] += int(sagoma.sum())
+            in_luce[:], sagoma[:] = False, False
+
     grezzi = {n: [] for n in fuori}
     for (nome, p, q, f, davanti, linee), (r0, c0, prof) in zip(lavoro, mappe):
         zona = fondo[r0 : r0 + prof.shape[0], c0 : c0 + prof.shape[1]]
         pieno = np.isfinite(prof)
         visto = pieno & (prof <= zona + 0.0015)
-        quanto[nome][0] += int(visto.sum())
-        quanto[nome][1] += int(pieno.sum())
+        if nome != di_chi:
+            chiudi()
+            di_chi = nome
+        sagoma[r0 : r0 + prof.shape[0], c0 : c0 + prof.shape[1]] |= pieno
+        in_luce[r0 : r0 + prof.shape[0], c0 : c0 + prof.shape[1]] |= visto
         if visto.any():
             rr, cc = np.nonzero(visto)
             l = (a0 + (c0 + cc.min()) * px, b0 + (r0 + rr.min()) * px, a0 + (c0 + cc.max() + 1) * px, b0 + (r0 + rr.max() + 1) * px)
@@ -143,6 +155,7 @@ def proietta(corpi: list[Corpo], vista: Vista, px=0.0015, spigoli=True, tol=0.00
                 chiusa = len(l) > 3 and np.linalg.norm(l[0] - l[-1]) < 1e-6
                 grezzi[nome] += [(2, p.parte, x) for x in _visibili(l[:-1] if chiusa else l, chiusa, spigolo_in_vista, px)]
 
+    chiudi()
     for nome, tutti in grezzi.items():
         t = fuori[nome]
         t.visibile = quanto[nome][0] / max(quanto[nome][1], 1)
