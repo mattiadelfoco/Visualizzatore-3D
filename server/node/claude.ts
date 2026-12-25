@@ -11,10 +11,10 @@ function spiega(e: unknown): Errore {
   if (e instanceof Anthropic.BadRequestError && /credit/i.test(e.message)) return new Errore(502, 'Il credito per la lettura automatica è finito: va ricaricato su platform.claude.com.');
   if (e instanceof Anthropic.APIConnectionError) return new Errore(502, 'Il server non riesce a collegarsi al servizio di lettura: riprova.');
   console.error('Lettura automatica:', e instanceof Error ? e.message : e);
-  return new Errore(502, 'La lettura automatica non è riuscita: scrivi tu le ore guardando la foto.');
+  return new Errore(502, 'La lettura automatica non è riuscita: scrivi tu le ore guardando il bollettino.');
 }
 
-/** Lettura delle foto con Claude. La chiave viene dall'ambiente oppure dalle impostazioni. */
+/** Lettura dei bollettini, in foto o in PDF, con Claude. La chiave viene dall'ambiente oppure dalle impostazioni. */
 export function lettoreClaude(db: () => Db, ambiente: { chiave?: string; baseURL?: string }): Piattaforma['lettore'] {
   const daApp = () => { const r = db().get<{ valore: string }>("SELECT valore FROM impostazioni WHERE chiave = 'chiave_ai'"); return r ? (JSON.parse(r.valore) as string) : ''; };
   const chiave = () => ambiente.chiave || daApp();
@@ -30,7 +30,11 @@ export function lettoreClaude(db: () => Db, ambiente: { chiave?: string; baseURL
           messages: [{
             role: 'user',
             content: [
-              ...immagini.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mime as 'image/jpeg' | 'image/png' | 'image/webp', data: Buffer.from(i.dati).toString('base64') } })),
+              ...immagini.map((i) => {
+                const data = Buffer.from(i.dati).toString('base64');
+                return i.mime === 'application/pdf' ? { type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data } }
+                  : { type: 'image' as const, source: { type: 'base64' as const, media_type: i.mime as 'image/jpeg' | 'image/png' | 'image/webp', data } };
+              }),
               { type: 'text', text: istruzioni },
             ],
           }],

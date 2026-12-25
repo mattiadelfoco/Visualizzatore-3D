@@ -10,9 +10,12 @@ import { oggiInSvizzera } from '../../shared/date.ts';
 import { creaApi } from '../api.ts';
 import type { Piattaforma } from '../contesto.ts';
 import { datiDiProva } from '../prova.ts';
+import { luoghiSvizzeri } from '../luoghi.ts';
+import { creaArchivio } from './archivio.ts';
 import { lettoreClaude } from './claude.ts';
 import { creaCollegamento } from './collegamento.ts';
 import { creaCopie } from './copie.ts';
+import { postaSmtp } from './posta.ts';
 import { apriDb } from './sqlite.ts';
 
 const DATI = resolve(process.env.DATI ?? './dati');
@@ -26,6 +29,7 @@ mkdirSync(FOTO, { recursive: true });
 const db = apriDb(join(DATI, 'mexia.db'));
 const collegamento = CLOUDFLARED && PORTA_FUORI ? creaCollegamento({ programma: [CLOUDFLARED], cartella: join(DATI, 'collegamento'), porta: PORTA_FUORI }) : undefined;
 const copie = creaCopie({ dati: DATI, foto: FOTO, collegamento: join(DATI, 'collegamento'), backup: (d) => db.backup(d), oggi: oggiInSvizzera });
+const archivio = creaArchivio({ dati: DATI });
 const cifra = promisify(scrypt) as (p: string, s: Buffer, n: number, o: object) => Promise<Buffer>;
 const SCRYPT = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
@@ -50,15 +54,18 @@ const piattaforma: Piattaforma = {
       return tipo === 'scrypt' && !!atteso && timingSafeEqual(calcolato, Buffer.from(atteso, 'hex'));
     },
   },
+  luoghi: luoghiSvizzeri(undefined, process.env.GEO_BASE_URL),
+  posta: postaSmtp(),
   dopo: (fn) => { setImmediate(() => void fn().catch((e) => console.error(e))); },
   adesso: () => new Date(),
   https: HTTPS,
   collegamento,
   copie: collegamento && copie,
+  archivio: collegamento && archivio,
   app: existsSync(join(PAGINE, 'MexiA.apk')),
 };
 
-const { app: api, bollettini, servizi } = creaApi(piattaforma);
+const { app: api, bollettini, servizi, archivio: documenti } = creaApi(piattaforma);
 if (process.env.DATI_DI_PROVA === '1' && !db.get('SELECT 1 FROM utenti LIMIT 1')) {
   await datiDiProva(servizi, bollettini, await piattaforma.password.cifra('idraulico'));
   console.log('Dati di prova caricati. Entra con: titolare / idraulico, ufficio / idraulico, mrossi / idraulico');
@@ -66,10 +73,11 @@ if (process.env.DATI_DI_PROVA === '1' && !db.get('SELECT 1 FROM utenti LIMIT 1')
 bollettini.riprendi();
 
 const web = new Hono<{ Bindings: { fuori?: boolean } }>();
-const CSP = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 web.use('*', async (c, next) => {
   await next();
   c.header('Content-Security-Policy', CSP);
+  c.header('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
   if (HTTPS || c.env.fuori) c.header('Strict-Transport-Security', 'max-age=31536000');
@@ -88,6 +96,8 @@ if (existsSync(PAGINE)) {
 
 copie.giornaliera();
 setInterval(copie.giornaliera, 3600_000).unref();
+// Un file rimasto aperto in un altro programma, o il disco di rete spento: si riprova ogni tanto.
+if (collegamento) { archivio.aggiorna(() => documenti.voluto()); setInterval(() => archivio.aggiorna(() => documenti.voluto()), 600_000).unref(); }
 
 // Dal PC si entra su PORTA; quello che arriva dai telefoni passa da PORTA_FUORI ed è segnato come esterno.
 const ascolto = process.env.ASCOLTO || undefined;

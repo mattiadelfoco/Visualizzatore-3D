@@ -73,7 +73,7 @@ export async function datiDiProva(s: Servizi, bol: Bollettini, passwordHash: str
 
   const crea = async (d: string, chi: number, colleghi: number[], c: number, ore: [string, string, number], lavoro: (typeof LAVORI)[number], extra: Partial<BollettinoInput> = {}) => {
     const id = await bol.crea(io, null, {
-      data: d, numero_cartaceo: '', cliente_id: clienti[c].id, cliente_testo: '', indirizzo: clienti[c].indirizzo, commessa_id: null, impianto_id: null, intervento_id: null, tipo_lavoro: lavoro[0], descrizione: lavoro[1], note: '', pranzi: [], firmatario: '',
+      data: d, numero_cartaceo: '', cliente_id: clienti[c].id, cliente_testo: '', indirizzo: clienti[c].indirizzo, commessa_id: null, impianto_id: null, intervento_id: null, tipo_lavoro: lavoro[0], descrizione: lavoro[1], note: '', pranzi: [], firmatario: '', telefono: '', email: '', nota_prima: '', nota_dopo: '',
       voci: [chi, ...colleghi].map((utente_id) => ({ utente_id, tipo: 'lavoro' as const, inizio: ore[0], fine: ore[1], pausa_min: ore[2], minuti: 1 })).map((v) => ({ ...v, minuti: ((+v.fine.slice(0, 2) * 60 + +v.fine.slice(3)) - (+v.inizio.slice(0, 2) * 60 + +v.inizio.slice(3)) + 1440) % 1440 - v.pausa_min })),
       materiali: lavoro[2].map(([descrizione, quantita, um, prezzo]) => ({ descrizione, quantita, um, prezzo })), ...extra,
     }, 'digitale');

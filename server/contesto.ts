@@ -1,5 +1,5 @@
 import type { Context } from 'hono';
-import { IMPOSTAZIONI_BASE, type Impostazioni, type Ruolo, type StatoCollegamento, type StatoCopie } from '../shared/tipi.ts';
+import { IMPOSTAZIONI_BASE, type Impostazioni, type Luogo, type Ruolo, type StatoArchivio, type StatoCollegamento, type StatoCopie } from '../shared/tipi.ts';
 import { oggiInSvizzera } from '../shared/date.ts';
 import type { Db } from './db.ts';
 import type { Immagine, LetturaGrezza } from './lettura.ts';
@@ -18,6 +18,12 @@ export interface Piattaforma {
     leggi(p: { immagini: Immagine[]; istruzioni: string; modello: string }): Promise<LetturaGrezza>;
     prova?(modello: string): Promise<void>;
   };
+  /** trova la via di un punto; senza rete o fuori dalla Svizzera restituisce null */
+  luoghi?: { via(lat: number, lon: number): Promise<Luogo | null> };
+  /** spedisce le email ai clienti dalla casella dell'azienda */
+  posta?: { invia(casella: Casella, m: Messaggio): Promise<void>; prova(casella: Casella): Promise<void> };
+  /** cartella del PC, o del disco di rete, che ripete l'archivio con le sue cartelle */
+  archivio?: { stato(): Omit<StatoArchivio, 'documenti'>; scegli(cartella: string): void; aggiorna(voluto: () => Promise<Voluto>): void };
   password: { cifra(p: string): Promise<string>; verifica(p: string, hash: string): Promise<boolean> };
   /** lavoro da fare dopo aver risposto */
   dopo(fn: () => Promise<void>): void;
@@ -31,9 +37,14 @@ export interface Piattaforma {
   demo?: { utente(): number };
 }
 
+export interface Casella { server: string; porta: number; utente: string; password: string }
+export interface Messaggio { da: { nome: string; indirizzo: string }; a: string[]; oggetto: string; testo: string; allegati: { nome: string; mime: string; dati: Uint8Array }[] }
+/** Come deve essere la cartella dell'archivio. `impronta` cambia quando cambia il contenuto: solo allora si riscrive il file. */
+export interface Voluto { cartelle: string[]; file: { percorso: string; impronta: string; dati(): Promise<Uint8Array> }[] }
+
 export interface UtenteCorrente { id: number; nome: string; cognome: string; username: string; ruolo: Ruolo; in_mensile: number }
 /** `fuori`: la richiesta arriva da internet attraverso il collegamento, non dal PC dell'ufficio */
-export type Env = { Variables: { io: UtenteCorrente }; Bindings: { fuori?: boolean } };
+export type Env = { Variables: { io: UtenteCorrente; /** impronta della sessione, per riconoscere il dispositivo in uso */ sessione?: string }; Bindings: { fuori?: boolean } };
 export type C = Context<Env>;
 
 export class Errore extends Error {
@@ -60,9 +71,12 @@ export class Servizi {
     this.db.run('INSERT INTO impostazioni (chiave, valore) VALUES (?, ?) ON CONFLICT(chiave) DO UPDATE SET valore = excluded.valore', chiave, JSON.stringify(valore));
   }
 
+  /** chi vuole sapere che qualcosa è cambiato (l'archivio sul disco) */
+  cambiato?: () => void;
   annota(io: { id: number } | null, azione: string, oggetto: string, id: number | null, dettagli?: unknown) {
     this.db.run('INSERT INTO registro (quando, utente_id, azione, oggetto, oggetto_id, dettagli) VALUES (?,?,?,?,?,?)',
       this.ora(), io?.id ?? null, azione, oggetto, id, dettagli === undefined ? null : JSON.stringify(dettagli));
+    this.cambiato?.();
   }
 
   meseChiuso(data: string | null): boolean {

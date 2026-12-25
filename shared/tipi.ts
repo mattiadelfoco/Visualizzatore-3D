@@ -58,6 +58,8 @@ export interface StatoCopie { dati: string; cartella: string; ultima: string | n
 
 export interface Impostazioni {
   azienda: { nome: string; indirizzo: string; idi: string; telefono: string; email: string };
+  /** da dove partono le email ai clienti; la password sta a parte e non esce mai dal programma */
+  posta: { server: string; porta: number; utente: string; mittente: string; oggetto: string; messaggio: string; /** anche i tecnici possono inviare */ tecnici: boolean };
   orario: {
     /** minuti previsti da lunedì a domenica: la somma è la settimana normale del CCL (40 ore) */
     standard: number[];
@@ -81,12 +83,20 @@ export interface Impostazioni {
     registrazioneAutomatica: boolean;
     /** giorni entro cui un tecnico può ancora caricare o correggere */
     giorniIndietro: number;
+    /** chiede al telefono dove si trova quando si fa un bollettino, e trova la via da solo */
+    posizione: boolean;
+    /** i tecnici aprono tutti i bollettini messi nelle cartelle dell'archivio, non solo i propri */
+    archivioTecnici: boolean;
   };
   ai: { modello: string };
 }
 
 export const IMPOSTAZIONI_BASE: Impostazioni = {
   azienda: { nome: 'S.I.A.B. Sagl', indirizzo: '', idi: '', telefono: '', email: '' },
+  posta: {
+    server: '', porta: 465, utente: '', mittente: '', oggetto: 'Bollettino di lavoro {numero} del {data}', tecnici: true,
+    messaggio: 'Buongiorno,\n\nin allegato trova il bollettino del lavoro eseguito il {data}.\n\nCordiali saluti\n{azienda}',
+  },
   orario: {
     standard: [480, 480, 480, 480, 480, 0, 0],
     arrotondamento: 0,
@@ -97,7 +107,7 @@ export const IMPOSTAZIONI_BASE: Impostazioni = {
   },
   supplementi: { contatoreB: 25, serale: 25, notturno: 50, festivo: 100 },
   pranzi: { cantiere: 0, ufficio: 0, ristorante: 0 },
-  bollettini: { registrazioneAutomatica: true, giorniIndietro: 31 },
+  bollettini: { registrazioneAutomatica: true, giorniIndietro: 31, posizione: true, archivioTecnici: true },
   ai: { modello: 'claude-opus-5-6' },
 };
 
@@ -116,7 +126,11 @@ export interface Utente {
   /** alla data `saldo_dal`: giorni di vacanza ancora da fare (compresi quelli dell'anno in corso) e ore di saldo. Da lì in poi conta il programma */
   vacanze_iniziali: number; ore_iniziali: number; saldo_dal: string;
   costo_orario?: number | null; ha_password?: boolean;
+  /** solo nell'elenco dell'ufficio */
+  ultimo_accesso?: string | null; dispositivi?: number; invito_scade?: string | null;
 }
+/** Un telefono o un computer da cui una persona è entrata. */
+export interface Accesso { id: string; dispositivo: string; creata: string; ultimo: string | null; questo: boolean }
 export const PERMESSI = { '': 'Cittadinanza svizzera', C: 'Permesso C (domicilio)', B: 'Permesso B (dimora)', L: 'Permesso L (breve durata)', G: 'Permesso G (frontaliere)' } as const;
 export type Permesso = keyof typeof PERMESSI;
 export type UtenteBreve = Pick<Utente, 'id' | 'nome' | 'cognome' | 'colore' | 'ruolo' | 'attivo'>;
@@ -128,18 +142,27 @@ export interface VoceOre {
 export type VoceInput = Pick<VoceOre, 'utente_id' | 'tipo' | 'inizio' | 'fine' | 'pausa_min' | 'minuti'>;
 
 export interface Materiale { descrizione: string; quantita: number; um: string; prezzo: number | null }
-export interface Allegato { id: number; tipo: 'bollettino' | 'lavoro' | 'firma'; mime: string }
+export const MOMENTI = { prima: 'Prima del lavoro', dopo: 'Dopo il lavoro' } as const;
+export type Momento = keyof typeof MOMENTI | '';
+export interface Allegato { id: number; tipo: 'bollettino' | 'lavoro' | 'firma' | 'firma_operaio'; mime: string; momento: Momento; utente_id: number | null; creato_il: string; /** quando è stata fatta la foto, se il telefono lo dice */ scattata: string | null }
+/** Nota aggiunta a un bollettino, con chi l'ha scritta e quando. */
+export interface NotaBollettino { id: number; utente_id: number; momento: Momento; testo: string; creato_il: string }
+export interface Invio { id: number; utente_id: number; destinatario: string; quando: string; errore: string }
+/** Dove si trovava il telefono quando è stato fatto il bollettino. */
+export interface Posizione { lat: number; lon: number; /** metri */ precisione: number; quando: string }
+export interface Luogo { indirizzo: string; metri: number }
+export interface LuogoTrovato { luogo: Luogo | null; clienti: { id: number; nome: string; metri: number }[] }
 export interface Segnalazione { livello: 'info' | 'attenzione' | 'errore'; testo: string }
 
 export interface BollettinoRiga {
   id: number; numero: string; numero_cartaceo: string; data: string | null; stato: StatoBollettino; origine: OrigineBollettino;
   cliente_id: number | null; cliente: string; tipo_lavoro: TipoLavoro; descrizione: string; minuti: number;
-  operai: number[]; creato_da: number; creato_il: string; foto_id: number | null; segnalazioni: Segnalazione[];
+  operai: number[]; creato_da: number; creato_il: string; foto_id: number | null; foto_mime: string | null; /** ultimo invio riuscito al cliente */ inviato_il: string | null; cartella_id: number | null; /** come si chiama nell'archivio */ nome_file: string; segnalazioni: Segnalazione[];
 }
 
 export interface Bollettino extends BollettinoRiga {
-  cliente_testo: string; indirizzo: string; commessa_id: number | null; impianto_id: number | null; intervento_id: number | null;
-  note: string; pranzi: Pranzo[]; firmatario: string; approvato_da: number | null; approvato_il: string | null;
+  cliente_testo: string; indirizzo: string; telefono: string; email: string; commessa_id: number | null; impianto_id: number | null; intervento_id: number | null;
+  posizione: (Posizione & { via: string }) | null; annotazioni: NotaBollettino[]; invii: Invio[]; note: string; pranzi: Pranzo[]; firmatario: string; approvato_da: number | null; approvato_il: string | null;
   voci: VoceOre[]; materiali: Materiale[]; allegati: Allegato[]; lettura: EsitoLettura | null; mese_chiuso: boolean; modificabile: boolean;
 }
 
@@ -147,6 +170,10 @@ export interface EsitoLettura {
   incerti: string[];
   avvisi: string[];
   nomiNonTrovati: string[];
+  /** ore lette sul foglio senza capire di chi sono */
+  minutiSenzaNome?: number;
+  /** di chi sono le ore se sul foglio non c'è un nome */
+  operaio?: number;
   errore?: string;
 }
 
@@ -207,7 +234,7 @@ export interface Saldo {
 
 /** Tutto quello che i tecnici hanno mandato e che l'ufficio non ha ancora confermato. */
 export interface DaConfermare {
-  bollettini: (BollettinoRiga & { indirizzo: string; note: string; pranzi: Pranzo[]; voci: VoceOre[]; foto: number[] })[];
+  bollettini: (BollettinoRiga & { indirizzo: string; note: string; pranzi: Pranzo[]; voci: VoceOre[]; foto: Pick<Allegato, 'id' | 'mime' | 'tipo' | 'momento'>[] })[];
   destinazioni: Intervento[]; ore: VoceOre[];
 }
 export interface Report {
@@ -230,5 +257,11 @@ export interface Oggi {
   pranzo: LuogoPranzo | null; pagatoDa: string; /** giorni lavorati a cavallo di mezzogiorno senza pranzo segnato */ pranziDaSegnare: string[];
   settimana: Settimana | null; mese: Totali; saldo: Saldo | null; meseDaConfermare: string | null;
 }
+
+/** L'intestazione presa dal bollettino di carta dell'azienda, caricato una volta dalle impostazioni. */
+export interface Modello { righe: string[]; /** cambia a ogni caricamento, così i telefoni riprendono il logo nuovo */ versione: string }
+/** Cartella dell'archivio comune: la crea l'ufficio, per una commessa o per un lavoro. */
+export interface Cartella { id: number; nome: string; genitore_id: number | null; commessa_id: number | null; bollettini: number }
+export interface StatoArchivio { cartella: string; consigliata: string | null; ultima: string | null; errore: string | null; documenti: number }
 
 export const nomeCompleto = (u: { nome: string; cognome: string } | undefined) => (u ? `${u.cognome} ${u.nome}`.trim() : '—');

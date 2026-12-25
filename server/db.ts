@@ -20,7 +20,7 @@ export function tx<T>(db: Db, fn: () => T): T {
 }
 
 /** Ogni voce è una versione dello schema: si aggiunge in coda, non si modifica quello già rilasciato. */
-const MIGRAZIONI = [
+export const MIGRAZIONI = [
   `
   CREATE TABLE impostazioni (chiave TEXT PRIMARY KEY, valore TEXT NOT NULL);
 
@@ -115,6 +115,39 @@ const MIGRAZIONI = [
     id INTEGER PRIMARY KEY, intervento_id INTEGER NOT NULL REFERENCES interventi(id) ON DELETE CASCADE, utente_id INTEGER NOT NULL REFERENCES utenti(id),
     mime TEXT NOT NULL, chiave TEXT NOT NULL, sha256 TEXT NOT NULL, creato_il TEXT NOT NULL, UNIQUE (intervento_id, sha256)
   );
+  `,
+  `
+  ALTER TABLE bollettini ADD COLUMN telefono TEXT NOT NULL DEFAULT '';
+  ALTER TABLE bollettini ADD COLUMN email TEXT NOT NULL DEFAULT '';
+  ALTER TABLE bollettini ADD COLUMN lat REAL;
+  ALTER TABLE bollettini ADD COLUMN lon REAL;
+  ALTER TABLE bollettini ADD COLUMN precisione INTEGER;
+  ALTER TABLE bollettini ADD COLUMN posizione_il TEXT;
+  ALTER TABLE bollettini ADD COLUMN posizione_via TEXT NOT NULL DEFAULT '';
+  CREATE TABLE cartelle (
+    id INTEGER PRIMARY KEY, nome TEXT NOT NULL, genitore_id INTEGER REFERENCES cartelle(id) ON DELETE RESTRICT, commessa_id INTEGER REFERENCES commesse(id) ON DELETE SET NULL,
+    creata_da INTEGER REFERENCES utenti(id), creata_il TEXT NOT NULL
+  );
+  ALTER TABLE bollettini ADD COLUMN cartella_id INTEGER REFERENCES cartelle(id) ON DELETE SET NULL;
+  ALTER TABLE bollettini ADD COLUMN nome_file TEXT NOT NULL DEFAULT '';
+  CREATE INDEX bollettini_cartella ON bollettini(cartella_id);
+  ALTER TABLE allegati ADD COLUMN scattata TEXT;
+  ALTER TABLE allegati ADD COLUMN momento TEXT NOT NULL DEFAULT '';
+  ALTER TABLE allegati ADD COLUMN utente_id INTEGER REFERENCES utenti(id);
+  UPDATE allegati SET utente_id = (SELECT creato_da FROM bollettini b WHERE b.id = allegati.bollettino_id) WHERE tipo <> 'firma';
+  CREATE TABLE note_bollettini (
+    id INTEGER PRIMARY KEY, bollettino_id INTEGER NOT NULL REFERENCES bollettini(id) ON DELETE CASCADE, utente_id INTEGER NOT NULL REFERENCES utenti(id),
+    momento TEXT NOT NULL DEFAULT '', testo TEXT NOT NULL, creato_il TEXT NOT NULL, client_uuid TEXT UNIQUE
+  );
+  CREATE INDEX note_bollettino ON note_bollettini(bollettino_id);
+  CREATE TABLE invii (
+    id INTEGER PRIMARY KEY, bollettino_id INTEGER NOT NULL REFERENCES bollettini(id) ON DELETE CASCADE, utente_id INTEGER NOT NULL REFERENCES utenti(id),
+    destinatario TEXT NOT NULL, quando TEXT NOT NULL, errore TEXT NOT NULL DEFAULT '', client_uuid TEXT UNIQUE
+  );
+  CREATE INDEX invii_bollettino ON invii(bollettino_id);
+  ALTER TABLE sessioni ADD COLUMN dispositivo TEXT NOT NULL DEFAULT '';
+  ALTER TABLE sessioni ADD COLUMN ultimo TEXT;
+  CREATE INDEX registro_utente ON registro(utente_id, id);
   `,
 ];
 

@@ -74,7 +74,7 @@ async function avvia() {
   const oggi = servizi.oggi();
   const scoperto = (u: number) => { for (let g = aggiungiGiorni(oggi, -1), i = 0; i < 9; i++, g = aggiungiGiorni(g, -1)) if (giornoSettimana(g) < 5 && !festa(g) && !db.get('SELECT 1 FROM voci_ore WHERE utente_id = ? AND data = ?', u, g)) return g; return oggi; };
   const luca = scoperto(id('lbianchi')), a = (d: string) => `${+d.slice(8)}.${+d.slice(5, 7)}.${d.slice(2, 4)}`;
-  const base = { e_un_bollettino: true, ore_viaggio: null, note: null, pranzo_pagato_da: null as string | null, incerti: [] as LetturaGrezza['incerti'] };
+  const base = { e_un_bollettino: true, ore_viaggio: null, note: null, telefono: null, email: null, commessa: null, firmatario: null, pranzo_pagato_da: null as string | null, incerti: [] as LetturaGrezza['incerti'] };
   const fogli: { nome: string; foglio: Foglio; letto: LetturaGrezza }[] = [
     {
       nome: 'Giornata di Luca, che mancava',

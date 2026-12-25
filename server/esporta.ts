@@ -4,7 +4,9 @@ import scriviExcel from 'write-excel-file/universal-single-thread';
 import { aggiungiGiorni, dataBreve, giornoSettimana, GIORNI_BREVI, nomeMese, ore, oreDecimali } from '../shared/date.ts';
 import { pranzoSuo } from '../shared/nomi.ts';
 import { giornataIncompleta } from '../shared/ore.ts';
-import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, TIPI_ORA, nomeCompleto, type Bollettino, type Impostazioni, type LuogoPranzo, type Mensile, type MensileUtente, type Riga, type Settimana, type TipoAssenza, type Totali } from '../shared/tipi.ts';
+import { LUOGHI_PRANZO, TIPI_ASSENZA, nomeCompleto, type Impostazioni, type LuogoPranzo, type Mensile, type MensileUtente, type Riga, type Settimana, type TipoAssenza, type Totali } from '../shared/tipi.ts';
+
+import { scrivibile } from './foglio.ts';
 
 type Cella = Record<string, unknown> | null;
 const SCURO = '#17596b', CHIARO = '#edf2f3', GIALLO = '#fff3bf', GRIGIO = '#eeeeee';
@@ -124,8 +126,8 @@ export async function excelMensile(m: Mensile, imp: Impostazioni, clienti: (ids:
 // ---- PDF ----
 
 const byte = (d: jsPDF) => new Uint8Array(d.output('arraybuffer'));
-/** I font di base dei PDF coprono solo Latin-1: si sostituisce quello che uscirebbe illeggibile. */
-const pulisci = (s: string) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—−]/g, '-').replace(/…/g, '...').replace(/[^\n\x20-\x7e\xa0-\xff]/g, '');
+/** jsPDF con i suoi caratteri scrive solo Latin-1: quello che manca diventa la lettera più vicina. */
+const pulisci = (s: string) => scrivibile(s).replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\n\x20-\x7e\xa0-\xff]/g, (x) => x.normalize('NFD').replace(/[^\x20-\x7e]/g, ''));
 
 export function pdfMensile(m: Mensile, imp: Impostazioni, clienti: (ids: number[]) => string): Uint8Array {
   const d = new jsPDF();
@@ -158,25 +160,5 @@ export function pdfMensile(m: Mensile, imp: Impostazioni, clienti: (ids: number[
     d.setFontSize(8).text(u.confermato_il ? `Confermato nell'app il ${dataBreve(u.confermato_il)}` : 'Firma del dipendente', 14, y + 4).text('Firma del datore di lavoro', 112, y + 4);
   });
   if (!m.utenti.length) d.text('Nessuna ora in questo mese.', 14, 20);
-  return byte(d);
-}
-
-export function pdfBollettino(b: Bollettino, imp: Impostazioni, persona: (id: number) => string, firma: Uint8Array | null): Uint8Array {
-  const d = new jsPDF();
-  const a = imp.azienda;
-  d.setFont('helvetica', 'bold').setFontSize(15).text(pulisci(a.nome || 'Bollettino di lavoro'), 14, 18);
-  d.setFont('helvetica', 'normal').setFontSize(9).setTextColor(90).text(pulisci([a.indirizzo, a.telefono, a.email, a.idi].filter(Boolean).join('  |  ')), 14, 24);
-  d.setTextColor(196, 40, 40).setFont('helvetica', 'bold').setFontSize(15).text(`N. ${b.numero}`, 196, 18, { align: 'right' });
-  d.setTextColor(20).setFont('helvetica', 'normal').setFontSize(10).text(b.data ? dataBreve(b.data) : '', 196, 24, { align: 'right' });
-  const tab = (o: Parameters<typeof autoTable>[1]) => autoTable(d, { startY: ((d as any).lastAutoTable?.finalY ?? 26) + 4, theme: 'grid', styles: { fontSize: 9.5, cellPadding: 2, lineColor: [200, 200, 200] }, headStyles: { fillColor: [23, 89, 107] }, ...o });
-  tab({ body: [['Cliente', pulisci(b.cliente)], ['Indirizzo', pulisci(b.indirizzo)], ['Tipo di lavoro', TIPI_LAVORO[b.tipo_lavoro]], ['Lavoro eseguito', pulisci(b.descrizione)], ...(b.note ? [['Note', pulisci(b.note)]] : [])], columnStyles: { 0: { cellWidth: 36, fontStyle: 'bold' } } });
-  tab({ head: [['Tecnico', 'Voce', 'Orario', 'Ore']], body: b.voci.map((v) => [pulisci(persona(v.utente_id)), TIPI_ORA[v.tipo], v.inizio ? `${v.inizio}-${v.fine}${v.pausa_min ? ` (pausa ${v.pausa_min} min)` : ''}` : '', oreDecimali(v.minuti)]), foot: [['Totale', '', '', oreDecimali(b.minuti)]], footStyles: { fillColor: [237, 242, 243], textColor: 20 } });
-  if (b.materiali.length) tab({ head: [['Materiale', 'Quantità']], body: b.materiali.map((m) => [pulisci(m.descrizione), `${m.quantita.toLocaleString('it-CH')} ${pulisci(m.um)}`]), columnStyles: { 1: { cellWidth: 36 } } });
-  let y = (d as any).lastAutoTable.finalY + 12;
-  if (y > 245) { d.addPage(); y = 24; }
-  d.setFontSize(9).text('Firma del cliente per accettazione', 112, y);
-  if (firma) d.addImage(firma, 'PNG', 112, y + 2, 70, 26);
-  d.line(112, y + 30, 196, y + 30);
-  if (b.firmatario) d.text(pulisci(b.firmatario), 112, y + 35);
   return byte(d);
 }

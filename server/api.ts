@@ -5,11 +5,14 @@ import { z } from 'zod';
 import { aggiungiGiorni, aggiungiMesi, dataBreve, giorniTra, lunediDi, orarioValido } from '../shared/date.ts';
 import { avsValido, formattaAvs, giornataIncompleta, pranzoAtteso, totalizza } from '../shared/ore.ts';
 import { FESTE, type ChiaveFesta } from '../shared/festivita.ts';
-import { LUOGHI_PRANZO, MODELLI_AI, PERMESSI, TIPI_ASSENZA, TIPI_LAVORO, TIPI_ORA, nomeCompleto, type Cruscotto, type DaConfermare, type Destinazione, type Impianto, type Intervento, type LuogoPranzo, type ModificaDestinazione, type Oggi, type Permesso, type Report, type Riga, type Scadenza, type TipoAssenza, type TipoLavoro, type TipoOra, type VoceOre } from '../shared/tipi.ts';
-import { Bollettini, MAX_FOTO, zBollettino, zData, zVoce } from './bollettini.ts';
+import { LUOGHI_PRANZO, MODELLI_AI, PERMESSI, TIPI_ASSENZA, TIPI_LAVORO, TIPI_ORA, type Accesso, type Cruscotto, type DaConfermare, type Destinazione, type Impianto, type Intervento, type LuogoPranzo, type LuogoTrovato, type ModificaDestinazione, type Oggi, type Permesso, type Report, type Riga, type Scadenza, type TipoAssenza, type TipoLavoro, type TipoOra, type VoceOre } from '../shared/tipi.ts';
+import { Archivio } from './archivio.ts';
+import { Bollettini, MAX_PDF, zBollettino, zData, zMomento, zNuovo, zPosizione, zVoce, type FileArrivato } from './bollettini.ts';
 import { casuale, Errore, eUfficio, idDa, Servizi, sha256, soloTitolare, soloUfficio, type C, type Env, type Piattaforma, type UtenteCorrente } from './contesto.ts';
 import { preparaDb, tx, type Valore } from './db.ts';
-import { excelMensile, pdfBollettino, pdfMensile } from './esporta.ts';
+import { excelMensile, pdfMensile } from './esporta.ts';
+import { controllaModello } from './foglio.ts';
+import { emailValida } from './lettura.ts';
 import { Mensili } from './mensile.ts';
 
 const BISCOTTO = 'mexia';
@@ -30,6 +33,7 @@ const zUtente = z.object({
   telefono: testo(40), email: testo(200), matricola: testo(40), qualifica: testo(120), data_nascita: zData.nullable().default(null), avs: testo(20).refine((v) => !v || avsValido(v), 'Il numero AVS non è giusto: ha 13 cifre e inizia con 756').transform((v) => formattaAvs(v)), permesso: z.enum(Object.keys(PERMESSI) as [Permesso, ...Permesso[]]).default(''), data_assunzione: zData.nullable().default(null), data_cessazione: zData.nullable().default(null),
   orario: zOrario.nullable().default(null), alias: testo(200), colore: zColore, vacanze_giorni: z.number().min(0).max(60).default(25), vacanze_iniziali: z.number().min(-60).max(200).default(0), ore_iniziali: z.number().min(-500).max(3000).default(0), saldo_dal: zData,
   costo_orario: z.number().min(0).max(1000).nullable().optional(),
+  /** facoltativa: di solito la sceglie la persona dall'invito */ password: z.union([z.literal(''), zPassword]).optional(),
 });
 const zCliente = z.object({ nome: pieno('Scrivi il nome del cliente'), tipo: z.enum(['privato', 'azienda', 'condominio', 'ente']).default('privato'), indirizzo: testo(), citta: testo(), telefono: testo(60), email: testo(), note: testo(4000), tariffa: z.number().min(0).max(10000).nullable().default(null), attivo: z.boolean().default(true) });
 const zImpianto = z.object({ cliente_id: z.number().int(), tipo: pieno('Scrivi il tipo di impianto'), marca: testo(), modello: testo(), matricola: testo(), ubicazione: testo(), installato_il: zData.nullable().default(null), periodicita_mesi: z.number().int().min(1).max(240).nullable().default(null), ultima_manutenzione: zData.nullable().default(null), prossima_manutenzione: zData.nullable().default(null), note: testo(4000) });
@@ -52,10 +56,11 @@ const zAssenza = z.object({
 const zVoceLibera = z.object({ data: zData, note: testo(500), uuid: z.string().optional() }).and(zVoce);
 const zImpostazioni = z.object({
   azienda: z.object({ nome: testo(), indirizzo: testo(), idi: testo(40), telefono: testo(60), email: testo() }),
+  posta: z.object({ oggetto: testo(300), messaggio: testo(4000), tecnici: z.boolean() }).optional(),
   orario: z.object({ standard: zOrario, arrotondamento: z.union([z.literal(0), z.literal(5), z.literal(15), z.literal(30)]), pausaAuto: z.object({ attiva: z.boolean(), dalle: z.string().refine(orarioValido), alle: z.string().refine(orarioValido), minuti: z.number().int().min(0).max(180) }), contatoreA: z.number().int().min(0).max(1200), massimoSettimana: z.number().int().min(1200).max(4200), festePagate: z.array(z.enum(Object.keys(FESTE) as [ChiaveFesta, ...ChiaveFesta[]])) }),
   supplementi: z.object({ contatoreB: z.number().min(0).max(300), serale: z.number().min(0).max(300), notturno: z.number().min(0).max(300), festivo: z.number().min(0).max(300) }),
   pranzi: z.object({ cantiere: z.number().min(0).max(200), ufficio: z.number().min(0).max(200), ristorante: z.number().min(0).max(200) }),
-  bollettini: z.object({ registrazioneAutomatica: z.boolean(), giorniIndietro: z.number().int().min(1).max(366) }),
+  bollettini: z.object({ registrazioneAutomatica: z.boolean(), giorniIndietro: z.number().int().min(1).max(366), posizione: z.boolean().default(true), archivioTecnici: z.boolean().default(true) }),
   ai: z.object({ modello: z.enum(Object.keys(MODELLI_AI) as [keyof typeof MODELLI_AI]) }),
 });
 
@@ -66,12 +71,21 @@ async function corpo<T extends z.ZodType>(c: C, schema: T): Promise<z.output<T>>
   throw new Errore(400, /^(Invalid|Too|Expected|Unrecognized)/.test(p.message) ? `Controlla il campo “${p.path.join(' ')}”.` : p.message);
 }
 
+/** "App MexiA su Samsung SM-T505", "Chrome su Windows": quello che serve per riconoscere un telefono nell'elenco. */
+export function dispositivo(ua: string): string {
+  const modello = /Android [\d.]+; (?:[a-z]{2}[-_][A-Za-z]{2}; )?([^;)]+?)(?: Build\/[^;)]*)?(?:; wv)?\)/.exec(ua)?.[1]?.trim();
+  const dove = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? (modello && modello !== 'K' ? `Android ${modello}` : 'Android') : /iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+  const con = /MexiAApp\//.test(ua) ? 'App MexiA' : /MexiAPC\//.test(ua) ? 'Programma MexiA' : /Edg/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /SamsungBrowser/.test(ua) ? 'Internet Samsung' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'Browser';
+  return (dove ? `${con} su ${dove}` : con).slice(0, 120);
+}
+
 const bool = (v: unknown) => (typeof v === 'boolean' ? (v ? 1 : 0) : (v as Valore));
 
 export function creaApi(p: Piattaforma) {
   preparaDb(p.db);
   const s = new Servizi(p), db = p.db;
-  const men = new Mensili(s), bol = new Bollettini(s, men);
+  const men = new Mensili(s), bol = new Bollettini(s, men), arc = new Archivio(s, bol);
+  s.cambiato = () => p.archivio?.aggiorna(() => arc.voluto());
   const app = new Hono<Env>();
 
   app.onError((e, c) => {
@@ -90,7 +104,7 @@ export function creaApi(p: Piattaforma) {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !c.req.header('X-MexiA')) throw new Errore(403, 'Richiesta non autorizzata.');
     await next();
   });
-  app.use('*', bodyLimit({ maxSize: MAX_FOTO * 3, onError: () => { throw new Errore(413, 'Troppo pesante: carica meno foto alla volta.'); } }));
+  app.use('*', bodyLimit({ maxSize: MAX_PDF * 2, onError: () => { throw new Errore(413, 'Troppo pesante: carica meno foto alla volta.'); } }));
 
   // ---- accesso ----
 
@@ -98,7 +112,7 @@ export function creaApi(p: Piattaforma) {
   const apriSessione = async (c: C, id: number) => {
     const token = casuale();
     db.run('DELETE FROM sessioni WHERE scade < ?', s.ora());
-    db.run('INSERT INTO sessioni (token_hash, utente_id, creata, scade) VALUES (?,?,?,?)', await sha256(token), id, s.ora(), new Date(p.adesso().getTime() + GIORNI_SESSIONE * 864e5).toISOString());
+    db.run('INSERT INTO sessioni (token_hash, utente_id, dispositivo, creata, ultimo, scade) VALUES (?,?,?,?,?,?)', await sha256(token), id, dispositivo(c.req.header('User-Agent') ?? ''), s.ora(), s.ora(), new Date(p.adesso().getTime() + GIORNI_SESSIONE * 864e5).toISOString());
     setCookie(c, BISCOTTO, token, { httpOnly: true, sameSite: 'Lax', secure: p.https || !!c.env?.fuori, path: '/', maxAge: GIORNI_SESSIONE * 86400 });
   };
 
@@ -166,7 +180,16 @@ export function creaApi(p: Piattaforma) {
     if (p.demo) io = db.get(`SELECT ${campi} FROM utenti u WHERE id = ?`, p.demo.utente());
     else {
       const token = getCookie(c, BISCOTTO);
-      if (token) io = db.get(`SELECT ${campi} FROM sessioni s JOIN utenti u ON u.id = s.utente_id WHERE s.token_hash = ? AND s.scade > ? AND u.attivo = 1`, await sha256(token), s.ora());
+      if (token) {
+        const hash = await sha256(token), trovata = db.get<UtenteCorrente & { ultimo: string | null }>(`SELECT ${campi}, s.ultimo FROM sessioni s JOIN utenti u ON u.id = s.utente_id WHERE s.token_hash = ? AND s.scade > ? AND u.attivo = 1`, hash, s.ora());
+        if (trovata) {
+          const { ultimo, ...resto } = trovata;
+          io = resto;
+          c.set('sessione', hash);
+          // Ultimo accesso, scritto al massimo ogni cinque minuti.
+          if (!ultimo || p.adesso().getTime() - Date.parse(ultimo) > 300_000) db.run('UPDATE sessioni SET ultimo = ?, dispositivo = ? WHERE token_hash = ?', s.ora(), dispositivo(c.req.header('User-Agent') ?? ''), hash);
+        }
+      }
     }
     if (!io) throw new Errore(401, 'Devi entrare con nome utente e password.');
     c.set('io', io);
@@ -194,7 +217,8 @@ export function creaApi(p: Piattaforma) {
   app.get('/io', (c) => {
     const io = c.get('io'), imp = s.impostazioni();
     return c.json({
-      io: { ...io, in_mensile: !!io.in_mensile }, oggi: s.oggi(), demo: !!p.demo, letturaAttiva: p.lettore.attivo(), azienda: imp.azienda.nome, telefoni: !!p.collegamento, orario: imp.orario, supplementi: imp.supplementi, giorniIndietro: imp.bollettini.giorniIndietro,
+      io: { ...io, in_mensile: !!io.in_mensile }, oggi: s.oggi(), demo: !!p.demo, letturaAttiva: p.lettore.attivo(), azienda: imp.azienda.nome, telefoni: !!p.collegamento, orario: imp.orario, supplementi: imp.supplementi, giorniIndietro: imp.bollettini.giorniIndietro, posizione: imp.bollettini.posizione && !!p.luoghi, archivio: eUfficio(io) || imp.bollettini.archivioTecnici, posta: postaAttiva() && (eUfficio(io) || imp.posta.tecnici), modello: arc.modello(),
+      recapiti: { indirizzo: imp.azienda.indirizzo, telefono: imp.azienda.telefono, email: imp.azienda.email },
       colleghi: db.all('SELECT id, nome, cognome, colore, ruolo, attivo, in_mensile FROM utenti ORDER BY cognome, nome').map((u) => ({ ...u, attivo: !!u.attivo, in_mensile: !!u.in_mensile })),
     });
   });
@@ -204,28 +228,47 @@ export function creaApi(p: Piattaforma) {
   const numeri = (v: string | undefined) => (v && /^\d+$/.test(v) ? +v : undefined);
   app.get('/bollettini', (c) => {
     const q = c.req.query();
-    return c.json(bol.elenco(c.get('io'), { stato: q.stato || undefined, utente: numeri(q.utente), cliente: numeri(q.cliente), commessa: numeri(q.commessa), dal: q.dal || undefined, al: q.al || undefined, q: q.q?.trim() || undefined, pagina: numeri(q.pagina) || 1, perPagina: numeri(q.perPagina) }));
+    return c.json(bol.elenco(c.get('io'), { stato: q.stato || undefined, utente: numeri(q.utente), cliente: numeri(q.cliente), commessa: numeri(q.commessa), cartella: numeri(q.cartella), dal: q.dal || undefined, al: q.al || undefined, q: q.q?.trim() || undefined, pagina: numeri(q.pagina) || 1, perPagina: numeri(q.perPagina) }));
   });
   app.get('/bollettini/:id', (c) => c.json(bol.dettaglio(idDa(c), c.get('io'))));
 
   const foto = async (c: C) => {
-    const f = await c.req.parseBody({ all: true }).catch(() => { throw new Errore(400, 'Le foto non sono arrivate intere: riprova.'); });
-    const file = [f.foto].flat().filter((x): x is File => x instanceof Blob);
-    return { campi: f, foto: await Promise.all(file.map(async (x) => new Uint8Array(await x.arrayBuffer()))) };
+    const f = await c.req.parseBody({ all: true }).catch(() => { throw new Errore(400, 'I file non sono arrivati interi: riprova.'); });
+    const file = [f.foto].flat().filter((x): x is File => x instanceof Blob), date = z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).nullable().catch(null)).catch([]).parse(json(f.scattate));
+    return { campi: f, foto: await Promise.all(file.map(async (x, i): Promise<FileArrivato> => ({ dati: new Uint8Array(await x.arrayBuffer()), scattata: date[i] ?? null }))) };
   };
+  const json = (v: unknown): unknown => { try { return typeof v === 'string' ? JSON.parse(v) : null; } catch { return null; } };
   const uuidDa = (v: unknown) => (typeof v === 'string' && /^[\w-]{8,64}$/.test(v) ? v : null);
 
   app.post('/bollettini/foto', async (c) => {
     const f = await foto(c);
-    return c.json(await bol.creaDaFoto(c.get('io'), uuidDa(f.campi.uuid), f.foto, numeri(String(f.campi.intervento_id ?? '')) ?? null), 201);
+    const n = (k: string) => numeri(String(f.campi[k] ?? '')) ?? null, extra = { intervento: n('intervento_id'), operaio: n('operaio'), cartella: n('cartella_id'), posizione: zPosizione.nullable().catch(null).parse(json(f.campi.posizione)) };
+    if (!f.foto.length) throw new Errore(400, 'Scegli almeno un file.');
+    return c.json(f.campi.dividi === '1' ? await bol.creaDaPagine(c.get('io'), uuidDa(f.campi.uuid), f.foto, extra) : await bol.creaDaFoto(c.get('io'), uuidDa(f.campi.uuid), f.foto, extra), 201);
   });
   app.post('/bollettini/approva', async (c) => { soloUfficio(c); return c.json({ approvati: bol.approva((await corpo(c, z.object({ ids: z.array(z.number().int()).max(500) }))).ids, c.get('io')) }); });
   app.post('/bollettini', async (c) => {
-    const d = await corpo(c, z.object({ uuid: z.string().optional(), origine: z.enum(['digitale', 'manuale']).default('digitale') }).and(zBollettino));
+    const d = await corpo(c, z.object({ uuid: z.string().optional(), origine: z.enum(['digitale', 'manuale']).default('digitale') }).and(zNuovo));
     return c.json({ id: await bol.crea(c.get('io'), uuidDa(d.uuid), d, d.origine) }, 201);
   });
   app.put('/bollettini/:id', async (c) => { await bol.modifica(idDa(c), c.get('io'), await corpo(c, zBollettino)); return c.json({ ok: true }); });
-  app.post('/bollettini/:id/foto', async (c) => { await bol.aggiungiFoto(idDa(c), c.get('io'), (await foto(c)).foto); return c.json({ ok: true }); });
+  app.post('/bollettini/:id/foto', async (c) => { const f = await foto(c); await bol.aggiungiFoto(idDa(c), c.get('io'), f.foto, zMomento.catch('').parse(f.campi.momento ?? '')); return c.json({ ok: true }); });
+  app.post('/bollettini/:id/note', async (c) => { const d = await corpo(c, z.object({ testo: pieno('Scrivi la nota', 4000), momento: zMomento.default(''), uuid: z.string().optional() })); bol.aggiungiNota(idDa(c), c.get('io'), uuidDa(d.uuid), d.momento, d.testo); return c.json({ ok: true }, 201); });
+  app.delete('/note/:id', (c) => { bol.togliNota(idDa(c), c.get('io')); return c.json({ ok: true }); });
+  /** Il cliente letto sul foglio entra in anagrafica con quello che si sa già. */
+  app.post('/bollettini/:id/cliente', (c) => {
+    soloUfficio(c);
+    const b = bol.dettaglio(idDa(c), c.get('io')), [indirizzo, ...citta] = b.indirizzo.split(/,\s*/);
+    if (b.cliente_id || !b.cliente_testo) throw new Errore(409, 'Il cliente c’è già.');
+    s.pretendiAperto(b.data);
+    const id = tx(db, () => {
+      const n = db.run('INSERT INTO clienti (nome, indirizzo, citta, telefono, email) VALUES (?,?,?,?,?)', b.cliente_testo, indirizzo ?? '', citta.join(', '), b.telefono, b.email).id;
+      db.run("UPDATE bollettini SET cliente_id = ?, cliente_testo = '' WHERE id = ?", n, b.id);
+      s.annota(c.get('io'), 'creato', 'cliente', n);
+      return n;
+    });
+    return c.json({ id }, 201);
+  });
   app.post('/bollettini/:id/rileggi', (c) => { bol.rileggi(idDa(c), c.get('io')); return c.json({ ok: true }); });
   app.post('/bollettini/:id/riapri', (c) => { soloUfficio(c); bol.riapri(idDa(c), c.get('io')); return c.json({ ok: true }); });
   app.post('/bollettini/:id/annulla', (c) => { bol.annulla(idDa(c), c.get('io')); return c.json({ ok: true }); });
@@ -237,6 +280,7 @@ export function creaApi(p: Piattaforma) {
     if (nome) c.header('Content-Disposition', `attachment; filename="${nome.replace(/[^\w .-]/g, '_')}"`);
     return c.body(dati as unknown as ArrayBuffer);
   };
+  app.get('/modello/logo', async (c) => { const l = await arc.logo(); if (!l) throw new Errore(404, 'Nessun logo.'); return fileRisposta(c, l, 'image/png', undefined, 'private, max-age=31536000, immutable'); });
   app.get('/allegati/:id', async (c) => {
     const a = db.get('SELECT * FROM allegati WHERE id = ?', idDa(c));
     if (!a || !bol.puoVedere(a.bollettino_id, c.get('io'))) throw new Errore(404, 'Foto non trovata.');
@@ -244,12 +288,69 @@ export function creaApi(p: Piattaforma) {
     if (!dati) throw new Errore(404, 'La foto non è più sul server.');
     return fileRisposta(c, dati, a.mime, undefined, 'private, max-age=31536000, immutable');
   });
+  app.delete('/allegati/:id', (c) => { bol.togliFoto(idDa(c), c.get('io')); return c.json({ ok: true }); });
+
+  // ---- il bollettino su carta, e l'email al cliente ----
+
   app.get('/bollettini/:id/pdf', async (c) => {
-    const b = bol.dettaglio(idDa(c), c.get('io'));
-    const f = db.get("SELECT chiave FROM allegati WHERE bollettino_id = ? AND tipo = 'firma'", b.id);
-    const persone = new Map(db.all<{ id: number; nome: string; cognome: string }>('SELECT id, nome, cognome FROM utenti').map((u) => [u.id, nomeCompleto(u)]));
-    return fileRisposta(c, pdfBollettino(b, s.impostazioni(), (id) => persone.get(id) ?? '', f ? await p.file.leggi(f.chiave) : null), 'application/pdf', `Bollettino ${b.numero.replace('/', '-')}.pdf`);
+    const b = bol.dettaglio(idDa(c), c.get('io')), q = c.req.query(), vedi = q.vedi === '1';
+    const dati = await arc.documento(b, { originale: q.tipo === 'originale', foto: q.foto === '1' });
+    if (vedi) c.header('Content-Disposition', 'inline');
+    return fileRisposta(c, dati, 'application/pdf', vedi ? undefined : `${b.nome_file}.pdf`);
   });
+
+  const password = () => { const r = db.get<{ valore: string }>("SELECT valore FROM impostazioni WHERE chiave = 'posta_password'"); return r ? (JSON.parse(r.valore) as string) : ''; };
+  const casella = () => { const x = s.impostazioni().posta; return { server: x.server, porta: x.porta, utente: x.utente, password: password() }; };
+  const postaAttiva = () => !!p.posta && !!s.impostazioni().posta.server;
+  const puoInviare = (c: C) => {
+    if (!eUfficio(c.get('io')) && !s.impostazioni().posta.tecnici) throw new Errore(403, 'Le email ai clienti le manda l’ufficio.');
+    if (!postaAttiva()) throw new Errore(409, eUfficio(c.get('io')) ? 'Prima collega la casella email della ditta, nelle impostazioni.' : 'La casella email della ditta non è ancora collegata: avvisa l’ufficio.');
+    return p.posta!;
+  };
+  const riempi = (t: string, b: { numero: string; data: string | null; cliente: string }) => { const v: Record<string, string> = { numero: b.numero, data: b.data ? dataBreve(b.data) : '', cliente: b.cliente, azienda: s.impostazioni().azienda.nome }; return t.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m); };
+  app.get('/bollettini/:id/email', (c) => {
+    const b = bol.dettaglio(idDa(c), c.get('io')), x = s.impostazioni().posta;
+    const suo = b.cliente_id ? db.get<{ email: string }>('SELECT email FROM clienti WHERE id = ?', b.cliente_id)?.email : '';
+    return c.json({ a: b.email || suo || '', oggetto: riempi(x.oggetto, b), messaggio: riempi(x.messaggio, b), originale: b.origine === 'foto', attiva: postaAttiva() });
+  });
+  app.post('/bollettini/:id/email', async (c) => {
+    const posta = puoInviare(c), io = c.get('io'), b = bol.dettaglio(idDa(c), io), x = s.impostazioni();
+    const d = await corpo(c, z.object({ a: pieno('Scrivi l’email del cliente', 500), oggetto: testo(300), messaggio: testo(8000), originale: z.boolean().default(false), foto: z.boolean().default(false), uuid: z.string().optional() }));
+    const a = d.a.split(/[\s,;]+/).filter(Boolean), uuid = uuidDa(d.uuid);
+    if (a.length > 5 || a.some((y) => !emailValida(y))) throw new Errore(400, 'L’email del cliente non è scritta bene.');
+    if (b.stato !== 'registrato' && b.stato !== 'approvato') throw new Errore(409, 'Prima completa il bollettino, poi si può inviare.');
+    if (uuid && db.get("SELECT 1 FROM invii WHERE client_uuid = ?", uuid)) return c.json({ ok: true });
+    const segna = (errore: string) => { db.run('INSERT INTO invii (bollettino_id, utente_id, destinatario, quando, errore, client_uuid) VALUES (?,?,?,?,?,?)', b.id, io.id, a.join(', '), s.ora(), errore, uuid); s.annota(io, errore ? 'email non partita' : 'inviato al cliente', 'bollettino', b.id, { a, ...(errore ? { errore } : {}) }); };
+    const pdf = await arc.documento(b, { originale: d.originale, foto: d.foto });
+    try {
+      await posta.invia(casella(), { da: { nome: x.azienda.nome, indirizzo: x.posta.mittente || x.posta.utente }, a, oggetto: d.oggetto || riempi(x.posta.oggetto, b), testo: d.messaggio || riempi(x.posta.messaggio, b), allegati: [{ nome: `Bollettino ${b.numero.replace('/', '-')}.pdf`, mime: 'application/pdf', dati: pdf }] });
+    } catch (e) { segna((e as Error).message); throw e; }
+    segna('');
+    // L'indirizzo usato una volta resta sul bollettino, e in anagrafica se lì manca.
+    if (!b.email) db.run('UPDATE bollettini SET email = ? WHERE id = ?', a[0], b.id);
+    if (b.cliente_id) db.run("UPDATE clienti SET email = ? WHERE id = ? AND email = ''", a[0], b.cliente_id);
+    return c.json({ ok: true });
+  });
+
+  // ---- posizione ----
+
+  app.get('/luogo', async (c) => {
+    const lat = Number(c.req.query('lat')), lon = Number(c.req.query('lon'));
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Errore(400, 'Posizione non valida.');
+    const luogo = (await p.luoghi?.via(lat, lon).catch((e) => { console.error('Posizione:', (e as Error).message); return null; })) ?? null;
+    const r: LuogoTrovato = { luogo, clienti: bol.clientiVicini(lat, lon, luogo?.indirizzo ?? '') };
+    return c.json(r);
+  });
+
+  // ---- archivio comune ----
+
+  app.get('/cartelle', (c) => c.json({ cartelle: arc.cartelle(), daArchiviare: eUfficio(c.get('io')) ? arc.daArchiviare() : 0 }));
+  const zCartella = z.object({ nome: pieno('Scrivi il nome della cartella', 80), genitore_id: idO, commessa_id: idO });
+  app.post('/cartelle', async (c) => { soloUfficio(c); return c.json({ id: arc.scriviCartella(c.get('io'), null, await corpo(c, zCartella)) }, 201); });
+  app.put('/cartelle/:id', async (c) => { soloUfficio(c); return c.json({ id: arc.scriviCartella(c.get('io'), idDa(c), await corpo(c, zCartella)) }); });
+  app.delete('/cartelle/:id', (c) => { soloUfficio(c); arc.togliCartella(c.get('io'), idDa(c)); return c.json({ ok: true }); });
+  app.post('/archivio/sposta', async (c) => { soloUfficio(c); const d = await corpo(c, z.object({ ids: z.array(z.number().int()).min(1).max(500), cartella_id: idO })); return c.json({ spostati: arc.sposta(c.get('io'), d.ids, d.cartella_id) }); });
+  app.put('/bollettini/:id/nome', async (c) => { soloUfficio(c); arc.rinomina(c.get('io'), idDa(c), (await corpo(c, z.object({ nome: testo(120) }))).nome); return c.json({ ok: true }); });
 
   // ---- ore senza bollettino ----
 
@@ -514,8 +615,8 @@ export function creaApi(p: Piattaforma) {
     if (!f.length) throw new Errore(400, 'Scegli almeno una foto.');
     if (i.foto.length + f.length > 40) throw new Errore(400, 'Ci sono già troppe foto su questo appuntamento.');
     for (const x of f) {
-      if (db.get('SELECT 1 FROM foto_interventi WHERE intervento_id = ? AND sha256 = ?', i.id, await sha256(x))) continue;
-      const a = await bol.archivia(x);
+      if (db.get('SELECT 1 FROM foto_interventi WHERE intervento_id = ? AND sha256 = ?', i.id, await sha256(x.dati))) continue;
+      const a = await bol.archivia(x.dati);
       db.run('INSERT INTO foto_interventi (intervento_id, utente_id, mime, chiave, sha256, creato_il) VALUES (?,?,?,?,?,?)', i.id, c.get('io').id, a.mime, a.chiave, a.sha, s.ora());
     }
     s.annota(c.get('io'), 'foto aggiunta', 'intervento', i.id);
@@ -554,11 +655,12 @@ export function creaApi(p: Piattaforma) {
   app.get('/utenti', (c) => {
     soloUfficio(c);
     const titolare = c.get('io').ruolo === 'titolare';
-    return c.json(db.all('SELECT * FROM utenti ORDER BY attivo DESC, cognome, nome').map((u) => ({ ...senza(u, titolare ? '' : 'costo_orario'), password_hash: undefined, ha_password: !!u.password_hash, attivo: !!u.attivo, in_mensile: !!u.in_mensile, orario: u.orario ? JSON.parse(u.orario) : null })));
+    const accessi = new Map(db.all<{ id: number; n: number; ultimo: string | null }>('SELECT utente_id AS id, count(*) n, max(coalesce(ultimo, creata)) AS ultimo FROM sessioni WHERE scade > ? GROUP BY utente_id', s.ora()).map((x) => [x.id, x])), inviti = new Map(db.all<{ id: number; scade: string }>('SELECT utente_id AS id, max(scade) AS scade FROM inviti WHERE scade > ? GROUP BY utente_id', s.ora()).map((x) => [x.id, x.scade]));
+    return c.json(db.all('SELECT * FROM utenti ORDER BY attivo DESC, cognome, nome').map((u) => ({ ultimo_accesso: accessi.get(u.id)?.ultimo ?? null, dispositivi: accessi.get(u.id)?.n ?? 0, invito_scade: inviti.get(u.id) ?? null, ...senza(u, titolare ? '' : 'costo_orario'), password_hash: undefined, ha_password: !!u.password_hash, attivo: !!u.attivo, in_mensile: !!u.in_mensile, orario: u.orario ? JSON.parse(u.orario) : null })));
   });
   const scriviUtente = async (c: C, id: number | null) => {
     soloUfficio(c);
-    const io = c.get('io'), { costo_orario, ...d } = await corpo(c, zUtente);
+    const io = c.get('io'), { costo_orario, password: scelta, ...d } = await corpo(c, zUtente);
     const prima = id ? db.get('SELECT * FROM utenti WHERE id = ?', id) : null;
     if (id && !prima) throw new Errore(404, 'Persona non trovata.');
     if (io.ruolo !== 'titolare' && (d.ruolo === 'titolare' || prima?.ruolo === 'titolare')) throw new Errore(403, 'Solo il titolare può gestire i titolari.');
@@ -566,15 +668,46 @@ export function creaApi(p: Piattaforma) {
     if (db.get('SELECT 1 FROM utenti WHERE username = ? AND id <> ?', d.username, id ?? 0)) throw new Errore(409, `Il nome utente “${d.username}” è già usato.`);
     const v: Record<string, any> = { ...d, orario: d.orario ? JSON.stringify(d.orario) : null };
     if (io.ruolo === 'titolare' && costo_orario !== undefined) v.costo_orario = costo_orario;
+    if (!id && scelta) v.password_hash = await p.password.cifra(scelta);
     const campi = Object.keys(v), valori = campi.map((k) => bool(v[k]));
     if (id) db.run(`UPDATE utenti SET ${campi.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...valori, id);
     else id = db.run(`INSERT INTO utenti (${campi.join(', ')}, creato_il) VALUES (${campi.map(() => '?').join(', ')}, ?)`, ...valori, s.ora()).id;
     if (!d.attivo) { db.run('DELETE FROM sessioni WHERE utente_id = ?', id); db.run('DELETE FROM inviti WHERE utente_id = ?', id); }
-    s.annota(io, prima ? 'modificato' : 'creato', 'utente', id, senza({ ...v }, 'costo_orario'));
+    s.annota(io, prima ? 'modificato' : 'creato', 'utente', id, senza({ ...v }, 'costo_orario', 'password_hash'));
     return c.json({ id }, prima ? 200 : 201);
   };
   app.post('/utenti', (c) => scriviUtente(c, null));
   app.put('/utenti/:id', (c) => scriviUtente(c, idDa(c)));
+  const persona = (c: C) => {
+    soloUfficio(c);
+    const u = db.get('SELECT * FROM utenti WHERE id = ?', idDa(c));
+    if (!u) throw new Errore(404, 'Persona non trovata.');
+    if (u.ruolo === 'titolare' && c.get('io').ruolo !== 'titolare') throw new Errore(403, 'Solo il titolare può gestire i titolari.');
+    return u;
+  };
+  /** Password data dall'ufficio: chi era entrato con quella vecchia deve rientrare. */
+  app.post('/utenti/:id/password', async (c) => {
+    const u = persona(c), { password: nuova } = await corpo(c, z.object({ password: zPassword }));
+    db.run('UPDATE utenti SET password_hash = ? WHERE id = ?', await p.password.cifra(nuova), u.id);
+    db.run('DELETE FROM sessioni WHERE utente_id = ? AND token_hash <> ?', u.id, c.get('sessione') ?? '');
+    db.run('DELETE FROM inviti WHERE utente_id = ?', u.id);
+    s.annota(c.get('io'), 'password data dall’ufficio', 'utente', u.id);
+    return c.json({ ok: true });
+  });
+  // Da dove è entrata una persona, e la possibilità di scollegare un telefono perso.
+  app.get('/utenti/:id/accessi', (c) => {
+    const u = persona(c), qui = c.get('sessione');
+    return c.json(db.all('SELECT token_hash, dispositivo, creata, ultimo FROM sessioni WHERE utente_id = ? AND scade > ? ORDER BY coalesce(ultimo, creata) DESC', u.id, s.ora()).map((x): Accesso => ({ id: x.token_hash.slice(0, 16), dispositivo: x.dispositivo || 'Dispositivo', creata: x.creata, ultimo: x.ultimo, questo: x.token_hash === qui })));
+  });
+  app.delete('/utenti/:id/accessi/:accesso', (c) => {
+    const u = persona(c), a = c.req.param('accesso');
+    if (!/^[0-9a-f]{16}$/.test(a)) throw new Errore(400, 'Indirizzo non valido.');
+    const x = db.get('SELECT dispositivo FROM sessioni WHERE utente_id = ? AND substr(token_hash, 1, 16) = ?', u.id, a);
+    if (!x) throw new Errore(404, 'Questo dispositivo è già scollegato.');
+    db.run('DELETE FROM sessioni WHERE utente_id = ? AND substr(token_hash, 1, 16) = ?', u.id, a);
+    s.annota(c.get('io'), 'dispositivo scollegato', 'utente', u.id, { dispositivo: x.dispositivo });
+    return c.json({ ok: true });
+  });
   app.post('/utenti/:id/invito', async (c) => {
     soloUfficio(c);
     const id = idDa(c), u = db.get('SELECT * FROM utenti WHERE id = ? AND attivo = 1', id);
@@ -655,7 +788,37 @@ export function creaApi(p: Piattaforma) {
   app.put('/impostazioni', async (c) => {
     soloTitolare(c);
     const d = await corpo(c, zImpostazioni), prima = s.impostazioni();
-    tx(db, () => { for (const [k, v] of Object.entries(d)) s.scriviImpostazione(k, v); s.annota(c.get('io'), 'modificate', 'impostazioni', null, { prima, dopo: d }); });
+    tx(db, () => { for (const [k, v] of Object.entries(d)) if (v) s.scriviImpostazione(k, k === 'posta' ? { ...prima.posta, ...v } : v); s.annota(c.get('io'), 'modificate', 'impostazioni', null, { prima, dopo: d }); });
+    return c.json({ ok: true });
+  });
+  // Il bollettino di carta dell'azienda: lo legge il browser (scritte e logo) e il server tiene il foglio.
+  app.put('/impostazioni/modello', async (c) => {
+    soloTitolare(c);
+    const f = await c.req.parseBody().catch(() => { throw new Errore(400, 'Il file non è arrivato intero: riprova.'); });
+    if (!(f.foglio instanceof Blob)) throw new Errore(400, 'Scegli il PDF del bollettino.');
+    const foglio = new Uint8Array(await f.foglio.arrayBuffer()), logo = f.logo instanceof Blob ? new Uint8Array(await f.logo.arrayBuffer()) : null;
+    await controllaModello(foglio);
+    await arc.salvaModello(c.get('io'), foglio, logo, z.array(z.string().trim().max(120)).max(6).catch([]).parse(json(f.righe)));
+    return c.json({ ok: true });
+  });
+  app.delete('/impostazioni/modello', (c) => { soloTitolare(c); arc.togliModello(c.get('io')); return c.json({ ok: true }); });
+  app.put('/impostazioni/posta', async (c) => {
+    soloTitolare(c);
+    if (!p.posta) throw new Errore(404, 'Qui la posta non si può collegare.');
+    const d = await corpo(c, z.object({ server: testo(200), porta: z.number().int().min(1).max(65535).default(465), utente: testo(200), mittente: testo(200), password: z.string().max(300).default('') })), prima = s.impostazioni().posta;
+    const { password: nuova, ...resto } = d, segreto = nuova || password();
+    if (d.server) {
+      if (!d.utente || !segreto) throw new Errore(400, 'Scrivi l’indirizzo della casella e la sua password.');
+      if (!emailValida(d.mittente || d.utente)) throw new Errore(400, 'Scrivi l’indirizzo email da cui partono i messaggi.');
+      // Una password già salvata non si manda a un server diverso da quello per cui è stata scritta.
+      if (!nuova && (d.server !== prima.server || d.utente !== prima.utente)) throw new Errore(400, 'Hai cambiato casella: scrivi di nuovo la password.');
+      await p.posta.prova({ ...resto, password: segreto });
+    }
+    tx(db, () => {
+      s.scriviImpostazione('posta', { ...prima, ...resto });
+      if (d.server) s.scriviImpostazione('posta_password', segreto); else db.run("DELETE FROM impostazioni WHERE chiave = 'posta_password'");
+      s.annota(c.get('io'), d.server ? 'casella email collegata' : 'casella email tolta', 'impostazioni', null, { server: d.server, utente: d.utente });
+    });
     return c.json({ ok: true });
   });
   app.put('/impostazioni/chiave-ai', async (c) => {
@@ -676,6 +839,7 @@ export function creaApi(p: Piattaforma) {
 
   const collegamento = () => { if (!p.collegamento) throw new Errore(404, 'Il collegamento dei telefoni si gestisce dal programma sul PC dell’ufficio.'); return p.collegamento; };
   const copie = () => { if (!p.copie) throw new Errore(404, 'Le copie si gestiscono dal programma sul PC dell’ufficio.'); return p.copie; };
+  const archivio = () => { if (!p.archivio) throw new Errore(404, 'La cartella del PC si sceglie dal programma sul PC dell’ufficio.'); return p.archivio; };
   // La cartella delle copie è sul disco del PC: da un telefono non si sceglie.
   const soloQui = (c: C) => { soloTitolare(c); if (c.env?.fuori) throw new Errore(403, 'Si cambia solo dal PC dell’ufficio.'); };
   app.get('/telefoni', (c) => { soloUfficio(c); return c.json({ ...collegamento().stato(), app: !!p.app }); });
@@ -688,6 +852,14 @@ export function creaApi(p: Piattaforma) {
     return c.json({ ok: true });
   });
   app.post('/telefoni/spegni', (c) => { soloQui(c); collegamento().spegni(); s.annota(c.get('io'), 'spento', 'collegamento', null); return c.json({ ok: true }); });
+  app.get('/archivio/cartella', (c) => { soloUfficio(c); return c.json({ ...archivio().stato(), documenti: arc.quanti() }); });
+  app.put('/archivio/cartella', async (c) => {
+    soloQui(c);
+    const { cartella } = await corpo(c, z.object({ cartella: z.string().trim().max(500) }));
+    archivio().scegli(cartella);
+    s.annota(c.get('io'), cartella ? 'cartella del PC scelta' : 'cartella del PC tolta', 'archivio', null, cartella ? { cartella } : undefined);
+    return c.json({ ok: true });
+  });
   app.get('/copie', (c) => { soloTitolare(c); return c.json(copie().stato()); });
   app.put('/copie', async (c) => {
     soloQui(c);
@@ -701,9 +873,9 @@ export function creaApi(p: Piattaforma) {
   app.get('/registro', (c) => {
     soloUfficio(c);
     const q = c.req.query(), id = numeri(q.id);
-    const righe = q.oggetto && id ? db.all('SELECT * FROM registro WHERE oggetto = ? AND oggetto_id = ? ORDER BY id DESC LIMIT 200', q.oggetto, id) : db.all('SELECT * FROM registro WHERE id < ? ORDER BY id DESC LIMIT 100', numeri(q.prima) ?? Number.MAX_SAFE_INTEGER);
+    const righe = numeri(q.utente) ? db.all('SELECT * FROM registro WHERE utente_id = ? AND id < ? ORDER BY id DESC LIMIT 100', numeri(q.utente)!, numeri(q.prima) ?? Number.MAX_SAFE_INTEGER) : q.oggetto && id ? db.all('SELECT * FROM registro WHERE oggetto = ? AND oggetto_id = ? ORDER BY id DESC LIMIT 200', q.oggetto, id) : db.all('SELECT * FROM registro WHERE id < ? ORDER BY id DESC LIMIT 100', numeri(q.prima) ?? Number.MAX_SAFE_INTEGER);
     return c.json(righe.map((r) => ({ ...r, dettagli: r.dettagli ? JSON.parse(r.dettagli) : null })));
   });
 
-  return { app, bollettini: bol, mensili: men, servizi: s };
+  return { app, bollettini: bol, mensili: men, servizi: s, archivio: arc };
 }
