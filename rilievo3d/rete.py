@@ -24,8 +24,10 @@ $tutti = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | 
 $uscite = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | ForEach-Object { $_.ifIndex })
 $schede = @(Get-NetAdapter QUALI -ErrorAction SilentlyContinue | ForEach-Object {
   $i = $_.ifIndex
+  $ip = Get-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -ErrorAction SilentlyContinue
+  if (-not $ip) { return }
   [pscustomobject]@{ indice = $i; nome = $_.Name; cavo = ($_.MediaType -eq '802.3'); attiva = ($_.Status -eq 'Up'); internet = ($uscite -contains $i)
-    automatico = ((Get-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -ErrorAction SilentlyContinue).Dhcp -eq 1)
+    automatico = ("$($ip.Dhcp)" -eq 'Enabled')
     indirizzi = @($tutti | Where-Object { $_.ifIndex -eq $i } | ForEach-Object { $_.IPAddress }) } })
 ConvertTo-Json -InputObject $schede -Depth 4 -Compress
 """
@@ -48,19 +50,21 @@ def situazione(elenco: list[dict]) -> tuple[str, dict | None]:
     return ("da_impostare", libere[0]) if libere else ("staccata", None)
 
 
-def comandi(scheda: dict, elenco: list[dict]) -> list[list[str]]:
+def comandi(scheda: dict, elenco: list[dict], convive=True) -> list[list[str]]:
     """I comandi di Windows che preparano la presa. Se un'altra rete usa gli stessi numeri si tocca solo l'indirizzo dello scanner.
 
-    `dhcpstaticipcoexistence` lascia alla presa l'indirizzo automatico, `skipassource` evita che altri programmi usino quello nuovo.
+    `dhcpstaticipcoexistence` lascia alla presa l'indirizzo automatico (vale subito solo se non si indica `store`),
+    `skipassource` evita che altri programmi usino quello nuovo. Se la presa non accetta la convivenza l'indirizzo
+    dura fino al riavvio: così non le si toglie mai quello automatico.
     """
     i = str(int(scheda["indice"]))
     doppia = any(a.startswith(RETE) for s in elenco if s["indice"] != scheda["indice"] for a in s["indirizzi"])
     c = [
-        ["interface", "ipv4", "set", "interface", f"interface={i}", "dhcpstaticipcoexistence=enabled", "store=persistent"],
-        ["interface", "ipv4", "add", "address", f"name={i}", f"address={IP_COMPUTER}", "mask=" + ("255.255.255.255" if doppia else "255.255.255.0"), "skipassource=true", "store=persistent"],
+        ["interface", "ipv4", "set", "interface", f"interface={i}", "dhcpstaticipcoexistence=enabled"],
+        ["interface", "ipv4", "add", "address", f"name={i}", f"address={IP_COMPUTER}", "mask=" + ("255.255.255.255" if doppia else "255.255.255.0"), "skipassource=true", *([] if convive else ["store=active"])],
     ]
     if doppia:
-        c.append(["interface", "ipv4", "add", "route", f"prefix={IP_SENSORE}/32", f"interface={i}", "store=persistent"])
+        c.append(["interface", "ipv4", "add", "route", f"prefix={IP_SENSORE}/32", f"interface={i}", *([] if convive else ["store=active"])])
     return c
 
 
@@ -74,8 +78,14 @@ def imposta(indice: int) -> int:
     scheda = next((s for s in elenco if s["indice"] == indice), None)
     if scheda is None:
         return 2
-    fatti = [subprocess.run(["netsh.exe", *c], capture_output=True, creationflags=NASCOSTO).returncode for c in comandi(scheda, elenco)]
-    if any(fatti[1:]):  # il primo comando manca nei Windows 10 più vecchi: l'indirizzo si mette lo stesso
+
+    def netsh(c):
+        r = subprocess.run(["netsh.exe", *c], capture_output=True, stdin=subprocess.DEVNULL, creationflags=NASCOSTO)
+        print("netsh", *c, "->", r.returncode, r.stdout.decode("oem" if sys.platform == "win32" else "utf-8", "replace").strip())
+        return r.returncode == 0
+
+    convive = netsh(comandi(scheda, elenco)[0]) or not scheda.get("automatico")
+    if not all([netsh(c) for c in comandi(scheda, elenco, convive)[1:]]):
         return 3
     m = _memoria()
     m.parent.mkdir(parents=True, exist_ok=True)
@@ -92,8 +102,8 @@ def togli() -> int:
     except (OSError, ValueError, KeyError):
         return 0
     for c in (["delete", "route", f"prefix={IP_SENSORE}/32", f"interface={i}"], ["delete", "address", f"name={i}", f"address={IP_COMPUTER}"]):
-        subprocess.run(["netsh.exe", "interface", "ipv4", *c, "store=persistent"], capture_output=True, creationflags=NASCOSTO)
-        subprocess.run(["netsh.exe", "interface", "ipv4", *c, "store=active"], capture_output=True, creationflags=NASCOSTO)
+        for dove in ([], ["store=persistent"]):  # il secondo serve se la presa in quel momento è staccata
+            subprocess.run(["netsh.exe", "interface", "ipv4", *c, *dove], capture_output=True, stdin=subprocess.DEVNULL, creationflags=NASCOSTO)
     if prima.get("automatico") and any(s["indice"] == int(i) and not s["automatico"] for s in schede(tutte=True)):
         subprocess.run(["netsh.exe", "interface", "ipv4", "set", "address", f"name={i}", "source=dhcp"], capture_output=True, creationflags=NASCOSTO)
     m.unlink(missing_ok=True)

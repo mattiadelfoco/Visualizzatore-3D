@@ -98,7 +98,7 @@ def scheda_finta():
 
 
 def situazione(i):
-    return ps(f"(Get-NetIPAddress -InterfaceIndex {i} -AddressFamily IPv4 | ForEach-Object {{ $_.IPAddress + '/' + $_.PrefixLength }}) -join ' '; 'automatico: ' + (Get-NetIPInterface -InterfaceIndex {i} -AddressFamily IPv4).Dhcp").split("\n")
+    return ps(f"(Get-NetIPAddress -InterfaceIndex {i} -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object {{ $_.IPAddress + '/' + $_.PrefixLength }}) -join ' '; 'automatico: ' + (Get-NetIPInterface -InterfaceIndex {i} -AddressFamily IPv4).Dhcp").split("\n")
 
 
 t = time.time()
@@ -121,6 +121,8 @@ time.sleep(4)
 print(ps("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; "
          "$g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $i.Save('schermo.png'); \"$($b.Width)x$($b.Height)\""))  # fmt: skip
 
+# La schermata finisce nel registro della prova, in piccolo.
+subprocess.run([PY, "-I", "-c", "import base64, io; from PIL import Image; b = io.BytesIO(); Image.open('schermo.png').convert('RGB').save(b, 'JPEG', quality=45); print('SCHERMO', base64.b64encode(b.getvalue()).decode())"], check=False)
 i = chiama("/api/progetti", {"nome": "Prova installatore"})["id"]
 chiama("/api/scanner", {"prova": 3})
 for g in (0, 90, 180, 270):
@@ -150,7 +152,7 @@ passo(5, f"file creati: {[(f['file'], f['dimensione']) for f in fatti]}")
 
 chiama("/api/scanner", {})
 time.sleep(6)
-passo(6, f"senza cavo dice: {chiama('/api/scanner')['messaggio']}")
+passo(6, f"senza scanner dice: {chiama('/api/scanner')['messaggio']}")
 chiama("/api/scanner", {"azione": "scollega"})
 print("    prese viste dal programma:", subprocess.run([PY, "-I", "-c", "from rilievo3d import rete; e = rete.schede(); print(e, rete.situazione(e)[0])"], capture_output=True, text=True, timeout=90).stdout.strip())
 prima = scheda_finta()

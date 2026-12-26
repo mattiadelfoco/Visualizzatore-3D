@@ -8,10 +8,10 @@ import traceback
 from pathlib import Path
 
 
-def _registro() -> Path:
+def _registro(nome="registro") -> Path:
     d = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "Rilievo3D"
     d.mkdir(parents=True, exist_ok=True)
-    return d / "registro.txt"
+    return d / f"{nome}.txt"
 
 
 def _mostra_errore(testo: str) -> None:
@@ -31,11 +31,11 @@ def main() -> None:
     a.add_argument("--cartella", type=Path, help="dove tenere i progetti (predefinita: Rilievo3D nella cartella utente)")
     a.add_argument("--prepara-rete", type=int, metavar="PRESA", help=argparse.SUPPRESS)
     a.add_argument("--togli-rete", action="store_true", help=argparse.SUPPRESS)
-    senza_finestra = sys.stdout is None  # pythonw: ciò che verrebbe scritto a schermo va nel registro
-    if senza_finestra:
-        sys.stdout = sys.stderr = open(_registro(), "w", encoding="utf-8", buffering=1)
-    x = a.parse_args()
-    if x.prepara_rete is not None or x.togli_rete:
+    senza_finestra, x = sys.stdout is None, a.parse_args()
+    per_la_rete = x.prepara_rete is not None or x.togli_rete
+    if senza_finestra:  # pythonw: ciò che verrebbe scritto a schermo va nel registro
+        sys.stdout = sys.stderr = open(_registro("registro-rete" if per_la_rete else "registro"), "w", encoding="utf-8", buffering=1)
+    if per_la_rete:
         from . import rete
 
         sys.exit(rete.togli() if x.togli_rete else rete.imposta(x.prepara_rete))

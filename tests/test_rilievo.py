@@ -365,6 +365,9 @@ def test_presa_giusta_per_lo_scanner():
     stretti, larghi = rete.comandi(sola, [wifi, sola]), rete.comandi(sola, [casa, sola])
     assert "mask=255.255.255.255" in stretti[1] and "prefix=192.168.1.62/32" in stretti[2]
     assert "mask=255.255.255.0" in larghi[1] and len(larghi) == 2
+    # Con `store` la convivenza varrebbe solo dal riavvio e la presa perderebbe l'indirizzo automatico.
+    assert not any("store" in x for c in larghi for x in c)
+    assert rete.comandi(sola, [casa, sola], convive=False)[1][-1] == "store=active"
 
 
 def test_chiusa_la_finestra_si_chiude_il_programma(tmp_path):
