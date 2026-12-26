@@ -22,17 +22,18 @@ _ELENCO = r"""
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $tutti = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object ifIndex, IPAddress)
 $uscite = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | ForEach-Object { $_.ifIndex })
-$schede = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | ForEach-Object {
+$schede = @(Get-NetAdapter QUALI -ErrorAction SilentlyContinue | ForEach-Object {
   $i = $_.ifIndex
   [pscustomobject]@{ indice = $i; nome = $_.Name; cavo = ($_.MediaType -eq '802.3'); attiva = ($_.Status -eq 'Up'); internet = ($uscite -contains $i)
+    automatico = ((Get-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -ErrorAction SilentlyContinue).Dhcp -eq 1)
     indirizzi = @($tutti | Where-Object { $_.ifIndex -eq $i } | ForEach-Object { $_.IPAddress }) } })
 ConvertTo-Json -InputObject $schede -Depth 4 -Compress
 """
 
 
-def schede() -> list[dict]:
-    """Le prese di rete vere del computer (cavo e Wi-Fi), con gli indirizzi che hanno adesso."""
-    r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-Command", _ELENCO], capture_output=True, stdin=subprocess.DEVNULL, timeout=40, creationflags=NASCOSTO)
+def schede(tutte=False) -> list[dict]:
+    """Le prese di rete vere del computer (cavo e Wi-Fi), con gli indirizzi che hanno adesso. `tutte` aggiunge quelle virtuali."""
+    r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-Command", _ELENCO.replace("QUALI", "" if tutte else "-Physical")], capture_output=True, stdin=subprocess.DEVNULL, timeout=40, creationflags=NASCOSTO)
     return json.loads(r.stdout.decode("utf-8", "replace").strip() or "[]")
 
 
@@ -48,12 +49,15 @@ def situazione(elenco: list[dict]) -> tuple[str, dict | None]:
 
 
 def comandi(scheda: dict, elenco: list[dict]) -> list[list[str]]:
-    """I comandi di Windows che preparano la presa. Se un'altra rete usa gli stessi numeri si tocca solo l'indirizzo dello scanner."""
+    """I comandi di Windows che preparano la presa. Se un'altra rete usa gli stessi numeri si tocca solo l'indirizzo dello scanner.
+
+    `dhcpstaticipcoexistence` lascia alla presa l'indirizzo automatico, `skipassource` evita che altri programmi usino quello nuovo.
+    """
     i = str(int(scheda["indice"]))
     doppia = any(a.startswith(RETE) for s in elenco if s["indice"] != scheda["indice"] for a in s["indirizzi"])
     c = [
         ["interface", "ipv4", "set", "interface", f"interface={i}", "dhcpstaticipcoexistence=enabled", "store=persistent"],
-        ["interface", "ipv4", "add", "address", f"name={i}", f"address={IP_COMPUTER}", "mask=" + ("255.255.255.255" if doppia else "255.255.255.0"), "store=persistent"],
+        ["interface", "ipv4", "add", "address", f"name={i}", f"address={IP_COMPUTER}", "mask=" + ("255.255.255.255" if doppia else "255.255.255.0"), "skipassource=true", "store=persistent"],
     ]
     if doppia:
         c.append(["interface", "ipv4", "add", "route", f"prefix={IP_SENSORE}/32", f"interface={i}", "store=persistent"])
@@ -64,10 +68,10 @@ def _memoria() -> Path:
     return Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Rilievo3D" / "rete.json"
 
 
-def imposta(indice: int | None = None) -> int:
+def imposta(indice: int) -> int:
     """Da eseguire con i permessi di amministratore. 0 se la presa ha l'indirizzo giusto."""
-    elenco = schede()
-    scheda = next((s for s in elenco if s["indice"] == indice), None) if indice is not None else situazione(elenco)[1]
+    elenco = schede(tutte=True)
+    scheda = next((s for s in elenco if s["indice"] == indice), None)
     if scheda is None:
         return 2
     fatti = [subprocess.run(["netsh.exe", *c], capture_output=True, creationflags=NASCOSTO).returncode for c in comandi(scheda, elenco)]
@@ -75,7 +79,7 @@ def imposta(indice: int | None = None) -> int:
         return 3
     m = _memoria()
     m.parent.mkdir(parents=True, exist_ok=True)
-    m.write_text(json.dumps({"indice": scheda["indice"]}), encoding="utf-8")
+    m.write_text(json.dumps({"indice": scheda["indice"], "automatico": bool(scheda.get("automatico"))}), encoding="utf-8")
     return 0
 
 
@@ -83,12 +87,15 @@ def togli() -> int:
     """Toglie solo ciò che è stato aggiunto da `imposta`: serve alla disinstallazione."""
     m = _memoria()
     try:
-        i = str(int(json.loads(m.read_text(encoding="utf-8"))["indice"]))
+        prima = json.loads(m.read_text(encoding="utf-8"))
+        i = str(int(prima["indice"]))
     except (OSError, ValueError, KeyError):
         return 0
     for c in (["delete", "route", f"prefix={IP_SENSORE}/32", f"interface={i}"], ["delete", "address", f"name={i}", f"address={IP_COMPUTER}"]):
         subprocess.run(["netsh.exe", "interface", "ipv4", *c, "store=persistent"], capture_output=True, creationflags=NASCOSTO)
         subprocess.run(["netsh.exe", "interface", "ipv4", *c, "store=active"], capture_output=True, creationflags=NASCOSTO)
+    if prima.get("automatico") and any(s["indice"] == int(i) and not s["automatico"] for s in schede(tutte=True)):
+        subprocess.run(["netsh.exe", "interface", "ipv4", "set", "address", f"name={i}", "source=dhcp"], capture_output=True, creationflags=NASCOSTO)
     m.unlink(missing_ok=True)
     return 0
 

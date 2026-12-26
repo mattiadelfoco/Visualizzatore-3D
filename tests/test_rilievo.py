@@ -387,3 +387,23 @@ def test_chiusa_la_finestra_si_chiude_il_programma(tmp_path):
     app.archivio.al_lavoro = lambda: False
     filo.join(2)
     assert spento
+
+
+def test_si_parla_dalla_presa_dello_scanner(monkeypatch):
+    """L'indirizzo compare dopo l'avvio, quando si attacca il cavo, e sparisce se lo si stacca: l'ascolto deve seguirlo."""
+    from rilievo3d import unitree_l2 as l2
+
+    monkeypatch.setattr(l2, "IP_COMPUTER", "127.0.0.2")
+    cavo = [False]
+    monkeypatch.setattr(l2, "_ha_indirizzo", lambda: cavo[0])
+    lidar = l2.Lidar(porta=6399, sensore=("127.0.0.1", 6398))
+    lidar.apri()
+    try:
+        for attaccato, voluto in ((False, "0.0.0.0"), (True, "127.0.0.2"), (False, "0.0.0.0"), (True, "127.0.0.2")):
+            cavo[0] = attaccato
+            fine = time.time() + 4
+            while lidar._da != voluto and time.time() < fine:
+                time.sleep(0.05)
+            assert lidar._da == voluto and lidar._presa.getsockname() == (voluto, 6399)
+    finally:
+        lidar.chiudi()

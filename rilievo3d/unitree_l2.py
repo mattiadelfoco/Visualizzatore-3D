@@ -107,6 +107,7 @@ class Lidar:
     _recenti: list = field(default_factory=list)  # (istante, punti ricevuti)
     _imu: list = field(default_factory=list)
     _raccolta: list | None = None
+    _da: str = ""
     _ultimo: float = 0.0
     _sporco: float = 0.0
     _filo: threading.Thread | None = None
@@ -115,17 +116,35 @@ class Lidar:
     def apri(self) -> None:
         if self._vivo:
             return
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
-        s.settimeout(0.3)
         try:
-            s.bind(("0.0.0.0", self.porta))
+            self._presa = self._nuova_presa("0.0.0.0")
         except OSError as e:
-            s.close()
             raise ErroreRilievo(f"La porta {self.porta} è già usata da un altro programma. Chiudi Unilidar 2 o altre finestre di Rilievo3D e riprova.") from e
-        self._presa, self._vivo = s, True
+        self._vivo = True
         self._filo = threading.Thread(target=self._ascolta, daemon=True)
         self._filo.start()
+
+    def _nuova_presa(self, indirizzo: str) -> socket.socket:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
+            s.settimeout(0.3)
+            s.bind((indirizzo, self.porta))
+        except OSError:
+            s.close()
+            raise
+        self._da = indirizzo
+        return s
+
+    def _segui_cavo(self) -> None:
+        """Appena la presa di rete ha l'indirizzo dello scanner si parla da quello; se si stacca il cavo si torna in ascolto ovunque."""
+        voluto = IP_COMPUTER if _ha_indirizzo() else "0.0.0.0"
+        if voluto != self._da:
+            self._presa.close()
+            try:
+                self._presa = self._nuova_presa(voluto)
+            except OSError:
+                self._presa = self._nuova_presa("0.0.0.0")
 
     def _motore(self, acceso: bool) -> None:
         try:
@@ -148,6 +167,10 @@ class Lidar:
         while self._vivo:
             ora = time.monotonic()
             if self.comanda and ora - self._ultimo > 1.0 and ora - chiesto > 1.0:  # finché tace gli si chiede di partire
+                try:
+                    self._segui_cavo()
+                except OSError:  # la porta è occupata per un attimo: si riprova al giro dopo
+                    pass
                 self._motore(True)
                 chiesto = ora
             try:

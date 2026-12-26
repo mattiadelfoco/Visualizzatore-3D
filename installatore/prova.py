@@ -71,6 +71,36 @@ def passo(n, testo):
     print(f"[{n}] {testo}", flush=True)
 
 
+def scheda_finta():
+    """Aggiunge la scheda di rete di prova che c'è in ogni Windows. Quella vera tiene collegata la macchina: non si tocca."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Guid(ctypes.Structure):
+        _fields_ = [("a", w.DWORD), ("b", w.WORD), ("c", w.WORD), ("d", ctypes.c_ubyte * 8)]
+
+    class Dati(ctypes.Structure):
+        _fields_ = [("cbSize", w.DWORD), ("guid", Guid), ("istanza", w.DWORD), ("riservato", ctypes.c_void_p)]
+
+    s, n = ctypes.WinDLL("setupapi", use_last_error=True), ctypes.WinDLL("newdev", use_last_error=True)
+    s.SetupDiCreateDeviceInfoList.restype = w.HANDLE
+    rete = Guid(0x4D36E972, 0xE325, 0x11CE, (ctypes.c_ubyte * 8)(0xBF, 0xC1, 0x08, 0x00, 0x2B, 0xE1, 0x03, 0x18))
+    h, d, nome, riavvio = w.HANDLE(s.SetupDiCreateDeviceInfoList(ctypes.byref(rete), None)), Dati(cbSize=ctypes.sizeof(Dati)), ctypes.create_unicode_buffer("*MSLOOP\0"), w.BOOL()
+    for bene in (
+        lambda: s.SetupDiCreateDeviceInfoW(h, "Net", ctypes.byref(rete), None, None, 1, ctypes.byref(d)),
+        lambda: s.SetupDiSetDeviceRegistryPropertyW(h, ctypes.byref(d), 1, nome, ctypes.sizeof(nome)),
+        lambda: s.SetupDiCallClassInstaller(0x19, h, ctypes.byref(d)),
+        lambda: n.UpdateDriverForPlugAndPlayDevicesW(None, "*MSLOOP", os.environ["WINDIR"] + r"\INF\netloop.inf", 0, ctypes.byref(riavvio)),
+    ):
+        if not bene():
+            raise ctypes.WinError(ctypes.get_last_error())
+    return aspetta(lambda: ps("(Get-NetAdapter | Where-Object { $_.InterfaceDescription -like '*KM-TEST*' }).ifIndex"), 40, "manca la scheda di prova")
+
+
+def situazione(i):
+    return ps(f"(Get-NetIPAddress -InterfaceIndex {i} -AddressFamily IPv4 | ForEach-Object {{ $_.IPAddress + '/' + $_.PrefixLength }}) -join ' '; 'automatico: ' + (Get-NetIPInterface -InterfaceIndex {i} -AddressFamily IPv4).Dhcp").split("\n")
+
+
 t = time.time()
 try:
     subprocess.run([sys.argv[1], "/S"], check=True, timeout=240)
@@ -118,15 +148,17 @@ dwg = [Path(f["percorso"]) for f in fatti if f.get("percorso", "").endswith(".dw
 assert len(dwg) == 2 and all(d.read_bytes()[:6] == b"AC1015" for d in dwg), fatti
 passo(5, f"file creati: {[(f['file'], f['dimensione']) for f in fatti]}")
 
-prima = ps("$r = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Select -First 1; $r.ifIndex")
 chiama("/api/scanner", {})
 time.sleep(6)
 passo(6, f"senza cavo dice: {chiama('/api/scanner')['messaggio']}")
 chiama("/api/scanner", {"azione": "scollega"})
-esito = subprocess.run([PY, "-I", "-m", "rilievo3d", "--prepara-rete", prima]).returncode
-stato = ps(f"(Get-NetIPAddress -InterfaceIndex {prima} -AddressFamily IPv4).IPAddress -join ','; (Get-NetIPInterface -InterfaceIndex {prima} -AddressFamily IPv4).Dhcp")
-passo(7, f"rete preparata (esito {esito}): {stato.split()}; Internet funziona ancora: {urllib.request.urlopen('https://api.nuget.org/v3/index.json', timeout=30).status == 200}")
-assert esito == 0 and "192.168.1.2" in stato
+print("    prese viste dal programma:", subprocess.run([PY, "-I", "-c", "from rilievo3d import rete; e = rete.schede(); print(e, rete.situazione(e)[0])"], capture_output=True, text=True, timeout=90).stdout.strip())
+prima = scheda_finta()
+print("    scheda di prova, prima:", situazione(prima), flush=True)
+esito = subprocess.run([PY, "-I", "-m", "rilievo3d", "--prepara-rete", prima], timeout=120).returncode
+stato = situazione(prima)
+passo(7, f"rete preparata (esito {esito}): {stato}")
+assert esito == 0 and "192.168.1.2/24" in stato[0] and "Enabled" in stato[1]
 subprocess.run(["netsh", "interface", "ipv4", "add", "address", f"name={prima}", "address=192.168.1.62", "mask=255.255.255.255", "store=active"], check=True)
 time.sleep(4)
 finto = subprocess.Popen([PY, "-I", "-c", SCANNER], stdout=open("scanner.txt", "w"), stderr=subprocess.STDOUT)
@@ -145,7 +177,7 @@ aspetta(lambda: not acceso(), 40, "chiusa la finestra il programma resta acceso"
 passo(9, "chiusa la finestra si è chiuso anche il programma")
 
 subprocess.run([CASA / "Disinstalla.exe", "/S", f"_?={CASA}"], check=True)
-resta = ps(f"(Get-NetIPAddress -InterfaceIndex {prima} -AddressFamily IPv4).IPAddress -join ','")
-assert not PY.exists() and not collegamento.exists() and "192.168.1.2," not in resta + ",", resta
+resta = situazione(prima)
+assert not PY.exists() and not collegamento.exists() and "192.168.1.2/" not in resta[0] and "Enabled" in resta[1], resta
 assert dwg[0].is_file(), "i progetti devono restare"
 passo(10, "disinstallato: programma, icona e indirizzo di rete tolti, progetti rimasti")
