@@ -109,6 +109,16 @@ export async function datiDiProva(s: Servizi, bol: Bollettini, passwordHash: str
     const dove = x.utente_id === luca && giornoSettimana(x.data) < 2 ? 'cantiere' : scegli(['cantiere', 'ufficio', 'ufficio', 'ristorante']);
     db.run('INSERT INTO pranzi (utente_id, data, dove, pagato_da) VALUES (?,?,?,?)', x.utente_id, x.data, dove, dove === 'ristorante' ? scegli(['Ditta', 'Cliente', db.get<{ nome: string }>('SELECT nome FROM utenti WHERE id = ?', x.utente_id)!.nome]) : '');
   }
+  // L'archivio comune: una cartella per commessa e una per i lavori singoli, con gli ultimi bollettini ancora da mettere a posto.
+  const cartella = (nome: string, commessa: number | null = null, dentro: number | null = null) => db.run('INSERT INTO cartelle (nome, commessa_id, genitore_id, creata_da, creata_il) VALUES (?,?,?,?,?)', nome, commessa, dentro, titolare, s.ora()).id;
+  const hotel = cartella('Hotel Belvedere, centrale termica', cantiere), singoli = cartella(`Lavori singoli ${anno}`), manutenzioni = cartella('Manutenzioni caldaie', null, singoli);
+  cartella('Garanzie');
+  db.run('UPDATE bollettini SET cartella_id = ? WHERE commessa_id = ?', hotel, cantiere);
+  db.run("UPDATE bollettini SET cartella_id = CASE tipo_lavoro WHEN 'manutenzione' THEN ? ELSE ? END WHERE cartella_id IS NULL AND data < ?", manutenzioni, singoli, aggiungiGiorni(oggi, -6));
+  for (const x of db.all<{ id: number; creato_da: number }>("SELECT id, creato_da FROM bollettini WHERE tipo_lavoro = 'riparazione' ORDER BY id DESC LIMIT 6")) {
+    const nota = (momento: string, testo: string) => db.run('INSERT INTO note_bollettini (bollettino_id, utente_id, momento, testo, creato_il) VALUES (?,?,?,?,?)', x.id, x.creato_da, momento, testo, s.ora());
+    nota('prima', 'Acqua sul pavimento, chiuso il rubinetto generale'); nota('dopo', 'Provato in pressione per dieci minuti, tutto asciutto');
+  }
   s.scriviImpostazione('pranzi', { cantiere: 0, ufficio: 0, ristorante: 20 });
   const limite = aggiungiGiorni(oggi, -3);
   bol.approva(db.all<{ id: number }>("SELECT id FROM bollettini WHERE stato = 'registrato' AND data < ?", limite).map((x) => x.id), io);

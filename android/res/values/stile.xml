@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fondo">#F7F8F8</color>
-    <color name="accento">#17596B</color>
+    <color name="fondo">#FFFFFF</color>
+    <color name="accento">#12709F</color>
     <style name="Tema" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/fondo</item>
         <item name="android:colorAccent">@color/accento</item>

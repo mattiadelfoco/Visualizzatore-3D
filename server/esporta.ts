@@ -9,7 +9,7 @@ import { LUOGHI_PRANZO, TIPI_ASSENZA, nomeCompleto, type Impostazioni, type Luog
 import { scrivibile } from './foglio.ts';
 
 type Cella = Record<string, unknown> | null;
-const SCURO = '#17596b', CHIARO = '#edf2f3', GIALLO = '#fff3bf', GRIGIO = '#eeeeee';
+const SCURO = '#12709f', CHIARO = '#eaf4f9', GIALLO = '#fff3bf', GRIGIO = '#eeeeee';
 const h = (min: number) => Math.round((min / 60) * 100) / 100;
 const lettera = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : lettera(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
 

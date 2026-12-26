@@ -17,7 +17,7 @@ export function TestaFoglio() {
   const s = useSessione(), logo = s.modello ? ambiente.urlFoto(`/modello/logo`) : null, r = s.recapiti, righe = s.modello?.righe.length ? s.modello.righe : [r.indirizzo, r.email, r.telefono].filter(Boolean);
   return (
     <header className="bc-testa">
-      {logo ? <img src={`${logo}?v=${s.modello!.versione}`} alt={s.azienda} onError={(e) => { e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'nome', textContent: s.azienda })); }} /> : <span className="nome">{s.azienda}</span>}
+      {logo ? <img src={logo.startsWith('blob:') ? logo : `${logo}?v=${s.modello!.versione}`} alt={s.azienda} onError={(e) => { e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'nome', textContent: s.azienda })); }} /> : <span className="nome">{s.azienda}</span>}
       <div>{righe.map((x, i) => (i === 0 && s.modello ? <b key={x}>{x}</b> : <span key={x}>{x}</span>))}</div>
     </header>
   );

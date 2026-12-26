@@ -1,6 +1,5 @@
 // La prova online: lo stesso server dell'azienda gira dentro la pagina, con un database in memoria e dati inventati.
 import '@fontsource/caveat/latin-500.css';
-import '@fontsource/figtree/latin-500.css';
 import avviaSql, { type Database } from 'sql.js/dist/sql-asm.js';
 import { z } from 'zod';
 import { aggiungiGiorni, giornoSettimana } from '../shared/date.ts';
@@ -11,6 +10,7 @@ import type { Db } from '../server/db.ts';
 import { SchemaLettura, type LetturaGrezza } from '../server/lettura.ts';
 import { datiDiProva } from '../server/prova.ts';
 import { ambiente } from '../web/src/ambiente.ts';
+import { leggiModello } from '../web/src/pdf.ts';
 import { disegna, type Foglio } from './foglio.ts';
 
 interface Claude { use(nome: string): Promise<any> }
@@ -36,7 +36,7 @@ async function avvia() {
   const SQL = await avviaSql();
   const db = adattatore(new SQL.Database());
   const file = new Map<string, Uint8Array>(), preparate = new Map<string, LetturaGrezza>();
-  let chi = 0;
+  let chi = 0, marchio: string | null = null;
 
   const piattaforma: Piattaforma = {
     db,
@@ -47,13 +47,13 @@ async function avvia() {
         const pronta = preparate.get(await sha256(immagini[0].dati));
         if (pronta) { await new Promise((ok) => setTimeout(ok, 1800)); return pronta; }
         const sample = await lettura();
-        if (!sample || !(await sample.limits().catch(() => null))?.images) throw new Errore(502, 'Qui la lettura delle tue foto non è disponibile: usa uno dei fogli di prova, oppure scrivi tu le ore.');
+        if (!sample || !(await sample.limits().catch(() => null))?.images) throw new Errore(502, 'Qui la lettura delle tue foto non è disponibile: usa uno dei fogli di prova.');
         try {
           const r = await sample.json(`${istruzioni}\n\nRispondi solo con un oggetto JSON che rispetta questo schema:\n${JSON.stringify(z.toJSONSchema(SchemaLettura))}`, { images: immagini.map((i) => new Blob([i.dati as BlobPart], { type: i.mime })), cache: false });
           return SchemaLettura.parse(r);
         } catch (e) {
           const codice = (e as { code?: string }).code;
-          throw new Errore(502, codice === 'rate_limited' ? 'Troppe letture insieme: riprova tra un minuto.' : codice === 'not_granted' ? 'Senza il tuo permesso Claude non può leggere la foto: scrivi tu le ore.' : 'La lettura automatica non è riuscita: scrivi tu le ore guardando la foto.');
+          throw new Errore(502, codice === 'rate_limited' ? 'Troppe letture insieme: riprova tra un minuto.' : codice === 'not_granted' ? 'Senza il tuo permesso Claude non può leggere la foto.' : 'La lettura automatica non è riuscita.');
         }
       },
     },
@@ -100,7 +100,7 @@ async function avvia() {
 
   Object.assign(ambiente, {
     chiama: async (url: string, init: RequestInit) => app.request(url, init),
-    urlFoto: () => null,
+    urlFoto: (percorso: string) => (percorso === '/modello/logo' ? marchio : null),
     async salva(dati: Blob, nome: string) {
       const d = await salvataggi();
       if (!d) throw new Error('In questa prova i file non si possono scaricare.');
@@ -110,6 +110,17 @@ async function avvia() {
     coda: false,
     demo: { utenti: persone.map((p) => ({ id: p.id, nome: `${p.nome} ${p.cognome}`, ruolo: p.ruolo })), attuale: () => chi, cambia: (n: number) => { chi = n; }, fotoDiProva },
   } satisfies typeof ambiente);
+  // Il foglio della ditta, se chi costruisce la prova l'ha messo qui accanto: non sta nel progetto pubblico.
+  const [modulo] = Object.values(import.meta.glob<string>('./modello-ditta.pdf', { query: '?inline', import: 'default', eager: true }));
+  if (modulo) try {
+    const foglio = new Blob([Uint8Array.from(atob(modulo.split(',')[1]), (x) => x.charCodeAt(0))], { type: 'application/pdf' }), { righe, logo } = await leggiModello(foglio), d = new FormData();
+    d.append('foglio', foglio, 'foglio.pdf'); if (logo) d.append('logo', logo, 'logo.png'); d.append('righe', JSON.stringify(righe));
+    const prima = chi;
+    chi = id('titolare');
+    const r = await app.request('/impostazioni/modello', { method: 'PUT', body: d, headers: { 'X-MexiA': '1' } });
+    if (!r.ok) console.error(await r.text()); else if (logo) marchio = URL.createObjectURL(logo);
+    chi = prima;
+  } catch (e) { console.error(e); }
   await import('../web/src/main.tsx');
 }
 

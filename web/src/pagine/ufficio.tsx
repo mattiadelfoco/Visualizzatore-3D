@@ -2,7 +2,7 @@ import { FileDown, FileSpreadsheet, Lock, LockOpen, Plus, X } from 'lucide-react
 import { useRef, useState } from 'react';
 import { aggiungiGiorni, dataBreve, dataLunga, dataMedia, giornoSettimana, GIORNI_BREVI, lunediDi, meseDi, nomeMese, ore, oreDecimali, settimanaIso } from '../../../shared/date.ts';
 import { FESTE, festa, festaPagata } from '../../../shared/festivita.ts';
-import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, type Assenza, type Cliente, type Commessa, type Cruscotto, type Intervento, type LuogoPranzo, type Mensile as DatiMensile, type Picchetto, type Riga, type Totali } from '../../../shared/tipi.ts';
+import { raccogliAvvisi, LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, type Assenza, type Cliente, type Commessa, type Cruscotto, type Intervento, type LuogoPranzo, type Mensile as DatiMensile, type Picchetto, type Riga, type Totali } from '../../../shared/tipi.ts';
 import { chiama, rinfresca, scarica, useDati, useRotta, vai } from '../api.ts';
 import { conFoto, type Scatto } from '../foto.ts';
 import { Bottone, Caricamento, Conferma, Etichetta, Link, Pallino, SceltaMese, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
@@ -74,7 +74,7 @@ export function PaginaMensile() {
   const q = `mese=${mese}${utente ? `&utente=${utente}` : ''}`, uno = utente ? m?.utenti[0] : undefined;
   const riga = aperto && m?.utenti.find((u) => u.utente.id === aperto.utente)?.giorni.find((g) => g.data === aperto.data);
   const attesaBoll = m?.utenti.reduce((t, u) => t + u.giorni.reduce((a, g) => a + g.inAttesa, 0), 0) ?? 0;
-  const giorni = m?.utenti[0]?.giorni ?? [], avvisi = m?.utenti.flatMap((u) => u.segnalazioni.map((x) => ({ ...x, u: u.utente.id }))) ?? [];
+  const giorni = m?.utenti[0]?.giorni ?? [], avvisi = m?.utenti.flatMap((u) => raccogliAvvisi(u.segnalazioni).map((x) => ({ ...x, u: u.utente.id }))) ?? [];
   return (
     <main style={{ maxWidth: 'none' }}>
       <Testata titolo={utente ? s.nome(utente) : 'Mensile'} sotto={utente ? <Link a="/mensile">Torna a tutte le persone</Link> : 'Tocca una casella per vedere o correggere la giornata'}>

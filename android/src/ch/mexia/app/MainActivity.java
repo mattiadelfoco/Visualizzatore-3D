@@ -1,5 +1,6 @@
 package ch.mexia.app;
 
+import android.Manifest;
 import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -7,6 +8,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
@@ -16,6 +18,7 @@ import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
+import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -44,7 +47,7 @@ import java.util.Set;
  * qui c'è quello che un sito non può fare: ricordare a quale ufficio si è collegati, fotocamera, telefonate, mappe.
  */
 public class MainActivity extends Activity {
-    static final int SCEGLI_FOTO = 1;
+    static final int SCEGLI_FOTO = 1, CHIEDI_POSIZIONE = 2;
     private static final Set<String> FUORI = new HashSet<String>(Arrays.asList("https", "http", "tel", "sms", "mailto", "geo"));
 
     WebView web;
@@ -52,6 +55,9 @@ public class MainActivity extends Activity {
     private View avviso;
     private ValueCallback<Uri[]> attesaFoto;
     private File scatto;
+    /** la pagina che aspetta di sapere se può usare la posizione */
+    private GeolocationPermissions.Callback attesaPosizione;
+    private String chiPosizione;
     /** quante volte di fila il motore è caduto prima di mostrare la pagina */
     private int cadute;
 
@@ -130,10 +136,10 @@ public class MainActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.setPadding(m, m, m, m);
-        l.setBackgroundColor(0xFFF7F8F8);
+        l.setBackgroundColor(0xFFFFFFFF);
         TextView a = new TextView(this), b = new TextView(this);
-        a.setText(titolo); a.setTextSize(24); a.setTextColor(0xFF14181A);
-        b.setText(testo); b.setTextSize(16); b.setTextColor(0xFF4A5458); b.setPadding(0, px(8), 0, px(16));
+        a.setText(titolo); a.setTextSize(24); a.setTextColor(0xFF14262F);
+        b.setText(testo); b.setTextSize(16); b.setTextColor(0xFF4F6874); b.setPadding(0, px(8), 0, px(16));
         l.addView(a); l.addView(b);
         tutto.addView(l, new FrameLayout.LayoutParams(-1, -1));
         avviso = l;
@@ -177,12 +183,13 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
+        s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setUserAgentString(s.getUserAgentString() + " MexiAApp/1");
         CookieManager.getInstance().setAcceptCookie(true);
-        web.setBackgroundColor(0xFFF7F8F8);
+        web.setBackgroundColor(0xFFFFFFFF);
         web.addJavascriptInterface(new Ponte(), "MexiAAndroid");
         web.setWebViewClient(new Pagine());
         web.setWebChromeClient(new Finestre());
@@ -212,6 +219,7 @@ public class MainActivity extends Activity {
         String dove = web.getUrl();
         if (caduto) cadute++;
         attesaFoto = null;
+        attesaPosizione = null;
         tutto.removeView(web);
         web.destroy();
         prepara();
@@ -240,15 +248,42 @@ public class MainActivity extends Activity {
             camera.putExtra(MediaStore.EXTRA_OUTPUT, dove);
             camera.setClipData(ClipData.newRawUri("", dove));
             camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            boolean pdf = false, foto = false;
+            String[] tipi = p.getAcceptTypes();
+            if (tipi != null) for (String t : tipi) { if (t == null) continue; if (t.contains("pdf")) pdf = true; if (t.startsWith("image/")) foto = true; }
+            if (!pdf) foto = true;
             if (p.isCaptureEnabled()) {
                 try { startActivityForResult(camera, SCEGLI_FOTO); return true; } catch (ActivityNotFoundException e) { /* senza fotocamera si sceglie dalla galleria */ }
             }
-            Intent galleria = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+            Intent galleria = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(!pdf ? "image/*" : foto ? "*/*" : "application/pdf");
+            if (pdf && foto) galleria.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "application/pdf"});
             galleria.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
-            Intent scelta = Intent.createChooser(galleria, "Aggiungi una foto");
-            scelta.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] {camera});
+            Intent scelta = Intent.createChooser(galleria, pdf ? "Scegli una foto o un PDF" : "Aggiungi una foto");
+            if (foto) scelta.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] {camera});
             try { startActivityForResult(scelta, SCEGLI_FOTO); return true; } catch (ActivityNotFoundException e) { attesaFoto = null; return false; }
         }
+
+        /** Solo le pagine dell'ufficio possono chiedere dove siamo, e solo se il tecnico ha detto di sì ad Android. */
+        @Override public void onGeolocationPermissionsShowPrompt(String origine, GeolocationPermissions.Callback risposta) {
+            if (!nostra(Uri.parse(origine))) { risposta.invoke(origine, false, false); return; }
+            if (vedePosizione()) { risposta.invoke(origine, true, false); return; }
+            if (attesaPosizione != null) attesaPosizione.invoke(chiPosizione, false, false);
+            attesaPosizione = risposta;
+            chiPosizione = origine;
+            requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, CHIEDI_POSIZIONE);
+        }
+        @Override public void onGeolocationPermissionsHidePrompt() { attesaPosizione = null; }
+    }
+
+    /** Basta anche la posizione approssimativa: la via si può sempre correggere. */
+    private boolean vedePosizione() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override public void onRequestPermissionsResult(int cosa, String[] permessi, int[] esiti) {
+        if (cosa != CHIEDI_POSIZIONE || attesaPosizione == null) return;
+        attesaPosizione.invoke(chiPosizione, vedePosizione(), false);
+        attesaPosizione = null;
     }
 
     @Override protected void onActivityResult(int cosa, int esito, Intent dati) {

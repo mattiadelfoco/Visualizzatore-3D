@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { dataBreve, dataLunga, dataMedia, giornoSettimana, giorniTra, GIORNI_BREVI, leggiOre, lunediDi, aggiungiGiorni, ore, oreDecimali } from '../../../shared/date.ts';
-import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_ORA, type Assenza, type LuogoPranzo, type MensileUtente, type Riga, type Saldo, type TipoAssenza, type TipoOra, type VoceOre } from '../../../shared/tipi.ts';
+import { raccogliAvvisi, LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_ORA, type Assenza, type LuogoPranzo, type MensileUtente, type Riga, type Saldo, type TipoAssenza, type TipoOra, type VoceOre } from '../../../shared/tipi.ts';
 import { chiama, useDati, vai } from '../api.ts';
 import { spedisci } from '../coda.ts';
 import { avvisa, Bottone, Caricamento, Etichetta, Finestra, useSessione } from '../ui/base.tsx';
@@ -126,8 +126,8 @@ export function MeseDi({ m, chiuso }: { m: MensileUtente; chiuso: boolean }) {
   });
   return (
     <>
-      <div className="foglio pila"><div className="cifre">{cifre.map(([n, v]) => <div key={n} className="cifra"><span>{n}</span><b>{v}</b></div>)}</div>{pranzi.length > 0 && <p className="tenue">Pranzi: {pranzi.join(', ')}.{pagati.length > 0 && ` Al ristorante ha pagato: ${pagati.map((x) => `${x.chi} ${x.n}`).join(', ')}.`}</p>}</div>
-      {m.segnalazioni.length > 0 && <div className="nota" style={{ marginTop: '1rem' }}><b>Da controllare</b><ul>{m.segnalazioni.map((x, i) => <li key={i}>{x.data ? `${dataMedia(x.data)}: ` : ''}{x.testo}</li>)}</ul></div>}
+      <div className="foglio pila"><div className="cifre">{cifre.map(([n, v]) => <div key={n} className="cifra"><span>{n}</span><b>{v}</b></div>)}</div>{pranzi.length > 0 && <p className="tenue">Pranzi: {pranzi.join(', ')}.{pagati.length > 0 && ` Al ristorante ha pagato: ${pagati.map((x) => `${x.chi} (${x.n})`).join(', ')}.`}</p>}</div>
+      {m.segnalazioni.length > 0 && <div className="nota" style={{ marginTop: '1rem' }}><b>Da controllare</b><ul>{raccogliAvvisi(m.segnalazioni).map((x, i) => <li key={i}>{x.data ? `${dataMedia(x.data)}: ` : ''}{x.testo}</li>)}</ul></div>}
       <section className="giorni-mese" aria-label="Giorni del mese">{righe}</section>
       {aperto && <FinestraGiorno utente={m.utente.id} riga={m.giorni.find((g) => g.data === aperto.data) ?? aperto} chiuso={chiuso} chiudi={() => setAperto(null)} />}
     </>

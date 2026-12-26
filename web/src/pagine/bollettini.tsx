@@ -5,7 +5,7 @@ import { MOMENTI, TIPI_LAVORO, type Allegato, type Bollettino, type BollettinoRi
 import { chiama, rinfresca, scarica, useDati, useRotta, vai } from '../api.ts';
 import { bozzaDi, pronteLeBozze, spedisci, togliBozza, useCoda } from '../coda.ts';
 import type { Scatto } from '../foto.ts';
-import { avvisa, Bottone, Campo, Caricamento, Conferma, Etichetta, Finestra, Link, SceltaMese, Stato, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
+import { avvisa, Bottone, Campo, Caricamento, Conferma, Etichetta, Finestra, Link, SceltaMese, Stato, Testata, useAzione, useSessione, Vuoto, parola, quandoOra } from '../ui/base.tsx';
 import { ModuloBollettino, type DatiBollettino } from '../ui/bollettino-modulo.tsx';
 import { FinestraCarica } from '../ui/caricamento.tsx';
 import { percorsoDi } from '../ui/cartelle.ts';
@@ -100,13 +100,14 @@ export function DettaglioBollettino({ id }: { id: number }) {
   const prossimo = async () => { const r = await chiama<Elenco>('GET', '/bollettini?stato=da_controllare&perPagina=2'); const n = r.righe.find((x) => x.id !== b.id); if (n) vai(`/bollettini/${n.id}`, true); else { avvisa('Tutto confermato'); vai('/conferme', true); } };
 
   // Le ore lette senza un nome, e la persona indicata al caricamento, entrano già nel modulo.
-  const l = b.lettura, da: DatiBollettino = completa && !b.voci.length && (l?.minutiSenzaNome || l?.operaio) ? { ...b, voci: [{ utente_id: l.operaio ?? b.creato_da, tipo: 'lavoro', inizio: null, fine: null, pausa_min: 0, minuti: l.minutiSenzaNome ?? 0 }] } : b;
+  // Se la data non si è letta si propone il giorno in cui è stata fatta la foto, da controllare.
+  const l = b.lettura, scatto = completa && !b.data ? originali[0]?.scattata?.slice(0, 10) : undefined, base = scatto && scatto <= s.oggi ? { ...b, data: scatto } : b;
+  const da: DatiBollettino = completa && !b.voci.length && (l?.minutiSenzaNome || l?.operaio) ? { ...base, voci: [{ utente_id: l.operaio ?? b.creato_da, tipo: 'lavoro', inizio: null, fine: null, pausa_min: 0, minuti: l.minutiSenzaNome ?? 0 }] } : base;
   let corpo;
   if (b.stato === 'in_lettura') corpo = <div className="foglio pila" role="status"><h2>Sto leggendo il bollettino</h2><p>Di solito bastano pochi secondi. Puoi già caricarne un altro: questo va avanti da solo.</p></div>;
   else if (scrive) corpo = (
     <div className="pila" style={{ gap: '1.25rem' }}>
-      {completa && <div className="nota"><b>{l?.errore ?? 'Mancano dei dati sicuri: controlla e registra.'}</b>{(l?.avvisi.length ?? 0) > 0 && <ul>{l!.avvisi.map((a) => <li key={a}>{a}</li>)}</ul>}</div>}
-      <ModuloBollettino key={`${b.id}-${b.stato}`} iniziale={da} nomeCliente={b.cliente} incerti={completa ? l?.incerti ?? [] : []} dataMassima={s.oggi} azione={completa ? 'Registra le ore' : 'Salva le correzioni'} chiudi={modifica && !completa ? () => setModifica(false) : undefined} firme={b.origine === 'foto' ? undefined : firme}
+      <ModuloBollettino key={`${b.id}-${b.stato}`} iniziale={da} nomeCliente={b.cliente} incerti={completa ? [...(l?.incerti ?? []), ...(base !== b ? ['data'] : [])] : []} dataMassima={s.oggi} azione={completa ? 'Registra le ore' : 'Salva le correzioni'} chiudi={modifica && !completa ? () => setModifica(false) : undefined} firme={b.origine === 'foto' ? undefined : firme}
         salva={async (d) => { await chiama('PUT', `/bollettini/${id}`, d); setModifica(false); rinfresca(); avvisa(completa ? 'Ore registrate nel mensile' : 'Correzioni salvate'); if (correggi) vai('/conferme', true); }} />
     </div>
   );
@@ -132,6 +133,7 @@ export function DettaglioBollettino({ id }: { id: number }) {
       </Testata>
       {b.stato === 'registrato' && b.origine === 'foto' && !modifica && <p className="nota blu" style={{ marginBottom: '1.25rem' }}><b>{ore(b.minuti)}</b> {b.operai.length > 1 ? `per ${b.operai.length} persone sono` : 'sono'} nel mensile di {nomeMese(meseDi(b.data!))}.</p>}
       {gravi.length > 0 && b.stato !== 'annullato' && !scrive && <div className="nota" style={{ marginBottom: '1.25rem' }}><ul style={{ margin: 0 }}>{gravi.map((x) => <li key={x.testo}>{x.testo}</li>)}</ul></div>}
+      {completa && <div className="nota" style={{ marginBottom: '1.25rem' }}><b>{l?.errore ?? 'Mancano dei dati sicuri: controlla e registra.'}</b>{l?.errore && <span style={{ display: 'block' }}>Intanto puoi compilarlo tu guardando il foglio.</span>}{(l?.avvisi.length ?? 0) > 0 && <ul>{l!.avvisi.map((a) => <li key={a}>{a}</li>)}</ul>}</div>}
       <div className="due con-foto">
         <div className="pila larga">{scrive && !matchMedia('(min-width: 62rem)').matches && originale}{corpo}{b.stato !== 'in_lettura' && <Momenti b={b} />}</div>
         <aside className="pila larga" aria-label="Informazioni sul bollettino">
@@ -160,7 +162,7 @@ function PerUfficio({ b }: { b: Bollettino }) {
       <dl className="definizioni">
         <dt>Lavoro</dt><dd>{TIPI_LAVORO[b.tipo_lavoro]}</dd>
         {pranzi.map(([x, t]) => <div key={x.utente_id} style={{ display: 'contents' }}><dt>Pranzo</dt><dd>{b.pranzi.length > 1 && `${s.nome(x.utente_id)}: `}{t}</dd></div>)}
-        {p && <><dt>Posizione</dt><dd><a className="fila" style={{ gap: '.35rem', display: 'inline-flex' }} href={`https://map.geo.admin.ch/#/map?lang=it&swisssearch=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`} target="_blank" rel="noreferrer"><MapPin size={16} aria-hidden />{p.via || `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`}</a><small style={{ display: 'block' }}>alle {new Date(p.quando).toLocaleTimeString('it-CH', { hour: '2-digit', minute: '2-digit' })} del {new Date(p.quando).toLocaleDateString('it-CH')}, entro {p.precisione} m</small></dd></>}
+        {p && <><dt>Posizione</dt><dd><a className="fila" style={{ gap: '.35rem', display: 'inline-flex' }} href={`https://map.geo.admin.ch/#/map?lang=it&swisssearch=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`} target="_blank" rel="noreferrer"><MapPin size={16} aria-hidden />{p.via || `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`}</a><small style={{ display: 'block' }}>{quandoOra(p.quando)}, precisa a {p.precisione} m</small></dd></>}
         <dt>Inserito da</dt><dd>{s.nome(b.creato_da)}</dd>
         {b.approvato_da && <><dt>Confermato da</dt><dd>{s.nome(b.approvato_da)}</dd></>}
         {s.archivio && b.stato !== 'annullato' && b.stato !== 'da_completare' && <><dt>Archivio</dt><dd>{percorso.length ? <Link a={`/archivio?cartella=${b.cartella_id}`}>{percorso.map((x) => x.nome).join(' / ')}</Link> : 'Da archiviare'}<small style={{ display: 'block' }}>{b.nome_file}</small></dd></>}
@@ -194,7 +196,7 @@ function Momento({ b, momento, foto, puo }: { b: Bollettino; momento: Momento; f
     <section className="momento" style={{ margin: 0 }}><h2>{titolo}</h2>
       {(foto.length > 0 || puo) && <div className="miniature">{foto.map((a, i) => <figure key={a.id}><Foto id={a.id} mime={a.mime} nome={`${titolo}, foto ${i + 1}`} />{mia(a.utente_id) && <button type="button" className="icona" aria-label={`Togli la foto ${i + 1}`} onClick={() => setVia(a.id)}><X size={18} /></button>}{a.scattata && <figcaption>{dataBreve(a.scattata.slice(0, 10))}, {a.scattata.slice(11)}</figcaption>}</figure>)}
         {puo && tocco && <AggiungiFoto fotocamera testo="Scatta" scelte={aggiungi} occupato={attesa} />}{puo && <AggiungiFoto testo={tocco ? 'Dalla galleria' : 'Aggiungi foto'} scelte={aggiungi} occupato={attesa} />}</div>}
-      {note.map((n) => <div key={n.id} className="annotazione">{n.testo}<small>{s.nome(n.utente_id)}, {new Date(n.creato_il).toLocaleString('it-CH', { dateStyle: 'short', timeStyle: 'short' })}{mia(n.utente_id) && <button type="button" onClick={() => esegui(async () => { await chiama('DELETE', `/note/${n.id}`); rinfresca(); }, 'Nota tolta')}>Togli</button>}</small></div>)}
+      {note.map((n) => <div key={n.id} className="annotazione">{n.testo}<small>{s.nome(n.utente_id)}, {quandoOra(n.creato_il)}{mia(n.utente_id) && <button type="button" onClick={() => esegui(async () => { await chiama('DELETE', `/note/${n.id}`); rinfresca(); }, 'Nota tolta')}>Togli</button>}</small></div>)}
       {puo && (scrivi ? <form className="scrivi-nota" onSubmit={async (e) => { e.preventDefault(); if (!testo.trim()) return; if (await esegui(async () => { const r = await spedisci({ utente: s.io.id, tipo: 'nota', titolo: `Nota per ${b.cliente || `il bollettino ${b.numero}`}`, bollettino_id: b.id, momento, testo: testo.trim() }); avvisa(r ? 'Nota aggiunta' : 'Nota salva sul telefono: parte appena c’è rete'); })) { setTesto(''); setScrivi(false); } }}>
         <textarea autoFocus aria-label={`Nota, ${titolo.toLowerCase()}`} value={testo} onChange={(e) => setTesto(e.target.value)} /><div className="fila"><Bottone type="submit" tono="primario" attesa={attesa} disabled={!testo.trim()}>Aggiungi la nota</Bottone><Bottone tono="testo" onClick={() => setScrivi(false)}>Annulla</Bottone></div></form>
         : <div style={{ marginLeft: '-.6rem' }}><Bottone tono="testo" onClick={() => setScrivi(true)}><Plus size={18} aria-hidden />Scrivi una nota</Bottone></div>)}
@@ -229,11 +231,11 @@ function FinestraEmail({ b, chiudi }: { b: Bollettino; chiudi: () => void }) {
 export function Storia({ oggetto, id, b }: { oggetto: string; id: number; b?: Bollettino }) {
   const s = useSessione(), { dati } = useDati<{ id: number; quando: string; utente_id: number | null; azione: string }[]>(s.ufficio ? `/registro?oggetto=${oggetto}&id=${id}` : null), [tutta, setTutta] = useState(false), invii = b?.invii ?? [];
   // Gli invii hanno la loro riga, con l'indirizzo: quella uguale del registro si salta.
-  const righe = [...(dati ?? []).filter((r) => !invii.length || (r.azione !== 'inviato al cliente' && r.azione !== 'email non partita')).map((r) => ({ k: `r${r.id}`, quando: r.quando, chi: r.utente_id, testo: r.azione, errore: '' })), ...invii.map((x) => ({ k: `i${x.id}`, quando: x.quando, chi: x.utente_id as number | null, testo: x.errore ? `email a ${x.destinatario} non partita` : `inviato a ${x.destinatario}`, errore: x.errore }))].sort((x, y) => y.quando.localeCompare(x.quando));
+  const righe = [...(dati ?? []).filter((r) => !invii.length || (r.azione !== 'inviato al cliente' && r.azione !== 'email non partita')).map((r) => ({ k: `r${r.id}`, quando: r.quando, chi: r.utente_id, testo: parola(r.azione), errore: '' })), ...invii.map((x) => ({ k: `i${x.id}`, quando: x.quando, chi: x.utente_id as number | null, testo: x.errore ? `email a ${x.destinatario} non partita` : `inviato a ${x.destinatario}`, errore: x.errore }))].sort((x, y) => y.quando.localeCompare(x.quando));
   if (!righe.length) return null;
   return (
     <section className="pila" style={{ margin: 0, gap: '.35rem' }}><h2>Storia</h2>
-      <ul className="cronaca">{(tutta ? righe : righe.slice(0, 6)).map((r) => <li key={r.k}><time dateTime={r.quando}>{new Date(r.quando).toLocaleString('it-CH', { dateStyle: 'short', timeStyle: 'short' })}</time><span>{r.testo.replace(/^./, (c) => c.toUpperCase())}<small style={{ display: 'block' }}>{r.chi ? s.nome(r.chi) : 'Lettura automatica'}{r.errore && <span style={{ color: 'var(--allerta)' }}>. {r.errore}</span>}</small></span></li>)}</ul>
+      <ul className="cronaca">{(tutta ? righe : righe.slice(0, 6)).map((r) => <li key={r.k}><time dateTime={r.quando}>{quandoOra(r.quando)}</time><span>{r.testo.replace(/^./, (c) => c.toUpperCase())}<small style={{ display: 'block' }}>{r.chi ? s.nome(r.chi) : 'Lettura automatica'}{r.errore && <span style={{ color: 'var(--allerta)' }}>. {r.errore}</span>}</small></span></li>)}</ul>
       {righe.length > 6 && !tutta && <div style={{ marginLeft: '-.6rem' }}><Bottone tono="testo" onClick={() => setTutta(true)}>Mostra tutto</Bottone></div>}
     </section>
   );

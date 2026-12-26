@@ -108,6 +108,12 @@ export function SceltaMese({ mese, cambia, massimo }: { mese: string; cambia: (m
 /** Un punto e il testo: `attesa` è vuoto, `fatto` è pieno, `manca` e `avviso` sono i toni che chiedono di fare qualcosa. */
 export type Tono = 'neutro' | 'attesa' | 'fatto' | 'manca' | 'avviso';
 export const Etichetta = ({ tono, children }: { tono: Tono; children: ReactNode }) => <span className={`etichetta ${tono}`}>{children}</span>;
+// Nel registro restano le parole di quando è stato scritto; a schermo si usano quelle dei menu.
+const PAROLE: Record<string, string> = { intervento: 'appuntamento', utente: 'persona', approvato: 'confermato', 'approvazione tolta': 'conferma tolta' };
+export const parola = (x: string) => PAROLE[x] ?? x;
+/** 26.12.2026, 14:05 */
+export const quandoOra = (t: string) => { const d = new Date(t), n = (x: number) => String(x).padStart(2, '0'); return `${n(d.getDate())}.${n(d.getMonth() + 1)}.${d.getFullYear()}, ${n(d.getHours())}:${n(d.getMinutes())}`; };
+
 const STATI: Record<StatoBollettino, [string, Tono]> = { in_lettura: ['In lettura', 'neutro'], da_completare: ['Da completare', 'manca'], registrato: ['Nel mensile', 'attesa'], approvato: ['Confermato', 'fatto'], annullato: ['Annullato', 'neutro'] };
 /** Le ore registrate contano già nel mensile: il tecnico legge questo, l'ufficio legge che deve ancora confermarle. */
 export function Stato({ s }: { s: StatoBollettino }) {

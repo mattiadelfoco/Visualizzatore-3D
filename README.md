@@ -4,14 +4,17 @@ Il programma di S.I.A.B. Sagl per ore, presenze e bollettini di impianti sanitar
 
 È un programma per il PC Windows dell'ufficio, con un'app Android per i tecnici. I dati stanno sul PC della ditta: nessun server da affittare e nessun abbonamento.
 
-Il tecnico fotografa il bollettino. Il programma lo legge e mette le ore nel mensile, da solo. Se qualcosa non si legge bene (data, ore o nomi) non tira a indovinare: chiede conferma a chi ha fatto la foto.
+Il tecnico fotografa il bollettino di carta, carica un PDF, oppure lo compila sul tablet su un foglio uguale a quello della ditta. Il programma legge foto e PDF, compila il bollettino e mette le ore nel mensile, da solo. Se qualcosa non si legge bene (data, ore o nomi) non tira a indovinare: chiede conferma a chi ha fatto la foto.
 
 ## Che cosa fa
 
 Ognuno entra con il proprio nome utente e la propria password. Quello che i tecnici inseriscono arriva da solo all'amministrazione, che ha tutto in un posto e lo conferma.
 
 **Tecnico, dal telefono o dal tablet**
-- Foto del bollettino, oppure bollettino compilato nell'app con foto del lavoro e firma del cliente.
+- Foto o PDF del bollettino, oppure bollettino compilato nell'app sullo stesso foglio della ditta, con le firme.
+- Foto e note di prima e dopo il lavoro.
+- La via si compila da sola con la posizione del telefono, nel momento in cui si apre il bollettino.
+- Copia del bollettino in PDF al cliente, per email.
 - Appuntamenti con via, contatto, telefono e foto. Può aggiungere una destinazione o cambiarla: vale subito, l'ufficio la vede e la conferma.
 - Pranzo in cantiere, in ufficio o al ristorante; al ristorante si scrive anche chi ha pagato. Se è sul bollettino lo prende da lì.
 - Le proprie ore, giorno per giorno; saldo vacanze e ore da recuperare; richieste di assenza; conferma del mese.
@@ -19,6 +22,8 @@ Ognuno entra con il proprio nome utente e la propria password. Quello che i tecn
 
 **Amministrazione, dal computer**
 - *Da confermare*: bollettini, ore e destinazioni mandati dai tecnici, giorno per giorno. Si correggono o si confermano, anche tutti insieme se non hanno avvisi.
+- *Archivio*: tutti i bollettini in uno spazio comune, con le cartelle delle commesse e dei lavori create dall'amministrazione. Si trascinano nella cartella giusta e prendono da soli il nome dal giorno in cui è stata fatta la foto, per esempio `2026-12-23 Rossi Mario`. Gli stessi PDF possono finire anche in una cartella di Windows.
+- *Personale*: ogni tecnico ha il suo accesso, i suoi telefoni e la storia di quello che ha fatto.
 - *Appuntamenti*: la settimana di tutti, con vie, numeri di telefono, foto e turni di picchetto.
 - *Mensile* di tutti, con le giornate senza ore e i bollettini da completare. Esporta in Excel e PDF per la fiduciaria.
 - Vacanze, malattia, infortunio, servizio militare, scuola degli apprendisti.
@@ -51,7 +56,7 @@ Serve un PC con Windows 10 o 11 che resti acceso e collegato a internet durante 
 
 1. Scarica [MexiA-Setup.exe](https://github.com/mattiadelfoco/Visualizzatore-3D/raw/claude/wizardly-mendel-l4x4tv/scarica/MexiA-Setup.exe) e aprilo. Il programma non ha una firma a pagamento, quindi Windows può mostrare "PC protetto da Windows": scegli *Ulteriori informazioni*, poi *Esegui comunque*.
 2. Al primo avvio crea l'accesso di chi gestisce tutto.
-3. In *Impostazioni* incolla la chiave per leggere le foto e scegli dove tenere la copia di sicurezza (vedi sotto).
+3. In *Impostazioni* carica il PDF vuoto del vostro bollettino, collega la casella email della ditta, incolla la chiave per leggere foto e PDF e scegli dove tenere la copia di sicurezza (vedi sotto). La pagina *Oggi* mostra che cosa manca.
 4. In *Telefoni* accendi il collegamento.
 5. In *Personale* aggiungi i tecnici e manda a ognuno il suo invito. Per ogni dipendente scrivi da quale data il programma deve contare, le vacanze ancora da fare e le ore da recuperare a quella data.
 
@@ -75,9 +80,17 @@ I telefoni mandano i dati con la rete mobile o il Wi-Fi, da qualsiasi posto. Il 
 
 Il tecnico apre l'invito, o inquadra il codice, e trova due pulsanti: *Scarica l'app* e *Apri l'app*. L'app non passa dal Play Store, quindi Android chiede una volta il permesso di installarla. Funziona da Android 7. Chi non vuole installarla, o ha un iPhone, continua nel browser.
 
-## Lettura automatica delle foto
+## Il bollettino della ditta
 
-La fa Claude, di Anthropic. Crea una chiave su [platform.claude.com](https://platform.claude.com) e incollala in *Impostazioni, Lettura automatica*. Si paga a consumo, nell'ordine di qualche centesimo per bollettino. Senza chiave il programma funziona lo stesso, ma le ore si scrivono a mano guardando la foto.
+In *Impostazioni, Azienda e foglio* si carica una volta il PDF vuoto del bollettino di carta. Da quel momento il foglio sul tablet ha lo stesso aspetto e il PDF per il cliente è scritto sopra il vostro modello. Il programma riconosce il modello di S.I.A.B. Sagl: con un foglio disposto in modo diverso va controllato dove finiscono i dati.
+
+## Email ai clienti
+
+In *Impostazioni, Email* si collega la casella della ditta (server, indirizzo e password; molti fornitori chiedono una "password per le app"). I messaggi partono da quella casella. Se un'email non parte, il bollettino lo dice e si può rimandare.
+
+## Lettura automatica di foto e PDF
+
+La fa Claude, di Anthropic. Crea una chiave su [platform.claude.com](https://platform.claude.com) e incollala in *Impostazioni, Lettura automatica*. Si paga a consumo, nell'ordine di qualche centesimo per bollettino. Senza chiave il programma funziona lo stesso, ma il bollettino si compila a mano guardando il foglio.
 
 Il modello predefinito richiede che Anthropic conservi i dati per 30 giorni.
 
@@ -95,7 +108,9 @@ I documenti sull'orario di lavoro vanno conservati almeno 5 anni (art. 73 OLL 1)
 
 ## Protezione dei dati
 
-Il programma contiene dati personali, anche delicati (malattie, infortuni). Informa i dipendenti di che cosa viene registrato e perché. Le foto passano da un servizio estero: indicalo nell'informativa (nLPD). Il programma non rileva la posizione delle persone.
+Il programma contiene dati personali, anche delicati (malattie, infortuni). Informa i dipendenti di che cosa viene registrato e perché. Foto e PDF passano da un servizio estero: indicalo nell'informativa (nLPD).
+
+La posizione si prende solo quando un tecnico apre un bollettino nuovo o ne fotografa uno, e solo se sul telefono dà il permesso. Il programma non segue gli spostamenti. Le coordinate vanno al servizio cartografico federale (geo.admin.ch) per trovare la via. Dillo ai dipendenti prima di cominciare: i sistemi che sorvegliano il comportamento dei lavoratori non sono ammessi (art. 26 OLL 3). Si spegne in *Impostazioni, Bollettini*.
 
 ## Per chi sviluppa
 

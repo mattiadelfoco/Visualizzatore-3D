@@ -4,11 +4,11 @@ export interface Foglio { numero: string; data: string; cliente: string; luogo: 
 const L = 1100, A = 1450, BIRO = '#1d2f8f', GRIGIO = '#5d6480', RIGA = '#8c93ad';
 
 export async function disegna(f: Foglio): Promise<Blob> {
-  await Promise.all(['500 44px Caveat', '500 34px Figtree'].map((x) => document.fonts.load(x)));
+  await Promise.all(['500 44px Caveat', '500 34px "Hanken Grotesk Variable"'].map((x) => document.fonts.load(x)));
   const c = document.createElement('canvas'); c.width = L; c.height = A;
   const g = c.getContext('2d')!;
   const scrivi = (t: string, x: number, y: number, font: string, colore: string, largo?: number) => { g.font = font; g.fillStyle = colore; g.fillText(t, x, y, largo); };
-  const stampa = (t: string, x: number, y: number, corpo = 18) => scrivi(t, x, y, `500 ${corpo}px Figtree, sans-serif`, GRIGIO);
+  const stampa = (t: string, x: number, y: number, corpo = 18) => scrivi(t, x, y, `500 ${corpo}px "Hanken Grotesk Variable", sans-serif`, GRIGIO);
   const mano = (t: string, x: number, y: number, largo?: number, corpo = 44) => { g.save(); g.translate(x, y); g.rotate(((t.length * 7 + y) % 5 - 2) * 0.004); scrivi(t, 0, 0, `500 ${corpo}px Caveat, cursive`, BIRO, largo); g.restore(); };
   const linea = (x: number, y: number, x2: number, y2: number) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); };
   const riquadro = (x: number, y: number, l: number, a: number, fondo?: string) => { if (fondo) { g.fillStyle = fondo; g.fillRect(x, y, l, a); } g.strokeRect(x, y, l, a); };
@@ -23,9 +23,9 @@ export async function disegna(f: Foglio): Promise<Blob> {
   g.fillStyle = carta; g.fillRect(0, 0, 930, 1290);
   g.shadowColor = 'transparent'; g.strokeStyle = RIGA; g.lineWidth = 1.5;
 
-  scrivi('S.I.A.B. Sagl', 44, 82, '500 34px Figtree, sans-serif', '#17596b');
+  scrivi('S.I.A.B. Sagl', 44, 82, '500 34px "Hanken Grotesk Variable", sans-serif', '#12709f');
   stampa('Sanitari, riscaldamento, ventilazione', 44, 110, 17);
-  scrivi(`N. ${f.numero}`, 760, 82, '500 30px Figtree, sans-serif', '#a04a1c');
+  scrivi(`N. ${f.numero}`, 760, 82, '500 30px "Hanken Grotesk Variable", sans-serif', '#a04a1c');
   stampa('Data', 44, 190); mano(f.data, 98, 190); linea(44, 202, 440, 202);
   stampa('Luogo', 470, 190); mano(f.luogo, 535, 190, 345); linea(470, 202, 886, 202);
   stampa('Cliente', 44, 262); mano(f.cliente, 118, 262, 760); linea(44, 274, 886, 274);

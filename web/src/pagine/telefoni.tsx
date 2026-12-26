@@ -2,7 +2,7 @@ import { Copy, Power, RotateCw, Smartphone, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { StatoCollegamento, StatoCopie } from '../../../shared/tipi.ts';
 import { chiama, rinfresca, useDati, vai } from '../api.ts';
-import { avvisa, Bottone, Campo, Caricamento, Etichetta, Link, Testata, useAzione, useSessione } from '../ui/base.tsx';
+import { avvisa, Bottone, Campo, Caricamento, Etichetta, Link, Testata, useAzione, useSessione, quandoOra } from '../ui/base.tsx';
 
 const alle = (iso: string) => new Date(iso).toLocaleTimeString('it-CH', { hour: '2-digit', minute: '2-digit' });
 const comando = (cosa: string, corpo: object = {}) => async () => { await chiama('POST', `/telefoni/${cosa}`, corpo); rinfresca(); };
@@ -67,7 +67,7 @@ export function CopiaDiSicurezza() {
     <section className="blocco"><div className="titolo-riga"><h2>Copia di sicurezza</h2><Etichetta tono={d.errore ? 'avviso' : d.cartella ? 'fatto' : 'manca'}>{d.errore ? 'non riuscita' : d.cartella ? 'attiva' : 'solo su questo PC'}</Etichetta></div>
       <p>Tutti i dati stanno su questo PC. Se si rompe, li ritrovi solo se c’è una copia altrove: scegli una chiavetta, un disco di rete o una cartella OneDrive.</p>
       {d.errore && <p className="nota">{d.errore}</p>}
-      <div className="fila" style={{ alignItems: 'end' }}><div style={{ flex: '1 1 16rem' }}><Campo nome="Cartella della copia" aiuto={d.ultima ? `Ultima copia: ${new Date(d.ultima).toLocaleString('it-CH', { dateStyle: 'short', timeStyle: 'short' })}. Si aggiorna ogni ora.` : 'Il percorso completo, per esempio E:\\MexiA copia.'}>{(id) => <input id={id} spellCheck={false} value={cartella ?? ''} onChange={(e) => setCartella(e.target.value)} />}</Campo></div></div>
+      <div className="fila" style={{ alignItems: 'end' }}><div style={{ flex: '1 1 16rem' }}><Campo nome="Cartella della copia" aiuto={d.ultima ? `Ultima copia: ${quandoOra(d.ultima)}. Si aggiorna ogni ora.` : 'Il percorso completo, per esempio E:\\MexiA copia.'}>{(id) => <input id={id} spellCheck={false} value={cartella ?? ''} onChange={(e) => setCartella(e.target.value)} />}</Campo></div></div>
       <div className="fila"><Bottone disabled={!cartella?.trim()} attesa={attesa} onClick={() => void scegli(cartella!.trim())}>{d.cartella && cartella === d.cartella ? 'Copia adesso' : 'Usa questa cartella'}</Bottone>{d.cartella && <Bottone tono="testo" onClick={() => { setCartella(''); void scegli(''); }}>Non usarla più</Bottone>}</div>
       <p className="tenue">I dati di lavoro sono in {d.dati}</p>
     </section>

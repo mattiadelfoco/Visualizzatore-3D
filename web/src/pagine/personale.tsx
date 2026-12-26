@@ -4,14 +4,14 @@ import { dataBreve, leggiOre, ore, oreDecimali } from '../../../shared/date.ts';
 import { vacanzeCcl } from '../../../shared/ore.ts';
 import { nomeCompleto, PERMESSI, type Accesso, type StatoCollegamento, type Utente } from '../../../shared/tipi.ts';
 import { chiama, rinfresca, useDati, useRotta, vai } from '../api.ts';
-import { avvisa, Bottone, Campo, Caricamento, Conferma, Etichetta, Finestra, Link, Pallino, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
+import { avvisa, Bottone, Campo, Caricamento, Conferma, Etichetta, Finestra, Link, Pallino, Testata, useAzione, useSessione, Vuoto, quandoOra } from '../ui/base.tsx';
 import { CodiceQr } from '../ui/codice-qr.tsx';
 import { Modulo, type CampoModulo } from '../ui/modulo.tsx';
 import { copiaTesto } from './telefoni.tsx';
 
 const RUOLI = { tecnico: 'Tecnico', ufficio: 'Amministrazione', titolare: 'Titolare' };
 type Persona = Utente & { ultimo_accesso: string | null; dispositivi: number; invito_scade: string | null };
-const momento = (t: string) => new Date(t).toLocaleString('it-CH', { dateStyle: 'short', timeStyle: 'short' });
+const momento = (t: string) => quandoOra(t);
 
 /** A che punto è una persona con l'app: è la prima cosa che l'ufficio vuole sapere. */
 function StatoAccesso({ u }: { u: Persona }) {
@@ -128,7 +128,7 @@ function ModuloPersona({ modulo, chiudi, creata }: { modulo: Partial<Utente>; ch
   const s = useSessione(), anno = +s.oggi.slice(0, 4), settimana = (o: number[] | null | undefined) => (o ?? s.orario.standard).reduce((a, b) => a + b, 0);
   return (
     <Modulo larga titolo={modulo.id ? nomeCompleto(modulo as Utente) : 'Nuova persona'} azione={modulo.id ? 'Salva' : 'Crea'} fatto={modulo.id ? 'Salvato' : 'Persona creata'} chiudi={chiudi}
-        iniziali={{ nome: '', cognome: '', username: '', ruolo: 'tecnico', attivo: true, in_mensile: true, telefono: '', email: '', matricola: '', qualifica: '', data_nascita: null, avs: '', permesso: '', data_assunzione: null, data_cessazione: null, alias: '', colore: '#17596b', vacanze_giorni: 25, vacanze_iniziali: 25, ore_iniziali: 0, saldo_dal: s.oggi, costo_orario: null, ...modulo, settimana: oreDecimali(settimana(modulo.orario)) }}
+        iniziali={{ nome: '', cognome: '', username: '', ruolo: 'tecnico', attivo: true, in_mensile: true, telefono: '', email: '', matricola: '', qualifica: '', data_nascita: null, avs: '', permesso: '', data_assunzione: null, data_cessazione: null, alias: '', colore: '#12709f', vacanze_giorni: 25, vacanze_iniziali: 25, ore_iniziali: 0, saldo_dal: s.oggi, costo_orario: null, ...modulo, settimana: oreDecimali(settimana(modulo.orario)) }}
         cambiato={(v, k) => {
           if (k === 'data_nascita' && v.data_nascita) return { ...v, vacanze_giorni: vacanzeCcl(v.data_nascita, anno) };
           if ((k === 'nome' || k === 'cognome') && !modulo.id && v.nome && v.cognome) return { ...v, username: (v.nome[0] + v.cognome).normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase() };

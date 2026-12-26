@@ -5,7 +5,7 @@ import { FESTE, FESTE_PARIFICATE, type ChiaveFesta } from '../../../shared/festi
 import { LUOGHI_PRANZO, MODELLI_AI, type Impostazioni, type LuogoPranzo, type StatoArchivio } from '../../../shared/tipi.ts';
 import { chiama, rinfresca, useDati, useRotta, vai } from '../api.ts';
 import { ePdf, leggiModello } from '../pdf.ts';
-import { avvisa, Bottone, Campo, Caricamento, Etichetta, Testata, useAzione, useSessione } from '../ui/base.tsx';
+import { avvisa, Bottone, Campo, Caricamento, Etichetta, Testata, useAzione, useSessione, quandoOra } from '../ui/base.tsx';
 import { TestaFoglio } from '../ui/foglio.tsx';
 import { CopiaDiSicurezza } from './telefoni.tsx';
 
@@ -143,7 +143,7 @@ function CartellaPc() {
   return (
     <Blocco titolo="Cartella sul PC" stato={<Etichetta tono={d.errore ? 'avviso' : d.cartella ? 'fatto' : 'neutro'}>{d.errore ? 'non riuscita' : d.cartella ? 'attiva' : 'spenta'}</Etichetta>} sotto="MexiA tiene aggiornata una cartella di Windows con le stesse cartelle dell’archivio e un PDF per ogni bollettino, con il giorno nel nome. Può essere anche un disco di rete.">
       {d.errore && <p className="nota">{d.errore}</p>}
-      <Campo nome="Cartella" aiuto={d.ultima ? `${d.documenti} documenti, aggiornata il ${new Date(d.ultima).toLocaleString('it-CH', { dateStyle: 'short', timeStyle: 'short' })}` : 'Il percorso completo, per esempio D:\\Bollettini.'}>{(id) => <input id={id} spellCheck={false} value={cartella ?? ''} onChange={(e) => setCartella(e.target.value)} />}</Campo>
+      <Campo nome="Cartella" aiuto={d.ultima ? `${d.documenti} documenti, aggiornata il ${quandoOra(d.ultima)}` : 'Il percorso completo, per esempio D:\\Bollettini.'}>{(id) => <input id={id} spellCheck={false} value={cartella ?? ''} onChange={(e) => setCartella(e.target.value)} />}</Campo>
       <div className="fila"><Bottone disabled={!cartella?.trim()} attesa={attesa} onClick={() => void scegli(cartella!.trim())}>{d.cartella && cartella === d.cartella ? 'Aggiorna adesso' : 'Usa questa cartella'}</Bottone>{d.cartella && <Bottone tono="testo" onClick={() => { setCartella(''); void scegli(''); }}>Non usarla più</Bottone>}</div>
       <p className="tenue">Per spostare o rinominare un bollettino fallo nell’Archivio di MexiA: qui i file si aggiornano da soli.</p>
     </Blocco>

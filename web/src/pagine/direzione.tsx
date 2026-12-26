@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { aggiungiMesi, dataBreve, giorniDelMese, meseDi, ore, oreDecimali } from '../../../shared/date.ts';
 import { TIPI_LAVORO, type Report } from '../../../shared/tipi.ts';
 import { useDati, vai } from '../api.ts';
-import { Bottone, Caricamento, franchi, SceltaMese, Scelte, Testata, useSessione, Vuoto } from '../ui/base.tsx';
+import { Bottone, Caricamento, franchi, SceltaMese, Scelte, Testata, useSessione, Vuoto, parola, quandoOra } from '../ui/base.tsx';
 
 // ---- report ----
 
@@ -34,16 +34,13 @@ export function PaginaReport() {
 
 // ---- registro ----
 
-// Nel registro restano le parole di quando è stato scritto; a schermo si usano quelle dei menu.
-const PAROLE: Record<string, string> = { intervento: 'appuntamento', utente: 'persona', approvato: 'confermato', 'approvazione tolta': 'conferma tolta' };
-const parola = (x: string) => PAROLE[x] ?? x;
 interface Voce { id: number; quando: string; utente_id: number | null; azione: string; oggetto: string; oggetto_id: number | null; dettagli: unknown }
 export function PaginaRegistro() {
   const s = useSessione(), [prima, setPrima] = useState<number | null>(null), { dati, errore } = useDati<Voce[]>(`/registro${prima ? `?prima=${prima}` : ''}`);
   return (
     <main>
       <Testata titolo="Registro" sotto="Chi ha cambiato che cosa. Non si può modificare." />
-      {!dati ? <Caricamento errore={errore} /> : dati.length === 0 ? <Vuoto>Ancora niente.</Vuoto> : <div className="scorri"><table><thead><tr><th>Quando</th><th>Chi</th><th>Che cosa</th></tr></thead><tbody>{dati.map((r) => <tr key={r.id}><td className="num" style={{ whiteSpace: 'nowrap' }}>{new Date(r.quando).toLocaleString('it-CH', { dateStyle: 'short', timeStyle: 'short' })}</td><td>{r.utente_id ? s.nome(r.utente_id) : 'Lettura automatica'}</td><td>{r.oggetto === 'bollettino' && r.oggetto_id ? <a href={`/bollettini/${r.oggetto_id}`} onClick={(e) => { e.preventDefault(); vai(`/bollettini/${r.oggetto_id}`); }}>{r.oggetto} {r.oggetto_id}</a> : parola(r.oggetto)} {parola(r.azione)}{r.dettagli != null && <details><summary>Dettagli</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '.875rem', margin: 0 }}>{JSON.stringify(r.dettagli, null, 1)}</pre></details>}</td></tr>)}</tbody></table></div>}
+      {!dati ? <Caricamento errore={errore} /> : dati.length === 0 ? <Vuoto>Ancora niente.</Vuoto> : <div className="scorri"><table><thead><tr><th>Quando</th><th>Chi</th><th>Che cosa</th></tr></thead><tbody>{dati.map((r) => <tr key={r.id}><td className="num" style={{ whiteSpace: 'nowrap' }}>{quandoOra(r.quando)}</td><td>{r.utente_id ? s.nome(r.utente_id) : 'Lettura automatica'}</td><td>{r.oggetto === 'bollettino' && r.oggetto_id ? <a href={`/bollettini/${r.oggetto_id}`} onClick={(e) => { e.preventDefault(); vai(`/bollettini/${r.oggetto_id}`); }}>{r.oggetto} {r.oggetto_id}</a> : parola(r.oggetto)} {parola(r.azione)}{r.dettagli != null && <details><summary>Dettagli</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '.875rem', margin: 0 }}>{JSON.stringify(r.dettagli, null, 1)}</pre></details>}</td></tr>)}</tbody></table></div>}
       <div className="fila" style={{ marginTop: '1rem' }}>{prima && <Bottone onClick={() => setPrima(null)}>Più recenti</Bottone>}{dati?.length === 100 && <Bottone onClick={() => setPrima(dati.at(-1)!.id)}>Più vecchi</Bottone>}</div>
     </main>
   );

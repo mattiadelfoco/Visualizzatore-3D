@@ -21,8 +21,8 @@ export function PaginaArchivio() {
   const cartelle = c?.cartelle ?? [], corrente = cartelle.find((x) => x.id === scelta), sotto = cartelle.filter((x) => x.genitore_id === scelta), radice = !corrente && !daArchiviare;
   useEffect(() => { const t = setTimeout(() => { setCerca(q.trim()); setPagina(1); }, 300); return () => clearTimeout(t); }, [q]);
   useEffect(() => { setScelti([]); setPagina(1); }, [scelta, daArchiviare]);
-  // Dalla prima pagina la ricerca guarda in tutto l'archivio.
-  const url = radice && !cerca ? null : `/bollettini?perPagina=60&pagina=${pagina}${radice ? '' : `&cartella=${scelta ?? 0}`}${cerca ? `&q=${encodeURIComponent(cerca)}` : ''}`, { dati, errore: male } = useDati<Elenco>(url, 20);
+  // La prima pagina mostra gli ultimi arrivati, pronti da trascinare; da lì la ricerca guarda in tutto l'archivio.
+  const ultimi = radice && !cerca, url = ultimi && !c?.cartelle.length ? null : `/bollettini?perPagina=${ultimi ? 20 : 60}&pagina=${pagina}${radice ? '' : `&cartella=${scelta ?? 0}`}${cerca ? `&q=${encodeURIComponent(cerca)}` : ''}`, { dati, errore: male } = useDati<Elenco>(url, 20);
   const righe = (dati?.righe ?? []).filter((b) => b.stato !== 'annullato' && (!radice || b.stato !== 'in_lettura'));
   const metti = (ids: number[], id: number | null) => esegui(async () => { const r = await chiama<{ spostati: number }>('POST', '/archivio/sposta', { ids, cartella_id: id }); avvisa(r.spostati === 1 ? 'Spostato' : `${r.spostati} spostati`); setScelti([]); rinfresca(); });
   const riceve = (id: number | null, chiave: number) => (s.ufficio ? {
@@ -40,7 +40,7 @@ export function PaginaArchivio() {
         <nav className="schede cartelle" aria-label="Cartelle">
           {s.ufficio && <div className={`riga-cartella ${sopra === 0 ? 'sopra' : ''}`} {...riceve(null, 0)}><Link a="/archivio?cartella=0" aria-current={daArchiviare ? 'page' : undefined}><Inbox size={18} aria-hidden /><span>Da archiviare</span>{c.daArchiviare > 0 && <span className="quanti">{c.daArchiviare}</span>}</Link></div>}
           {inOrdine(cartelle).map(([x, livello]) => <div key={x.id} className={`riga-cartella ${sopra === x.id ? 'sopra' : ''}`} style={{ paddingLeft: `${livello * 1.1}rem` }} {...riceve(x.id, x.id)}>
-            <Link a={`/archivio?cartella=${x.id}`} aria-current={x.id === scelta ? 'page' : undefined}>{x.id === scelta ? <FolderOpen size={18} aria-hidden /> : <Folder size={18} aria-hidden />}<span>{x.nome}</span>{x.bollettini > 0 && <span className="quanti">{x.bollettini}</span>}</Link>
+            <Link a={`/archivio?cartella=${x.id}`} aria-current={x.id === scelta ? 'page' : undefined}>{x.id === scelta ? <FolderOpen size={18} aria-hidden /> : <Folder size={18} aria-hidden />}<span title={x.nome}>{x.nome}</span>{x.bollettini > 0 && <span className="quanti">{x.bollettini}</span>}</Link>
             {s.ufficio && <button type="button" className="icona" aria-label={`Modifica la cartella ${x.nome}`} onClick={() => setModulo(x)}><Pencil size={16} /></button>}</div>)}
         </nav>
         <div>
@@ -49,8 +49,9 @@ export function PaginaArchivio() {
           {radice && !cerca && (cartelle.length === 0 ? (
             <Vuoto azione={s.ufficio && <Bottone tono="primario" onClick={() => setModulo({})}><FolderPlus size={18} aria-hidden />Crea la prima cartella</Bottone>}>{s.ufficio ? 'Crea una cartella per ogni commessa o lavoro, poi trascinaci dentro i bollettini. Se la colleghi a una commessa, i suoi bollettini ci vanno da soli.' : 'L’ufficio non ha ancora creato cartelle.'}</Vuoto>
           ) : <p className="tenue">{s.ufficio && c.daArchiviare > 0 ? <>{c.daArchiviare === 1 ? 'Un bollettino aspetta' : `${c.daArchiviare} bollettini aspettano`} una cartella. <Link a="/archivio?cartella=0">Sistemali adesso</Link></> : 'Scegli una cartella, oppure cerca un cliente o un lavoro.'}</p>)}
+          {ultimi && righe.length > 0 && <h2 style={{ margin: '1.5rem 0 .5rem' }}>Arrivati da poco</h2>}
           {!radice && !cerca && sotto.length > 0 && corrente && <div className="fila" style={{ marginBottom: '1rem' }}>{sotto.map((x) => <Bottone key={x.id} onClick={() => via(`?cartella=${x.id}`)}><Folder size={18} aria-hidden />{x.nome}</Bottone>)}</div>}
-          {url && (!dati ? <Caricamento errore={male} /> : righe.length === 0 ? <Vuoto>{cerca ? 'Nessun bollettino trovato.' : daArchiviare ? 'Tutto archiviato.' : 'Questa cartella è vuota. Trascina qui i bollettini da “Da archiviare”, oppure caricane di nuovi.'}</Vuoto> : (
+          {url && (!dati ? <Caricamento errore={male} /> : righe.length === 0 ? !ultimi && <Vuoto>{cerca ? 'Nessun bollettino trovato.' : daArchiviare ? 'Tutto archiviato.' : 'Questa cartella è vuota. Trascina qui i bollettini da “Da archiviare”, oppure caricane di nuovi.'}</Vuoto> : (
             <div className="documenti">{righe.map((b) => { const presi = scelti.includes(b.id) ? scelti : [b.id]; return (
               <div key={b.id} className={`documento ${scelti.includes(b.id) ? 'scelto' : ''}`} draggable={s.ufficio} onDragStart={(e) => { e.dataTransfer.setData(TRASCINA, JSON.stringify(presi)); e.dataTransfer.effectAllowed = 'move'; }}>
                 {s.ufficio && <input type="checkbox" className="casella" aria-label={`Scegli ${b.nome_file || b.cliente}`} checked={scelti.includes(b.id)} onChange={(e) => setScelti(e.target.checked ? [...scelti, b.id] : scelti.filter((x) => x !== b.id))} />}
@@ -60,7 +61,7 @@ export function PaginaArchivio() {
               </div>
             ); })}</div>
           ))}
-          {dati && dati.totale > 60 && <div className="fila" style={{ justifyContent: 'center', marginTop: '1rem' }}><Bottone disabled={pagina === 1} onClick={() => setPagina(pagina - 1)}>Più recenti</Bottone><span className="num">{pagina} di {Math.ceil(dati.totale / 60)}</span><Bottone disabled={pagina * 60 >= dati.totale} onClick={() => setPagina(pagina + 1)}>Più vecchi</Bottone></div>}
+          {dati && !ultimi && dati.totale > 60 && <div className="fila" style={{ justifyContent: 'center', marginTop: '1rem' }}><Bottone disabled={pagina === 1} onClick={() => setPagina(pagina - 1)}>Più recenti</Bottone><span className="num">{pagina} di {Math.ceil(dati.totale / 60)}</span><Bottone disabled={pagina * 60 >= dati.totale} onClick={() => setPagina(pagina + 1)}>Più vecchi</Bottone></div>}
           {scelti.length > 0 && <div className="barra-scelta" role="group" aria-label="Bollettini scelti"><span>{scelti.length} {scelti.length === 1 ? 'scelto' : 'scelti'}</span><Bottone tono="primario" onClick={() => setSposta(true)}><FolderInput size={18} aria-hidden />Sposta in</Bottone>{!daArchiviare && !radice && <Bottone tono="testo" onClick={() => void metti(scelti, null)}><ArchiveRestore size={18} aria-hidden />Togli dalla cartella</Bottone>}<Bottone tono="testo" aria-label="Togli la selezione" onClick={() => setScelti([])}><X size={18} aria-hidden /></Bottone></div>}
         </div>
       </div>

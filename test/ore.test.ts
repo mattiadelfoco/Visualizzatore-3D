@@ -3,7 +3,7 @@ import { aggiungiGiorni, aggiungiMesi, dataBreve, durata, giorniDelMese, giornoS
 import { festa, FESTE_PARIFICATE, festeDellAnno, pasqua } from '../shared/festivita.ts';
 import { avsValido, calcolaGiorno, calcolaSettimana, controlliMese, formattaAvs, pausaImplicita, pausaMinima, pranzoAtteso, totalizza, vacanzeCcl, type DatiGiorno } from '../shared/ore.ts';
 import { pranzoSuo, trovaCliente, trovaPersona } from '../shared/nomi.ts';
-import { IMPOSTAZIONI_BASE as IMP } from '../shared/tipi.ts';
+import { IMPOSTAZIONI_BASE as IMP, raccogliAvvisi } from '../shared/tipi.ts';
 
 const v = (inizio: string | null, fine: string | null, pausa_min = 0, minuti = 0, tipo = 'lavoro' as const, bollettino_id: number | null = 1) => ({ tipo, inizio, fine, pausa_min, minuti, bollettino_id });
 const g = (data: string, extra: Partial<DatiGiorno> = {}) => calcolaGiorno({ data, oggi: '2027-12-31', voci: [], assenze: [], orario: null, ...extra }, IMP);
@@ -163,5 +163,13 @@ describe('nomi scritti a mano', () => {
     expect(trovaCliente('Trattoria da Gino', C)).toBe(2);
     expect(trovaCliente('Cond. via Verdi 12', C)).toBe(1);
     expect(trovaCliente('Officina Neri', C)).toBeNull();
+  });
+});
+
+describe('avvisi ripetuti', () => {
+  it('lo stesso avviso in tre giorni diventa una riga sola, gli altri restano', () => {
+    const a = ['2026-12-01', '2026-12-02', '2026-12-03'].map((data) => ({ data, testo: 'Ore senza inizio e fine' }));
+    expect(raccogliAvvisi([...a, { data: '2026-12-02', testo: 'Mancano 2h' }])).toEqual([{ data: '', testo: 'In 3 giorni: ore senza inizio e fine' }, { data: '2026-12-02', testo: 'Mancano 2h' }]);
+    expect(raccogliAvvisi(a.slice(1))).toEqual(a.slice(1));
   });
 });

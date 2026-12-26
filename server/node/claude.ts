@@ -9,9 +9,9 @@ function spiega(e: unknown): Errore {
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new Errore(502, 'La chiave per la lettura automatica non è valida: controllala nelle impostazioni.');
   if (e instanceof Anthropic.RateLimitError) return new Errore(502, 'Troppe letture insieme: riprova tra un minuto.');
   if (e instanceof Anthropic.BadRequestError && /credit/i.test(e.message)) return new Errore(502, 'Il credito per la lettura automatica è finito: va ricaricato su platform.claude.com.');
-  if (e instanceof Anthropic.APIConnectionError) return new Errore(502, 'Il server non riesce a collegarsi al servizio di lettura: riprova.');
+  if (e instanceof Anthropic.APIConnectionError) return new Errore(502, 'Il servizio di lettura non risponde: riprova fra poco.');
   console.error('Lettura automatica:', e instanceof Error ? e.message : e);
-  return new Errore(502, 'La lettura automatica non è riuscita: scrivi tu le ore guardando il bollettino.');
+  return new Errore(502, 'La lettura automatica non è riuscita.');
 }
 
 /** Lettura dei bollettini, in foto o in PDF, con Claude. La chiave viene dall'ambiente oppure dalle impostazioni. */

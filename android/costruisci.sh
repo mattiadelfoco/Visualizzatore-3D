@@ -20,12 +20,12 @@ import sys, os
 from PIL import Image
 da, res = sys.argv[1:]
 i = Image.open(da).convert('RGBA')
-fondo = Image.new('RGBA', i.size, (0x17, 0x59, 0x6b, 255))
+fondo = Image.new('RGBA', i.size, (0x12, 0x70, 0x9f, 255))
 for nome, k in dict(mdpi=1, hdpi=1.5, xhdpi=2, xxhdpi=3, xxxhdpi=4).items():
     d = f'{res}/mipmap-{nome}'; os.makedirs(d, exist_ok=True)
     i.resize((int(48*k),)*2, Image.LANCZOS).save(f'{d}/icona.png')
     # Icona adattiva: Android ritaglia i bordi, il disegno sta nei 72 punti centrali su 108.
-    t = Image.new('RGBA', (int(108*k),)*2, (0x17, 0x59, 0x6b, 255)); m = int(76*k)
+    t = Image.new('RGBA', (int(108*k),)*2, (0x12, 0x70, 0x9f, 255)); m = int(76*k)
     piccola = Image.alpha_composite(fondo, i).resize((m, m), Image.LANCZOS)
     t.paste(piccola, ((t.width-m)//2,)*2); t.save(f'{d}/icona_davanti.png')
 PY

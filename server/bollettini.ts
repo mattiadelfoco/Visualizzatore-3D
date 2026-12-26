@@ -454,7 +454,7 @@ export class Bollettini {
       await this.completaVia(id);
     } catch (e) {
       console.error(`Lettura del bollettino ${id} non riuscita:`, e instanceof Error ? e.message : e);
-      lascia({ ...vuota, errore: e instanceof Errore ? e.message : 'La lettura automatica non è riuscita: scrivi tu le ore guardando il bollettino.' });
+      lascia({ ...vuota, errore: e instanceof Errore ? e.message : 'La lettura automatica non è riuscita.' });
       await this.completaVia(id);
     }
   }

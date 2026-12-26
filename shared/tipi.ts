@@ -219,6 +219,17 @@ export interface Totali {
   contatoreA: number; contatoreB: number; oltreMassimo: number; mancanti: number; assenze: Partial<Record<TipoAssenza, number>>; giorniLavorati: number; giorniPicchetto: number; pranzi: Record<LuogoPranzo, number>;
 }
 export interface MensileUtente { utente: UtenteBreve & { matricola: string }; giorni: Riga[]; settimane: Settimana[]; totali: Totali; segnalazioni: { data: string; testo: string }[]; confermato_il: string | null }
+/** Lo stesso avviso in tre o più giorni diventa una riga sola: ripetuto ogni giorno nasconderebbe gli altri. */
+export function raccogliAvvisi(a: { data: string; testo: string }[]): { data: string; testo: string }[] {
+  const quanti = Map.groupBy(a, (x) => x.testo), visti = new Set<string>();
+  return a.flatMap((x) => {
+    const n = quanti.get(x.testo)!.length;
+    if (n < 3) return [x];
+    if (visti.has(x.testo)) return [];
+    visti.add(x.testo);
+    return [{ data: '', testo: `In ${n} giorni: ${x.testo.replace(/^./, (c) => c.toLowerCase())}` }];
+  });
+}
 export interface Mensile { mese: string; chiuso: { da: string; il: string } | null; utenti: MensileUtente[] }
 /** Correzione di un saldo: ore pagate, giorni riconosciuti, errori del passato. `minuti` può essere negativo. */
 export interface Movimento { id: number; utente_id: number; data: string; conto: 'vacanze' | 'A' | 'B'; minuti: number; motivo: string; creato_il: string }

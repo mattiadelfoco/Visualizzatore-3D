@@ -31,6 +31,6 @@ it('invia foto, istruzioni e schema, e riceve i dati', async () => {
 });
 it.each([
   ['chiave sbagliata', () => ({ stato: 401, corpo: { type: 'error', error: { type: 'authentication_error', message: 'x' } } }), /chiave/],
-  ['rifiuto', () => messaggio('', 'refusal'), /scrivi tu le ore/], ['risposta troncata', () => messaggio('{"e_un', 'max_tokens'), /scrivi tu le ore/],
-  ['schema non rispettato', () => messaggio('{"data": 3}', 'end_turn'), /scrivi tu le ore/],
+  ['rifiuto', () => messaggio('', 'refusal'), /non è riuscita/], ['risposta troncata', () => messaggio('{"e_un', 'max_tokens'), /non è riuscita/],
+  ['schema non rispettato', () => messaggio('{"data": 3}', 'end_turn'), /non è riuscita/],
 ] as const)('errori spiegati in italiano: %s', async (_n, r, atteso) => { rispondi = r as any; await expect(leggi()).rejects.toThrow(atteso); });
