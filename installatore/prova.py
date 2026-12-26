@@ -6,6 +6,7 @@ fa partire uno scanner finto all'indirizzo di quello vero, chiude la finestra e 
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -60,8 +61,9 @@ def registro():
 
 
 def acceso():
+    """Guarda solo se la porta è aperta: una richiesta vera varrebbe come una finestra ancora aperta."""
     try:
-        urllib.request.urlopen(B + "/api/progetti", timeout=2)
+        socket.create_connection(("127.0.0.1", 8350), 2).close()
         return True
     except OSError:
         return False
