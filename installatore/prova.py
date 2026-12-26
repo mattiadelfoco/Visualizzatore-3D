@@ -180,8 +180,9 @@ ps("Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWin
 aspetta(lambda: not acceso(), 40, "chiusa la finestra il programma resta acceso")
 passo(9, "chiusa la finestra si è chiuso anche il programma")
 
-subprocess.run([CASA / "Disinstalla.exe", "/S", f"_?={CASA}"], check=True)
+subprocess.run([CASA / "Disinstalla.exe", "/S"], check=True)  # si copia altrove e prosegue da sola: si aspetta che la cartella sparisca
+aspetta(lambda: not CASA.exists(), 150, "la disinstallazione non finisce: " + ", ".join(p.name for p in CASA.glob("*")))
 resta = situazione(prima)
-assert not PY.exists() and not collegamento.exists() and "192.168.1.2/" not in resta[0] and "Enabled" in resta[1], resta
+assert not collegamento.exists() and "192.168.1.2/" not in resta[0] and "Enabled" in resta[1], resta
 assert dwg[0].is_file(), "i progetti devono restare"
 passo(10, "disinstallato: programma, icona e indirizzo di rete tolti, progetti rimasti")
