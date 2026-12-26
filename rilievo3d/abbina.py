@@ -539,10 +539,11 @@ def _lavabo(ctx: Contesto, o: Oggetto) -> Prova | None:
         ciotola = cima is None or 0.06 < cima - z < 0.24
         incassato = cima is None or cima - z < 0.06
         if z0 is not None and z - z0 > 0.18 and l > 0.44:
+            vasche = ({"vasche": "una"}, {"vasche": "due"}) if lf > 0.95 else ({},)
             if incassato:
-                prove.append(Prova("mobile_lavabo", uf, lf, p, z0, z, {}))
+                prove += [Prova("mobile_lavabo", uf, lf, p, z0, z, dict(k)) for k in vasche]
             if l > 0.55 and ciotola:
-                prove += [Prova("mobile_ciotola", uf, lf, p, z0, z, {"ciotola": c}) for c in (0.13, 0.15)]
+                prove += [Prova("mobile_ciotola", uf, lf, p, z0, z, {"ciotola": c, **k}) for c in (0.13, 0.15) for k in vasche]
         if l < 0.82:
             prove.append(Prova("lavabo_sospeso", u, l, p, 0.38 if o.z0 > 0.05 or z0 is None else 0.0, z, {}))
     if not prove:
@@ -696,7 +697,8 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
         l, p, h, muro = o.larghezza, o.profondita, o.altezza, o.parete is not None
         nome = o.nome.rstrip(" 0123456789")
         if muro and l < 0.17 and p > 0.30 and h > 0.40 and o.z0 > 0.04 and (altra := _altra_parete(ctx, o)):
-            (rif, u), l, p = altra, p, l  # sottile e in un angolo: sta appeso all'altra parete
+            (rif, u), l = altra, p  # sottile e in un angolo: sta appeso all'altra parete
+            p = float((np.array(o.centro) - rif.parete.a) @ rif.parete.normale_interna + o.larghezza / 2)  # sporge fin qui, anche se staccato dal muro
         if nome == "Trave":
             metti(rif, Prova("trave", u, l, p, o.z0, r.altezza, {}), o, serie=False)
             continue

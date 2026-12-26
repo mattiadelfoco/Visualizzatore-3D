@@ -294,10 +294,15 @@ def _mobile(l, p, z0, z1, file=2, colonne=1, presa="gola", vuoto=0.0) -> list[Pe
     return [corpo, *_frontali(l, p - 0.020, z0, z1, file, colonne, presa)]
 
 
-def mobile_lavabo(l, p, z0, z1, cassetti=2) -> list[Pezzo]:
+def _due_vasche(l, vasche, soglia) -> bool:
+    """Quanti catini: lo dice il rilievo; se non si sa, dipende dalla larghezza."""
+    return l >= 0.9 and vasche == "due" if vasche in ("una", "due") else l >= soglia
+
+
+def mobile_lavabo(l, p, z0, z1, cassetti=2, vasche="automatico") -> list[Pezzo]:
     """Mobile sospeso con lavabo integrato; z1 è il piano del lavabo."""
     top = 0.018
-    doppio = l >= 1.15
+    doppio = _due_vasche(l, vasche, 1.35)
     w = min(0.56, l / (2 if doppio else 1) - 0.10)
     catini = [(-l / 4, w), (l / 4, w)] if doppio else [(0.0, w if l < 0.9 else 0.58)]
     pezzi = [*_mobile(l - 0.006, p - 0.004, z0, z1 - top, cassetti, 2 if doppio else 1, vuoto=0.115), *_top_lavabo(l, 0, p, z1 - top, z1, catini)]
@@ -309,12 +314,12 @@ def mobile_lavabo(l, p, z0, z1, cassetti=2) -> list[Pezzo]:
 FORMA_CIOTOLA = {"ciotola": (0.08, 0.13, 0.20), "ciotola_l": (0.28, 0.42, 0.65), "ciotola_p": (0.26, 0.40, 0.48), "ciotola_y": (0.02, 0.035, 0.12), "rubinetto": (0.040, 0.052, 0.10), "becco": (0.05, 0.17, 0.26)}
 
 
-def mobile_ciotola(l, p, z0, z1, **forma) -> list[Pezzo]:
+def mobile_ciotola(l, p, z0, z1, vasche="automatico", **forma) -> list[Pezzo]:
     """Mobile con piano e lavabo da appoggio; z1 è il piano del mobile."""
     f = _tipici(FORMA_CIOTOLA, forma)
     ciotola, ry = f["ciotola"], f["rubinetto"]
     top = 0.040
-    doppio = l >= 1.35
+    doppio = _due_vasche(l, vasche, 1.35)
     d = f["ciotola_l"]
     dy = min(f["ciotola_p"], p - 0.05)
     pezzi = [*_mobile(l - 0.004, p - 0.002, z0, z1 - top, 2 if z1 - z0 > 0.38 else 1, 2 if doppio else 1), scatola("piano", -l / 2, l / 2, 0, p, z1 - top, z1, 0.003, 0.0015)]

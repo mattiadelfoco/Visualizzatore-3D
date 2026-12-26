@@ -212,3 +212,48 @@ def test_mobile_sospeso_e_lavatrice_che_si_toccano_sono_due_oggetti():
     assert len(_separa_per_fondo(np.vstack([lavatrice, mobile]), [muro], Raggi(0.0))) == 1  # la parte bassa è solo coperta
     assert len(_separa_per_fondo(scatola(0.3, 1.9, 0.0, 0.86, 0.58), [muro], Raggi(0.8))) == 1
     assert len(_separa_per_fondo(scatola(0.3, 1.9, 0.30, 0.86, 0.58), [muro], Raggi(0.8))) == 1
+
+
+def test_gradino_di_pochi_millimetri_non_spezza_il_muro():
+    from rilievo3d.stanza import _senza_gradini
+
+    c = np.array([[1.42, 1.795], [-1.463, 1.795], [-1.463, -1.493], [-1.46, -1.493], [-1.46, -1.748], [1.42, -1.748]])
+    for k in range(6):  # qualunque sia il vertice da cui si parte
+        r = _senza_gradini(np.roll(c, k, 0))
+        assert len(r) == 4
+        assert abs(np.ptp(r[:, 0]) - 2.883) < 1e-6 and abs(np.ptp(r[:, 1]) - 3.543) < 1e-6
+
+
+def test_retta_fra_due_piani_vicini_segue_le_superfici():
+    from rilievo3d.stanza import _non_di_traverso
+
+    rng = np.random.default_rng(0)
+    x = np.r_[rng.uniform(-1, 0, 900), rng.uniform(0, 1, 400)]
+    q = np.c_[x, np.where(x < 0, 0.0, 0.05) + rng.normal(0, 0.003, len(x))]
+    n0 = np.array([-0.045, 1.0]) / np.hypot(0.045, 1.0)
+    n, d = _non_di_traverso(n0, 0.025, q, np.tile([0.0, 1.0], (len(q), 1)), 0.03)
+    assert abs(n[0]) < 0.01 and abs(d) < 0.005
+
+
+def test_riprese_unite_attorno_al_perno():
+    """Le riprese girate sullo stesso treppiede finiscono dove dice il perno, non dove scivolerebbero."""
+    from rilievo3d.bagni import genera_bagno
+    from rilievo3d.collaudo import scansiona_bagno
+    from rilievo3d.registrazione import unisci
+
+    b = genera_bagno(3)
+    scansioni, opz, _ = scansiona_bagno(b, "unitree-l2", 3)
+    for s in scansioni:
+        s.punti = s.punti[::4]
+    fatte, note = unisci(scansioni, opz.modo, opz.rotazioni)
+    o = np.array([s.origine[:2] for s in fatte])
+    assert abs(np.hypot(*(o[0] - o[2])) - 0.06) < 0.006 and abs(np.hypot(*(o[1] - o[3])) - 0.06) < 0.006
+    assert not any(n["spostata"] for n in note)
+
+
+def test_numero_di_catini_scelto_e_non_imposto():
+    from rilievo3d import catalogo
+
+    m = catalogo.modello("mobile_lavabo")
+    quanti = [len(catalogo.geometria("mobile_lavabo", 1.2, 0.5, 0.32, 0.86, {"vasche": v}, 0.4)) for v in ("una", "due")]
+    assert "vasche" in m.opzioni and quanti[0] < quanti[1]

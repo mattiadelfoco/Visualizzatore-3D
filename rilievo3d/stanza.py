@@ -604,7 +604,9 @@ def trova_aperture(parete: Parete, altezza: float, raggi, rumore: float, interni
                 ou, oz = float((o[:2] - a) @ u), float(o[2])
                 netti = u0 + (ou - u0) * k, u1 + (ou - u1) * k, z0 + (oz - z0) * k, z1 + (oz - z1) * k
                 bordi = tuple(x if abs(x - y) < 0.05 else y for x, y in zip(netti, bordi))
-                trovate.append(Apertura("", "specchio", *map(float, bordi), sporgenza, parziale))
+                # A ridosso di un angolo lo specchio riflette solo la parete accanto: il bordo da quella parte è incerto.
+                parziale |= bordi[0] < 0.12 or bordi[1] > lung - 0.12
+                trovate.append(Apertura("", "specchio", *map(float, bordi), sporgenza, bool(parziale)))
                 continue
         # Se sotto l'apertura c'è un oggetto che la copre, prosegue fino a terra.
         if z0 < 0.25 or (z0 < 0.9 and sotto.mean() > 0.6 and z1 > 1.8):
@@ -633,8 +635,10 @@ def _ribalta(oltre, prof, n, sporgenza):
 
 def _specchio(oltre, prof, a, n, interni):
     """Sporgenza dello specchio dalla parete, o None se dietro c'è spazio vero."""
-    # Uno specchio mostra la stanza intera; il vano di una finestra è profondo pochi decimetri.
-    if np.median(prof) < 0.45:
+    # Uno specchio mostra la stanza intera; il vano di una finestra è profondo pochi decimetri. Vicino a un angolo però
+    # anche lo specchio mostra solo cose vicine: lì si accetta solo se quasi tutti i punti sono riflessi di cose vere.
+    vicino = np.median(prof) < 0.45
+    if np.median(prof) < 0.20:
         return None
     if len(oltre) > 4000:
         k = np.random.default_rng(0).choice(len(oltre), 4000, replace=False)
@@ -644,7 +648,7 @@ def _specchio(oltre, prof, a, n, interni):
         d, _ = interni.query(_ribalta(oltre, prof, n, s), distance_upper_bound=0.05)
         prove.append((np.isfinite(d).mean(), s))
     quota, s = max(prove)
-    if quota < 0.55:
+    if quota < (0.80 if vicino else 0.55):
         return None
     k = np.random.default_rng(1).choice(len(oltre), min(2000, len(oltre)), replace=False)
     prove = np.arange(-0.03, 0.2101, 0.002)

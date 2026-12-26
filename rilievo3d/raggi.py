@@ -37,6 +37,7 @@ GIOCO = {"u": 0.02, "l": 0.02, "p": 0.02, "z0": 0.012, "z1": 0.015}
 LARGHI = (0.012, 0.010, 0.008, 0.007, 0.006, 0.005)
 FINI = (0.004, 0.003, 0.003, 0.002, 0.002, 0.0015)
 LIBERTA = 0.05  # la sagoma rilevata si scosta dal catalogo di qualche punto percentuale
+TRASPARENTI = {"lastra", "box_doccia"}
 SALTA = {"placca", "vano", "porta", "porta_scorrevole", "finestra", "box_doccia", "colonna_doccia", "trave", "ingombro", "specchio", "specchio_contenitore"}
 
 
@@ -149,8 +150,11 @@ class Raggi:
                 t = np.where(ok, k, t)
         return t
 
-    def verso(self, x: Elemento, scatola, altri, massimo=24_000) -> Fascio | None:
-        """I raggi che passano per la scatola attorno all'elemento."""
+    def verso(self, x: Elemento, scatola, altri, massimo=24_000, vetri=()) -> Fascio | None:
+        """I raggi che passano per la scatola attorno all'elemento.
+
+        altri: elementi vicini, che fermano i raggi; vetri: quelli trasparenti, che ne fermano solo una parte.
+        """
         m, base = _locali(x)
         lo, hi = np.array(scatola[0], float), np.array(scatola[1], float)
         lo[1] = max(lo[1], 0.0)
@@ -174,6 +178,10 @@ class Raggi:
             n = np.cumsum([0, *(len(v) for v, _ in altri)])
             t, _ = _colpiti(np.vstack([v for v, _ in altri]), np.vstack([f + k for (_, f), k in zip(altri, n)]), fascio.o, fascio.d)
             fascio.sfondo = np.minimum(fascio.sfondo, np.where(t > 0.02, t, np.inf))
+        for v, f in vetri:  # chi si è fermato sul vetro non dice niente di quello che c'è dietro
+            t, _ = _colpiti(v, f, fascio.o, fascio.d)
+            passa = ~(np.abs(fascio.r - t) < 4 * fascio.sigma + 0.01)
+            fascio = Fascio(*(getattr(fascio, k)[passa] for k in ("o", "d", "r", "sigma", "sfondo")))
         return fascio
 
 
@@ -354,10 +362,12 @@ def _tubi(x: Elemento, raggi: Raggi) -> Elemento:
     lo = max(x.z0 - 0.20, 0.0)
     n = int((x.z1 + 0.20 - lo) / passo)
     dentro = np.abs(np.abs(a) - (x.l / 2 - 0.016)) < 0.013
-    fila = np.bincount(((z[dentro] - lo) / passo).astype(int).clip(0, n - 1), voto[dentro], n)
+    casella = ((z[dentro] - lo) / passo).astype(int).clip(0, n - 1)
+    fila = np.bincount(casella, voto[dentro], n)
     i0, i1 = _tratto(fila)
-    liscia = np.convolve(fila, np.ones(3) / 3, "same")
-    pieno = np.flatnonzero(liscia[i0:i1] > 0.5 * np.median(fila[i0:i1])) if i1 - i0 > 20 else []
+    # Voto medio per raggio, non somma: in basso arrivano meno raggi, ma dicono la stessa cosa.
+    media = np.convolve(fila, np.ones(3), "same") / np.maximum(np.convolve(np.bincount(casella, minlength=n), np.ones(3), "same"), 3)
+    pieno = np.flatnonzero(media[i0:i1] > 1.2) if i1 - i0 > 20 else []
     if len(pieno):  # le code incerte ai due capi non sono montante
         i0, i1 = i0 + int(pieno[0]), i0 + int(pieno[-1]) + 1
     z0, z1 = lo + i0 * passo, lo + i1 * passo
@@ -396,14 +406,14 @@ def _prepara(x: Elemento, raggi: Raggi, elementi: list[Elemento]) -> tuple[Eleme
     lo, hi = vert.min(0) - MARGINE, vert.max(0) + MARGINE
     lo[2] = max(lo[2], 0.0)
     mio, base = _locali(x)
-    altri = []
+    altri, vetri = [], []
     for y in elementi:
         if y.codice == x.codice or y.escluso or y.modello == "vano" or np.hypot(*(np.array(y.centro)[:2] - np.array(x.centro)[:2])) > 2.5:
             continue
         w, g = _di(y)
         a, b = _locali(y)
-        altri.append(((w @ a + b - base) @ mio.T, g))
-    fascio = raggi.verso(x, (lo, hi), altri)
+        (vetri if y.modello in TRASPARENTI else altri).append(((w @ a + b - base) @ mio.T, g))
+    fascio = raggi.verso(x, (lo, hi), altri, vetri=vetri)
     return x, fascio if fascio is not None and len(fascio.r) >= 400 else None
 
 
@@ -479,43 +489,56 @@ def _un_filo():
             os.environ.pop(k) if v is None else os.environ.update({k: v})
 
 
+def _spostato(x: Elemento, y: Elemento) -> float:
+    """Di quanto si è mosso il bordo che si è mosso di più."""
+    u = float((np.array([y.x - x.x, y.y - x.y])) @ x.base[0])
+    return max(abs(u + (y.l - x.l) / 2), abs(u - (y.l - x.l) / 2), abs(y.p - x.p))
+
+
 def rifinisci_tutti(e, elementi: list[Elemento], processi: int | None = None, avanzamento=lambda fatti, tutti: None) -> list[Elemento]:
     """Ogni elemento sui propri raggi, più elementi insieme se il computer ha più processori."""
     raggi = Raggi(e)
     if not raggi.riprese:
         return elementi
-    nuovi = list(elementi)
-    lavori = {}
-    for i, x in enumerate(elementi):
-        if x.modello not in SALTA and not x.escluso and not x.modello.startswith(("porta", "finestra", "vetromattone")):
-            nuovi[i], fascio = _prepara(x, raggi, elementi)
-            if fascio is not None:
-                lavori[i] = fascio
-    lavori_fatti = list(lavori)
     if processi is None:
         processi = min(4, max(1, (os.cpu_count() or 2) - 1))
-    fatti = 0
-    if processi > 1 and len(lavori) > 1:
-        try:
-            with _un_filo(), ProcessPoolExecutor(min(processi, len(lavori)), mp_context=get_context("spawn"), initializer=_avvia) as gruppo:
-                attese = {gruppo.submit(_regola, nuovi[i], lavori[i]): i for i in sorted(lavori, key=lambda i: -len(lavori[i].r))}
-                for a in as_completed(attese):
-                    nuovi[attese[a]] = a.result()[0]
-                    del lavori[attese[a]]
-                    fatti += 1
-                    avanzamento(fatti, fatti + len(lavori))
-        except (BrokenProcessPool, OSError):  # processi figli non disponibili: si va avanti qui, più piano
-            pass
-    for i in list(lavori):
-        nuovi[i] = _regola(nuovi[i], lavori.pop(i))[0]
-        fatti += 1
-        avanzamento(fatti, fatti + len(lavori))
+    nuovi = list(elementi)
+    da_fare = [i for i, x in enumerate(elementi) if x.modello not in SALTA and not x.escluso and not x.modello.startswith(("porta", "finestra", "vetromattone"))]
+    toccati, fatti = set(), 0
+    for _ in range(3):
+        prima = {i: nuovi[i] for i in da_fare}
+        lavori = {}
+        for i in da_fare:
+            nuovi[i], fascio = _prepara(nuovi[i], raggi, nuovi)
+            if fascio is not None:
+                lavori[i] = fascio
+        toccati |= set(lavori)
+        rifatti = list(lavori)
+        if processi > 1 and len(lavori) > 1:
+            try:
+                with _un_filo(), ProcessPoolExecutor(min(processi, len(lavori)), mp_context=get_context("spawn"), initializer=_avvia) as gruppo:
+                    attese = {gruppo.submit(_regola, nuovi[i], lavori[i]): i for i in sorted(lavori, key=lambda i: -len(lavori[i].r))}
+                    for a in as_completed(attese):
+                        nuovi[attese[a]] = a.result()[0]
+                        del lavori[attese[a]]
+                        fatti += 1
+                        avanzamento(fatti, fatti + len(lavori))
+            except (BrokenProcessPool, OSError):  # processi figli non disponibili: si va avanti qui, più piano
+                pass
+        for i in list(lavori):
+            nuovi[i] = _regola(nuovi[i], lavori.pop(i))[0]
+            fatti += 1
+            avanzamento(fatti, fatti + len(lavori))
+        # Chi si è allargato molto è arrivato al limite dei raggi considerati: si riparte da dov'è adesso.
+        da_fare = [i for i in rifatti if _spostato(prima[i], nuovi[i]) > 0.35 * MARGINE]
+        if not da_fare:
+            break
     for i, x in enumerate(nuovi):  # i tubi si contano di nuovo ora che larghezza e posto sono esatti
         if x.modello == "termoarredo" and not x.escluso and (y := _tubi(replace(x, opzioni={k: v for k, v in x.opzioni.items() if k != "tubi"}), raggi)).opzioni.get("tubi"):
             if not x.opzioni.get("tubi") or abs(y.z0 - x.z0) > 0.003 or abs(y.z1 - x.z1) > 0.003:
                 nuovi[i] = rifinisci(y, raggi, elementi)[0]
     scala = float(np.clip(e.rilievo.rumore / 0.009, 0.3, 1.5))
-    for i in lavori_fatti:
+    for i in toccati:
         nuovi[i] = replace(nuovi[i], incertezza={k: round(float(np.hypot(v, RESIDUO[k] * scala)), 4) for k, v in nuovi[i].incertezza.items()})
     return [_accosta(x, e.rilievo) for x in nuovi]
 
