@@ -1,0 +1,14 @@
+name: Esperimento rete
+on:
+  push:
+    paths: [".github/esperimento.py"]
+permissions:
+  contents: read
+jobs:
+  rete:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -u .github/esperimento.py
+        env: { PYTHONUTF8: "1" }
