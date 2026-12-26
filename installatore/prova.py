@@ -38,7 +38,7 @@ def chiama(dove, dati=None):
 
 
 def ps(testo):
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", testo], capture_output=True, text=True)
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", testo], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=90)
     return (r.stdout + r.stderr).strip()
 
 
@@ -72,7 +72,10 @@ def passo(n, testo):
 
 
 t = time.time()
-subprocess.run([sys.argv[1], "/S"], check=True)
+try:
+    subprocess.run([sys.argv[1], "/S"], check=True, timeout=240)
+except subprocess.TimeoutExpired:
+    raise SystemExit("NON RIUSCITO: installazione ferma\n" + ps("Get-CimInstance Win32_Process | Sort-Object CreationDate -Descending | Select-Object -First 14 Name,CommandLine | Format-List | Out-String -Width 400")) from None
 assert PY.is_file() and (CASA / "Disinstalla.exe").is_file()
 collegamento = Path(os.environ["PUBLIC"]) / "Desktop" / "Rilievo3D.lnk"
 assert collegamento.is_file(), "manca l'icona sul desktop"

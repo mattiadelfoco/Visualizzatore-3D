@@ -32,7 +32,7 @@ ConvertTo-Json -InputObject $schede -Depth 4 -Compress
 
 def schede() -> list[dict]:
     """Le prese di rete vere del computer (cavo e Wi-Fi), con gli indirizzi che hanno adesso."""
-    r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", _ELENCO], capture_output=True, timeout=40, creationflags=NASCOSTO)
+    r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-Command", _ELENCO], capture_output=True, stdin=subprocess.DEVNULL, timeout=40, creationflags=NASCOSTO)
     return json.loads(r.stdout.decode("utf-8", "replace").strip() or "[]")
 
 

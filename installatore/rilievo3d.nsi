@@ -30,7 +30,7 @@ VIAddVersionKey "LegalCopyright" "Rilievo3D"
 !insertmacro MUI_LANGUAGE "Italian"
 
 !macro ChiudiProgramma
-  nsExec::Exec "powershell.exe -NoProfile -Command $\"Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like '$INSTDIR\*' } | Stop-Process -Force$\""
+  nsExec::Exec /TIMEOUT=20000 "powershell.exe -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -Command $\"Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like '$INSTDIR\*' } | Stop-Process -Force$\""
   Pop $0
   Sleep 500
 !macroend
@@ -58,9 +58,9 @@ Section
   CreateShortcut "$SMPROGRAMS\Rilievo3D.lnk" "$INSTDIR\python\pythonw.exe" "-I -m rilievo3d" "$INSTDIR\rilievo3d.ico" 0 SW_SHOWNORMAL "" "Dalla scansione di una stanza ai disegni DWG"
   CreateShortcut "$DESKTOP\Rilievo3D.lnk" "$INSTDIR\python\pythonw.exe" "-I -m rilievo3d" "$INSTDIR\rilievo3d.ico" 0 SW_SHOWNORMAL "" "Dalla scansione di una stanza ai disegni DWG"
   ; Lascia arrivare al programma le letture dello scanner, e solo quelle.
-  nsExec::Exec 'netsh.exe advfirewall firewall delete rule name="Rilievo3D scanner"'
+  nsExec::Exec /TIMEOUT=20000 'netsh.exe advfirewall firewall delete rule name="Rilievo3D scanner"'
   Pop $0
-  nsExec::Exec 'netsh.exe advfirewall firewall add rule name="Rilievo3D scanner" dir=in action=allow protocol=UDP localport=6201 remoteip=192.168.1.62 profile=any program="$INSTDIR\python\pythonw.exe"'
+  nsExec::Exec /TIMEOUT=20000 'netsh.exe advfirewall firewall add rule name="Rilievo3D scanner" dir=in action=allow protocol=UDP localport=6201 remoteip=192.168.1.62 profile=any program="$INSTDIR\python\pythonw.exe"'
   Pop $0
   WriteRegStr HKLM "${CHIAVE}" "DisplayName" "Rilievo3D"
   WriteRegStr HKLM "${CHIAVE}" "DisplayVersion" "${VERSIONE}"
@@ -75,9 +75,9 @@ Section "Uninstall"  ; i progetti, nella cartella utente, restano
   SetShellVarContext all
   SetRegView 64
   !insertmacro ChiudiProgramma
-  nsExec::Exec '"$INSTDIR\python\pythonw.exe" -I -m rilievo3d --togli-rete'
+  nsExec::Exec /TIMEOUT=60000 '"$INSTDIR\python\pythonw.exe" -I -m rilievo3d --togli-rete'
   Pop $0
-  nsExec::Exec 'netsh.exe advfirewall firewall delete rule name="Rilievo3D scanner"'
+  nsExec::Exec /TIMEOUT=20000 'netsh.exe advfirewall firewall delete rule name="Rilievo3D scanner"'
   Pop $0
   Delete "$SMPROGRAMS\Rilievo3D.lnk"
   Delete "$DESKTOP\Rilievo3D.lnk"

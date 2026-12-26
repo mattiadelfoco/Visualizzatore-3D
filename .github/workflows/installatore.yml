@@ -38,7 +38,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           "{0:N0} MB" -f ((Get-Item Rilievo3D-Installa.exe).Length / 1MB)
       - name: Installa, usa e disinstalla
-        run: python installatore/prova.py Rilievo3D-Installa.exe
+        timeout-minutes: 15
+        run: python -u installatore/prova.py Rilievo3D-Installa.exe
         env: { PYTHONUTF8: "1" }
       - uses: actions/upload-artifact@v4
         if: always()
