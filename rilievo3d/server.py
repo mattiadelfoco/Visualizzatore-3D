@@ -6,7 +6,9 @@ import logging
 import socket
 import tempfile
 import threading
+import sys
 import time
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -35,6 +37,7 @@ class Scanner:
         self.ripresa = dict(attiva=False, quota=0.0, punti=0, errore="", rotazione=None)
         self._basta = False
         self.blocco = threading.Lock()
+        self.rete = ""  # che cosa sta facendo o che cosa manca per il collegamento con il cavo
 
     def collega(self, prova: int | None):
         self.scollega()
@@ -46,6 +49,35 @@ class Scanner:
             self.lidar.comanda = False
             self.finto = ScannerSimulato(genera_bagno(prova), errore=0.006, velocita=4.0)
             self.finto.avvia()
+        elif sys.platform == "win32":
+            threading.Thread(target=self._prepara_rete, args=(self.lidar,), daemon=True).start()
+
+    def _prepara_rete(self, lidar: Lidar):
+        """Finché lo scanner non risponde: aspetta il cavo, poi dà alla presa l'indirizzo giusto."""
+        from . import rete
+
+        chiesto = False
+        while self.lidar is lidar and not lidar.stato().collegato:
+            try:
+                stato, scheda = rete.situazione(rete.schede())
+                if stato == "staccata":
+                    self.rete = "Accendi l'L2 e collegalo al computer con il cavo di rete: appena lo vedo continuo da solo."
+                elif stato == "occupata":
+                    self.rete = "Il Wi-Fi di questo computer usa lo stesso indirizzo dello scanner: spegni il Wi-Fi finché fai le riprese."
+                elif stato == "da_impostare" and not chiesto:
+                    self.rete, chiesto = "Windows chiede il permesso di preparare il collegamento con lo scanner: premi «Sì».", True
+                    if not rete.chiedi_e_imposta(scheda["indice"]):
+                        self.rete = "Il collegamento non è stato preparato. Premi «Ferma lo scanner», poi di nuovo «Avvia lo scanner», e rispondi «Sì» alla richiesta di Windows."
+                        return
+                elif stato == "pronta":
+                    self.rete = ""
+            except Exception as e:  # senza queste informazioni resta il messaggio generale
+                logging.getLogger("rilievo3d").warning("rete: %s: %s", type(e).__name__, e)
+                self.rete = ""
+                return
+            time.sleep(1.5)
+        if self.lidar is lidar:
+            self.rete = ""
 
     def scollega(self):
         self._basta = True
@@ -54,10 +86,11 @@ class Scanner:
         if self.lidar:
             self.lidar.chiudi()
         self.lidar = self.finto = None
+        self.rete = ""
 
     def stato(self) -> dict:
         s = self.lidar.stato() if self.lidar else None
-        return dict(avviato=self.lidar is not None, prova=self.finto is not None, collegato=bool(s and s.collegato), messaggio=s.messaggio if s else "", punti_al_secondo=s.punti_al_secondo if s else 0,
+        return dict(avviato=self.lidar is not None, prova=self.finto is not None, collegato=bool(s and s.collegato), messaggio=(s.messaggio if s.collegato else self.rete or s.messaggio) if s else "", punti_al_secondo=s.punti_al_secondo if s else 0,
                     inclinazione=None if s is None or s.inclinazione is None else round(s.inclinazione, 1), fermo=s.fermo if s else True, ripresa=self.ripresa)  # fmt: skip
 
     def riprendi(self, progetto, rotazione: int, secondi: float):
@@ -92,6 +125,7 @@ def crea_app(radice: Path | None = None) -> Flask:
     app.config["MAX_CONTENT_LENGTH"] = 4 << 30
     archivio, scanner = Archivio(radice), Scanner()
     app.archivio, app.scanner = archivio, scanner
+    app.battito, app.saluto = True, False  # la finestra c'è ancora; ha detto che si chiude
     imp.carica_personali()
 
     @app.before_request
@@ -99,6 +133,8 @@ def crea_app(radice: Path | None = None) -> Flask:
         """Le altre pagine aperte nel browser non devono poter comandare il programma."""
         if request.host.split(":")[0] not in ("127.0.0.1", "localhost"):
             abort(403)
+        if request.path != "/api/vivo" or request.args.get("chiudo") is None:
+            app.battito, app.saluto = True, False
         if request.method not in ("GET", "HEAD") and request.headers.get("X-Rilievo") != "1":
             abort(403)
 
@@ -166,6 +202,12 @@ def crea_app(radice: Path | None = None) -> Flask:
         return jsonify(ok=True)
 
     # --- Scanner ---
+    @app.get("/api/vivo")
+    def vivo():
+        if request.args.get("chiudo") is not None and request.headers.get("X-Rilievo") == "1":
+            app.saluto = True
+        return Response(status=204, headers={"X-Rilievo": __version__})
+
     @app.get("/api/scanner")
     def stato_scanner():
         return jsonify(scanner.stato())
@@ -335,21 +377,35 @@ def _occupata(porta: int) -> bool:
         return False
 
 
-def _finestra(indirizzo: str, servizio, app) -> None:
-    """Chiusa la finestra si chiude anche il programma, dopo aver finito l'eventuale elaborazione in corso."""
+def _nostro(porta: int) -> bool:
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{porta}/api/vivo", timeout=2) as r:
+            return r.headers.get("X-Rilievo") == __version__
+    except (OSError, ValueError):
+        return False
+
+
+def _apri_finestra(indirizzo: str) -> None:
     from .finestra import apri
 
-    inizio, processo = time.monotonic(), apri(indirizzo)
-    if processo is None:
+    if apri(indirizzo) is None:
         print(f"Si apre nel browser, all'indirizzo di questo computer: {indirizzo}", flush=True)
         webbrowser.open(indirizzo)
-        return
-    processo.wait()
-    if time.monotonic() - inizio < 5:  # la finestra è passata a un altro processo: non sappiamo quando si chiude
-        return
-    while app.archivio.al_lavoro():
-        time.sleep(1)
-    servizio.shutdown()
+
+
+def _guardiano(servizio, app, passo=2.0, silenzio=150) -> None:
+    """Chiusa la finestra si chiude anche il programma, dopo aver finito il lavoro in corso.
+
+    La pagina si fa viva ogni pochi secondi e avvisa quando la si chiude. Si contano i giri e non il tempo:
+    così un computer che va in sospensione non fa chiudere il programma al risveglio.
+    """
+    zitto = 0
+    while True:
+        time.sleep(passo)
+        zitto, app.battito = (0, False) if app.battito else (zitto + 1, False)
+        if zitto >= (3 if app.saluto else silenzio) and not app.archivio.al_lavoro() and not app.scanner.ripresa["attiva"]:
+            servizio.shutdown()
+            return
 
 
 def avvia(porta=8350, apri=True, radice: Path | None = None) -> None:
@@ -357,6 +413,9 @@ def avvia(porta=8350, apri=True, radice: Path | None = None) -> None:
     app = crea_app(radice)
     for p in range(porta, porta + 20):
         if _occupata(p):  # Windows lascerebbe aprire due volte la stessa porta
+            if apri and radice is None and _nostro(p):  # il programma è già aperto: basta un'altra finestra
+                _apri_finestra(f"http://127.0.0.1:{p}")
+                return
             continue
         try:
             s = make_server("127.0.0.1", p, app, threaded=True)
@@ -368,7 +427,8 @@ def avvia(porta=8350, apri=True, radice: Path | None = None) -> None:
     indirizzo = f"http://127.0.0.1:{p}"
     print("Rilievo3D è aperto. Lavora solo su questo computer: Internet non serve.\nPer uscire chiudi la finestra del programma, poi questa.", flush=True)
     if apri:
-        threading.Thread(target=_finestra, args=(indirizzo, s, app), daemon=True).start()
+        threading.Thread(target=_apri_finestra, args=(indirizzo,), daemon=True).start()
+        threading.Thread(target=_guardiano, args=(s, app), daemon=True).start()
     try:
         s.serve_forever()
     except KeyboardInterrupt:

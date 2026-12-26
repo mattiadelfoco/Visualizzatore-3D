@@ -181,7 +181,7 @@ class Lidar:
             return Stato(messaggio="Scanner non avviato.")
         if ora - self._ultimo > 1.5:
             if self.comanda and not _ha_indirizzo():
-                return Stato(messaggio=f"Questo computer non ha ancora l'indirizzo {IP_COMPUTER} sulla rete con lo scanner. Collega il cavo, accendi lo scanner e imposta l'indirizzo: Impostazioni di Windows, Rete e Internet, Ethernet, Assegnazione IP, Modifica, Manuale, IPv4; indirizzo {IP_COMPUTER}, maschera 255.255.255.0.")
+                return Stato(messaggio=f"Accendi l'L2 e collegalo con il cavo di rete. Se non parte, dai alla presa di rete del computer l'indirizzo {IP_COMPUTER}, maschera 255.255.255.0.")
             return Stato(messaggio="Ho chiesto allo scanner di partire, ma non arrivano dati. Controlla che l'alimentatore da 12 V sia acceso e il cavo di rete collegato, e che Unilidar 2 sia chiuso. L'avvio può richiedere qualche secondo.")
         s = Stato(True, sum(ora - t < 1 for t in list(self._recenti)) * N)
         a = np.array(self._imu[-100:])

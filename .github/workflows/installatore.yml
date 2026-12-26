@@ -1,0 +1,66 @@
+name: Installatore Windows
+on:
+  push:
+    branches: ["claude/charming-cray-w59h50", main]
+    paths: ["rilievo3d/**", "installatore/**", "requisiti-windows.txt", ".github/workflows/installatore.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: installatore
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: python -m pip install -q -r requisiti-windows.txt pytest
+      - run: python -m pytest -q
+  installatore:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Prepara il contenuto
+        run: python installatore/prepara.py contenuto
+      - name: Costruisci l'installatore
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress | Out-Null }
+          $v = (Select-String -Path rilievo3d/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          & $nsis /V2 "/DVERSIONE=$v" "/DCONTENUTO=$PWD\contenuto" "/DUSCITA=$PWD\Rilievo3D-Installa.exe" installatore\rilievo3d.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          "{0:N0} MB" -f ((Get-Item Rilievo3D-Installa.exe).Length / 1MB)
+      - name: Installa, usa e disinstalla
+        run: python installatore/prova.py Rilievo3D-Installa.exe
+        env: { PYTHONUTF8: "1" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Rilievo3D-Installa
+          path: |
+            Rilievo3D-Installa.exe
+            schermo.png
+            scanner.txt
+          compression-level: 0
+  pubblica:
+    needs: [test, installatore]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Rilievo3D-Installa }
+      - name: Pubblica la versione, se è nuova
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' rilievo3d/__init__.py)
+          if gh release view "$v" > /dev/null 2>&1; then echo "$v esiste già"; exit 0; fi
+          gh release create "$v" Rilievo3D-Installa.exe --target "$GITHUB_SHA" --title "Rilievo3D ${v#v}" --notes "Scarica **Rilievo3D-Installa.exe**, aprilo e premi «Sì». Windows 10 e 11 a 64 bit."

@@ -346,3 +346,44 @@ def test_scanner_simulato_trasmette_dati_sempre_nuovi():
     a, b = (l2.punti(np.frombuffer(b"".join(finto._riprende(0, 0.5, k)[0]), l2.PACCHETTO_PUNTI)) for k in (0, 1))
     insieme = np.vstack([a, b])
     assert len(np.unique(insieme, axis=0)) > 0.99 * len(insieme)
+
+
+def test_presa_giusta_per_lo_scanner():
+    from rilievo3d import rete
+
+    def presa(i, cavo=True, attiva=True, internet=False, indirizzi=()):
+        return dict(indice=i, nome=str(i), cavo=cavo, attiva=attiva, internet=internet, indirizzi=list(indirizzi))
+
+    wifi, casa = presa(3, cavo=False, internet=True, indirizzi=["192.168.1.40"]), presa(5, internet=True, indirizzi=["10.0.0.7"])
+    sola = presa(9, indirizzi=["169.254.8.1"])
+    assert rete.situazione([wifi, presa(9, attiva=False)]) == ("staccata", None)
+    assert rete.situazione([wifi, casa]) == ("staccata", None)  # il cavo del router non è quello dello scanner
+    assert rete.situazione([wifi, casa, sola]) == ("da_impostare", sola)
+    assert rete.situazione([wifi, presa(9, indirizzi=["192.168.1.2"])])[0] == "pronta"
+    assert rete.situazione([presa(3, cavo=False, indirizzi=["192.168.1.2"]), sola])[0] == "occupata"
+    # Con il Wi-Fi sugli stessi numeri si aggiunge solo l'indirizzo dello scanner: Internet continua a funzionare.
+    stretti, larghi = rete.comandi(sola, [wifi, sola]), rete.comandi(sola, [casa, sola])
+    assert "mask=255.255.255.255" in stretti[1] and "prefix=192.168.1.62/32" in stretti[2]
+    assert "mask=255.255.255.0" in larghi[1] and len(larghi) == 2
+
+
+def test_chiusa_la_finestra_si_chiude_il_programma(tmp_path):
+    from rilievo3d.server import _guardiano, crea_app
+
+    app, spento = crea_app(tmp_path), []
+    servizio = type("S", (), {"shutdown": lambda self: spento.append(1)})()
+    filo = __import__("threading").Thread(target=_guardiano, args=(servizio, app, 0.02, 10_000), daemon=True)
+    c = app.test_client()
+    c.get("/api/vivo")
+    filo.start()
+    c.get("/api/vivo?chiudo", headers={"X-Rilievo": "1"})
+    c.get("/api/progetti")  # era solo un ricaricamento della pagina
+    time.sleep(0.3)
+    assert not spento
+    app.archivio.al_lavoro = lambda: True
+    c.get("/api/vivo?chiudo", headers={"X-Rilievo": "1"})
+    time.sleep(0.3)
+    assert not spento  # prima si finisce il lavoro
+    app.archivio.al_lavoro = lambda: False
+    filo.join(2)
+    assert spento

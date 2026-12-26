@@ -223,4 +223,6 @@ async function esporta() {
 $(".marchio").addEventListener("click", prova(() => vai("inizio")));
 $$("#passi button").forEach((b) => b.addEventListener("click", () => passa(b.dataset.passo)));
 finestra.addEventListener("click", (e) => { if (e.target === finestra) chiudiFinestra(); });
+setInterval(() => fetch("/api/vivo").catch(() => {}), 4000);  // finché la finestra è aperta il programma resta acceso
+addEventListener("pagehide", () => { fetch("/api/vivo?chiudo", { headers: { "X-Rilievo": "1" }, keepalive: true }).catch(() => {}); });
 prova(async () => { info = await chiedi("/api/info"); try { await vai(location.hash.slice(1) || "inizio"); } catch { await vai("inizio"); } })();
