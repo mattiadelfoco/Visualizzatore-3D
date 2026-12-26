@@ -6,7 +6,7 @@ import { nomeCompleto, PERMESSI, type Accesso, type StatoCollegamento, type Uten
 import { chiama, rinfresca, useDati, useRotta, vai } from '../api.ts';
 import { avvisa, Bottone, Campo, Caricamento, Conferma, Etichetta, Finestra, Link, Pallino, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
 import { CodiceQr } from '../ui/codice-qr.tsx';
-import { Modulo } from '../ui/modulo.tsx';
+import { Modulo, type CampoModulo } from '../ui/modulo.tsx';
 import { copiaTesto } from './telefoni.tsx';
 
 const RUOLI = { tecnico: 'Tecnico', ufficio: 'Amministrazione', titolare: 'Titolare' };
@@ -123,6 +123,8 @@ function FinestraInvito({ u, chiudi }: { u: Pick<Utente, 'id' | 'nome' | 'telefo
 const numeroInternazionale = (t: string) => t.replace(/[^\d+]/g, '').replace(/^00/, '+').replace(/^0/, '+41').replace('+', '');
 
 function ModuloPersona({ modulo, chiudi, creata }: { modulo: Partial<Utente>; chiudi: () => void; creata: (u: Pick<Utente, 'id' | 'nome' | 'telefono'>) => void }) {
+  // Per cominciare bastano nome e telefono: il resto si completa quando serve.
+  const [tutto, setTutto] = useState(!!modulo.id), SUBITO = ['nome', 'cognome', 'username', 'ruolo', 'telefono', 'email'];
   const s = useSessione(), anno = +s.oggi.slice(0, 4), settimana = (o: number[] | null | undefined) => (o ?? s.orario.standard).reduce((a, b) => a + b, 0);
   return (
     <Modulo larga titolo={modulo.id ? nomeCompleto(modulo as Utente) : 'Nuova persona'} azione={modulo.id ? 'Salva' : 'Crea'} fatto={modulo.id ? 'Salvato' : 'Persona creata'} chiudi={chiudi}
@@ -132,7 +134,7 @@ function ModuloPersona({ modulo, chiudi, creata }: { modulo: Partial<Utente>; ch
           if ((k === 'nome' || k === 'cognome') && !modulo.id && v.nome && v.cognome) return { ...v, username: (v.nome[0] + v.cognome).normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase() };
           return v;
         }}
-        campi={[
+        campi={([
           { k: 'nome', nome: 'Nome', obbligatorio: true }, { k: 'cognome', nome: 'Cognome', obbligatorio: true }, { k: 'username', nome: 'Nome utente', obbligatorio: true, aiuto: 'Ognuno ha il suo: serve per entrare, con la propria password.' }, { k: 'ruolo', nome: 'Ruolo', tipo: 'scelta', opzioni: Object.entries(RUOLI).filter(([k]) => s.titolare || k !== 'titolare') },
           { k: 'telefono', nome: 'Telefono', tipo: 'telefono' }, { k: 'email', nome: 'Email', tipo: 'email' }, { k: 'qualifica', nome: 'Qualifica', suggerimenti: ['Installatore idraulico AFC', 'Installatore di riscaldamenti AFC', 'Montatore di servizio', 'Capo montatore', 'Aiuto montatore CFP', 'Apprendista', 'Impiegato'] }, { k: 'matricola', nome: 'Numero di matricola' },
           { k: 'data_nascita', nome: 'Data di nascita', tipo: 'data', aiuto: 'Da qui si propongono i giorni di vacanza del CCL.' }, { k: 'avs', nome: 'Numero AVS', aiuto: '756.xxxx.xxxx.xx' }, { k: 'permesso', nome: 'Permesso', tipo: 'scelta', opzioni: Object.entries(PERMESSI) }, { k: 'data_assunzione', nome: 'Assunto il', tipo: 'data' }, { k: 'data_cessazione', nome: 'Fine del rapporto', tipo: 'data', se: () => !!modulo.id },
@@ -140,13 +142,15 @@ function ModuloPersona({ modulo, chiudi, creata }: { modulo: Partial<Utente>; ch
           { k: 'settimana', nome: 'Ore a settimana', aiuto: 'Tempo pieno 40. Per un part-time si ripartono da lunedì a venerdì.', se: (v) => v.in_mensile }, { k: 'vacanze_giorni', nome: 'Giorni di vacanza all’anno', tipo: 'numero', se: (v) => v.in_mensile },
           { k: 'saldo_dal', nome: 'Il programma conta dal', tipo: 'data', obbligatorio: true, aiuto: 'Prima di questa data valgono i saldi qui sotto.', se: (v) => v.in_mensile }, { k: 'vacanze_iniziali', nome: 'Vacanze ancora da fare a quella data', tipo: 'numero', aiuto: 'In giorni, compresi quelli dell’anno in corso.', se: (v) => v.in_mensile }, { k: 'ore_iniziali', nome: 'Ore da recuperare a quella data', tipo: 'numero', se: (v) => v.in_mensile },
           { k: 'costo_orario', nome: 'Costo orario, CHF', tipo: 'numero', aiuto: 'Lo vede solo il titolare.', se: () => s.titolare }, { k: 'attivo', nome: 'Persona attiva', tipo: 'si', aiuto: 'Se lo togli non può più entrare; le sue ore restano.', se: () => !!modulo.id },
-        ]}
+        ] as CampoModulo[]).filter((c) => tutto || SUBITO.includes(c.k))}
         salva={async ({ settimana: w, ...v }) => {
           const tot = leggiOre(String(w), 7 * 1440), prima = settimana(modulo.orario);
           if (tot === null) throw new Error('Non capisco le ore a settimana.');
           const orario = tot === prima ? modulo.orario ?? null : tot === settimana(null) ? null : [0, 1, 2, 3, 4, 5, 6].map((i) => (i < 5 ? Math.floor(tot / 5) + (i < tot % 5 ? 1 : 0) : 0));
           const r = await chiama<{ id: number }>(modulo.id ? 'PUT' : 'POST', `/utenti${modulo.id ? `/${modulo.id}` : ''}`, { ...v, orario });
           if (!modulo.id) creata({ id: r.id, nome: v.nome, telefono: v.telefono });
-        }} />
+        }}>
+      {!tutto && <div style={{ marginLeft: '-.6rem' }}><Bottone tono="testo" onClick={() => setTutto(true)}><Plus size={18} aria-hidden />Altri dati: vacanze, orario, AVS, permesso</Bottone></div>}
+    </Modulo>
   );
 }

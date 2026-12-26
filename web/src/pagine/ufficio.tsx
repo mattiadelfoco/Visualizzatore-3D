@@ -23,8 +23,7 @@ export function PaginaCruscotto() {
   return (
     <main>
       <Testata titolo={dataLunga(d.oggi).replace(/^./, (c) => c.toUpperCase())}></Testata>
-      <PrimiPassi />
-      <AvvisoTelefoni />
+      <PrimiPassi altrimenti={<AvvisoTelefoni />} />
       <div className="compiti">
         {compito(d.daApprovare + d.oreDaConfermare, 'da confermare', 'da confermare', '/conferme')}
         {compito(d.destinazioni, 'destinazione cambiata', 'destinazioni cambiate', '/conferme')}

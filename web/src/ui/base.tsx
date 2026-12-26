@@ -74,9 +74,15 @@ export function Scelte<T extends string>({ valore, cambia, opzioni, etichetta }:
 
 export function Finestra({ titolo, chiudi, children, piede, larga }: { titolo: ReactNode; chiudi: () => void; children: ReactNode; piede?: ReactNode; larga?: boolean }) {
   const rif = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = rif.current!; d.showModal(); return () => d.close(); }, []);
+  // Col mouse si parte dal primo campo; col dito no, altrimenti la tastiera copre subito la finestra. Mai dalla crocetta.
+  useEffect(() => {
+    const d = rif.current!, voluto = document.activeElement !== document.body && d.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    d.showModal();
+    (voluto ?? (matchMedia('(pointer: fine)').matches ? d.querySelector<HTMLElement>('.corpo :is(input, select, textarea):not([type=checkbox], [type=file], [readonly])') : null) ?? d).focus();
+    return () => d.close();
+  }, []);
   return (
-    <dialog ref={rif} className={`finestra ${larga ? 'larga' : ''}`} onCancel={(e) => { e.preventDefault(); chiudi(); }} onMouseDown={(e) => { if (e.target === rif.current) chiudi(); }}>
+    <dialog ref={rif} tabIndex={-1} className={`finestra ${larga ? 'larga' : ''}`} onCancel={(e) => { e.preventDefault(); chiudi(); }} onMouseDown={(e) => { if (e.target === rif.current) chiudi(); }}>
       <header><h2>{titolo}</h2><button type="button" className="icona" onClick={chiudi} aria-label="Chiudi"><X /></button></header>
       <div className="corpo">{children}</div>
       {piede && <footer>{piede}</footer>}

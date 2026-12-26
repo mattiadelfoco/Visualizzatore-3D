@@ -1,14 +1,15 @@
 import { Check } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Cartella, StatoArchivio, StatoCollegamento, StatoCopie, Utente } from '../../../shared/tipi.ts';
 import { useDati, vai } from '../api.ts';
 import { Bottone, useSessione } from '../ui/base.tsx';
 
 /** Quello che serve per partire, in ordine. Sparisce da solo quando è tutto fatto, o quando lo si chiude. */
-export function PrimiPassi() {
+export function PrimiPassi({ altrimenti }: { altrimenti?: ReactNode }) {
   const s = useSessione(), serve = s.titolare && !s.demo, [via, setVia] = useState(() => { try { return localStorage.getItem('primi-passi') === 'no'; } catch { return false; } });
   const { dati: utenti } = useDati<Utente[]>(serve && !via ? '/utenti' : null, 60), { dati: telefoni } = useDati<StatoCollegamento>(serve && !via && s.telefoni ? '/telefoni' : null, 30), { dati: copie } = useDati<StatoCopie>(serve && !via && s.telefoni ? '/copie' : null), { dati: arc } = useDati<{ cartelle: Cartella[] }>(serve && !via ? '/cartelle' : null), { dati: cartella } = useDati<StatoArchivio>(serve && !via && s.telefoni ? '/archivio/cartella' : null);
-  if (!serve || via || !utenti || !arc || (s.telefoni && (!telefoni || !copie || !cartella))) return null;
+  if (!serve || via) return altrimenti;
+  if (!utenti || !arc || (s.telefoni && (!telefoni || !copie || !cartella))) return null;
   const tecnici = utenti.filter((u) => u.attivo && u.ruolo === 'tecnico');
   const passi: { fatto: boolean; nome: string; aiuto: string; azione: string; a: string }[] = [
     { fatto: s.modello !== null, nome: 'Carica il vostro bollettino', aiuto: 'Il PDF vuoto della ditta: modulo e PDF escono uguali alla carta.', azione: 'Carica il foglio', a: '/impostazioni?scheda=azienda' },
@@ -21,7 +22,7 @@ export function PrimiPassi() {
     ...(s.telefoni ? [{ fatto: !!copie!.cartella, nome: 'Scegli dove fare la copia di sicurezza', aiuto: 'Una chiavetta, un disco di rete o OneDrive: se il PC si rompe non perdi niente.', azione: 'Scegli', a: '/impostazioni?scheda=archivio' }] : []),
   ];
   const fatti = passi.filter((p) => p.fatto).length;
-  if (fatti === passi.length) return null;
+  if (fatti === passi.length) return altrimenti;
   const prossimo = passi.findIndex((p) => !p.fatto);
   return (
     <section className="primi" aria-label="Primi passi" style={{ marginTop: 0 }}>
