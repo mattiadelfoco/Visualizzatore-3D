@@ -25,11 +25,15 @@ Il **Yahboom PalmSLAM** non è adatto: produce mappe in pianta, senza altezze.
 
 Il programma si installa **sul computer**, non dentro lo scanner: l'L2 è un sensore, senza un computer interno, e manda i punti attraverso il cavo di rete.
 
-**Windows**
+**Windows** (Python non serve: il programma se ne procura una copia sua)
 
-1. Installa Python 3.13 a 64 bit da [python.org](https://www.python.org/downloads/windows/), spuntando «Add python.exe to PATH».
-2. Scarica questa cartella (su GitHub: *Code → Download ZIP*) ed estraila, per esempio in Documenti.
-3. Doppio clic su **`avvia.bat`**. La prima volta scarica i componenti e impiega alcuni minuti; poi parte subito.
+1. Scarica lo ZIP da GitHub (*Code → Download ZIP*).
+2. Clic destro sullo ZIP → *Proprietà* → in basso spunta **Annulla blocco** → *OK*. Se la voce non c'è, vai avanti.
+3. Clic destro sullo ZIP → *Estrai tutto*. Non aprire `avvia.bat` da dentro lo ZIP.
+4. Nella cartella estratta fai doppio clic su **`avvia.bat`** (può comparire solo come «avvia», tipo *File batch Windows*).
+   Se appare «PC protetto da Windows»: *Ulteriori informazioni* → *Esegui comunque*.
+
+La prima volta scarica i componenti e impiega alcuni minuti (servono Internet e circa 1 GB libero); poi parte subito. Tutto finisce in `%LOCALAPPDATA%\Rilievo3D`: per disinstallare basta cancellare quella cartella e quella del programma.
 
 **Mac e Linux**: apri il terminale nella cartella e scrivi `./avvia.sh`. Per creare i DWG serve anche [.NET 8](https://dotnet.microsoft.com/download); senza, si esporta in DXF.
 
@@ -106,6 +110,7 @@ Sono stati trovati 714 elementi su 714, tutti con il tipo giusto dove il tipo è
 
 | Problema | Che cosa fare |
 |---|---|
+| `avvia.bat` non parte o si ferma | leggi l'ultima riga nella finestra nera, che resta aperta; se chiedi aiuto manda una foto della finestra e il file `%LOCALAPPDATA%\Rilievo3D\installazione.txt` |
 | «In attesa dei dati» | controlla alimentazione, cavo, indirizzo `192.168.1.2` e che Unilidar 2 sia chiuso; se serve, consenti Python nel firewall di Windows |
 | Una ripresa «si sovrappone poco» | è un invito a controllare, compare anche in rilievi corretti: confronta M1 e M2 con il metro laser |
 | Una ripresa «non combacia» | il treppiede si è mosso: rifai quella ripresa, il programma sostituisce la precedente |

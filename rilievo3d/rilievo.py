@@ -46,8 +46,20 @@ def correggi_distanza(s: Scansione, correzione: float) -> Scansione:
     return Scansione(s.nome, s.origine + d * (1 + correzione / np.maximum(r, 0.05)), s.origine, s.colori)
 
 
+def _senza_doppioni(s: Scansione) -> Scansione:
+    """Un punto ripetuto identico non è una misura in più: lasciarlo farebbe sembrare vere le macchie di rumore."""
+    x = np.ascontiguousarray(s.punti, np.float64).view(np.uint64).reshape(len(s.punti), 3)
+    with np.errstate(over="ignore"):
+        chiave = x[:, 0] * np.uint64(0x9E3779B97F4A7C15) ^ x[:, 1] * np.uint64(0xC2B2AE3D27D4EB4F) ^ x[:, 2] * np.uint64(0x165667B19E3779F9)
+    _, k = np.unique(chiave, return_index=True)
+    if len(k) == len(x):
+        return s
+    k.sort()
+    return Scansione(s.nome, s.punti[k], s.origine, None if s.colori is None else s.colori[k])
+
+
 def _prepara(s: Scansione, correzione: float, massimo=6_000_000) -> Scansione:
-    s = correggi_distanza(s, correzione)
+    s = correggi_distanza(_senza_doppioni(s), correzione)
     if len(s.punti) > massimo:
         k = np.sort(np.random.default_rng(0).choice(len(s.punti), massimo, replace=False))
         s = Scansione(s.nome, s.punti[k], s.origine, None if s.colori is None else s.colori[k])

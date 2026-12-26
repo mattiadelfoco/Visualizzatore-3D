@@ -271,3 +271,22 @@ def test_scaldasalviette_vicino_all_angolo_si_ferma_ai_montanti():
     capi = _montanti(x, a, z, voto)
     assert abs(capi[0] + 0.31) < 0.025 and abs(capi[1] - 0.19) < 0.025
     assert _montanti(x, a, z, np.full(len(a), -2.0)) is None
+
+
+def test_punti_ripetuti_contano_una_volta():
+    from rilievo3d.rilievo import _senza_doppioni
+
+    p = np.random.default_rng(0).normal(0, 1, (5000, 3))
+    s = _senza_doppioni(Scansione("x", np.vstack([p, p, p]), np.zeros(3)))
+    assert len(s.punti) == 5000 and np.array_equal(s.punti, p)
+    uguale = Scansione("x", p, np.zeros(3))
+    assert _senza_doppioni(uguale) is uguale
+
+
+def test_scanner_simulato_trasmette_dati_sempre_nuovi():
+    from rilievo3d.bagni import genera_bagno
+
+    finto = l2.ScannerSimulato(genera_bagno(101))
+    a, b = (l2.punti(np.frombuffer(b"".join(finto._riprende(0, 0.5, k)[0]), l2.PACCHETTO_PUNTI)) for k in (0, 1))
+    insieme = np.vstack([a, b])
+    assert len(np.unique(insieme, axis=0)) > 0.99 * len(insieme)

@@ -15,6 +15,7 @@ import struct
 import threading
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -241,7 +242,7 @@ class ScannerSimulato:
         self.bagno, self.porta, self.rumore, self.errore, self.velocita, self.giro = bagno, porta, rumore, errore, velocita, giro
         self.angolo, self._vivo, self._filo = 0, False, None
 
-    def _riprende(self, angolo, secondi=6.0):
+    def _riprende(self, angolo, secondi=6.0, blocco=0):
         a = np.radians(angolo + self.giro)
         asse = np.array([np.cos(a), np.sin(a), 0.0])
         # Sensore coricato: il suo z è l'asse, il suo x punta in alto.
@@ -249,9 +250,9 @@ class ScannerSimulato:
         origine = np.array(self.bagno.scanner) + asse * 0.03
 
         def misura(d):
-            return self.bagno.scena.distanze(origine, d @ m, self.rumore, self.errore, seme=angolo)
+            return self.bagno.scena.distanze(origine, d @ m, self.rumore, self.errore, seme=angolo + 1000 * blocco)
 
-        return pacchetti_simulati(misura, secondi, [1.0, 0, 0], angolo)
+        return pacchetti_simulati(misura, secondi, [1.0, 0, 0], angolo + 1000 * blocco)
 
     def avvia(self):
         self._vivo = True
@@ -267,19 +268,29 @@ class ScannerSimulato:
             self._filo.join(3)
 
     def _trasmetti(self):
+        """Dati sempre nuovi, come da uno strumento vero: il blocco seguente si calcola mentre si trasmette il precedente."""
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        pronti, inizio, k = {}, time.monotonic(), 0
-        while self._vivo:
-            a = self.angolo
-            if a not in pronti:
-                pronti[a] = self._riprende(a)
-                inizio, k = time.monotonic(), 0
-            dati, imu = pronti[a]
-            for _ in range(8):
-                s.sendto(dati[k % len(dati)], ("127.0.0.1", self.porta))
-                k += 1
-            s.sendto(imu, ("127.0.0.1", self.porta))
-            attesa = inizio + k / (216 * self.velocita) - time.monotonic()
-            if attesa > 0:
-                time.sleep(attesa)
+        with ThreadPoolExecutor(1) as aiuto:
+            angolo, blocco, dati, imu, prossimo = None, 0, [], b"", None
+            inizio, k, spediti = time.monotonic(), 0, 0
+            while self._vivo:
+                if self.angolo != angolo:
+                    angolo, blocco = self.angolo, 0
+                    dati, imu = self._riprende(angolo)
+                    prossimo = aiuto.submit(self._riprende, angolo, 6.0, 1)
+                    inizio, k, spediti = time.monotonic(), 0, 0
+                elif k >= len(dati):
+                    k = 0  # se il computer è lento e il blocco non è pronto si ripete: i punti doppi vengono scartati
+                    if prossimo.done():
+                        blocco += 1
+                        dati, imu = prossimo.result()
+                        prossimo = aiuto.submit(self._riprende, angolo, 6.0, blocco + 1)
+                for b in dati[k : k + 8]:
+                    s.sendto(b, ("127.0.0.1", self.porta))
+                k += 8
+                spediti += 8
+                s.sendto(imu, ("127.0.0.1", self.porta))
+                attesa = inizio + spediti / (216 * self.velocita) - time.monotonic()
+                if attesa > 0:
+                    time.sleep(attesa)
         s.close()
