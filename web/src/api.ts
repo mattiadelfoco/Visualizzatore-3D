@@ -56,12 +56,15 @@ export async function scarica(url: string, nome: string) { await ambiente.salva(
 
 // ---- navigazione ----
 
-let rotta = '/';
+// `rotta` è dove si sta andando, `vista` la pagina disegnata: cambia per tutti nello stesso istante, altrimenti
+// durante il passaggio sfumato la pagina vecchia si ridisegnerebbe con l'indirizzo di quella nuova.
+let rotta = '/', vista = rotta;
+const mostraRotta = () => { vista = rotta; cambi.forEach((f) => f()); };
 const cambi = new Set<() => void>();
 export function avviaRotte() {
   if (!ambiente.cronologia) return;
-  rotta = location.pathname + location.search;
-  addEventListener('popstate', () => { rotta = location.pathname + location.search; cambi.forEach((f) => f()); });
+  vista = rotta = location.pathname + location.search;
+  addEventListener('popstate', () => { rotta = location.pathname + location.search; mostraRotta(); });
 }
 const passi: string[] = [];
 export function vai(a: string, sostituisci = false) {
@@ -70,7 +73,7 @@ export function vai(a: string, sostituisci = false) {
   const pagina = a.split('?')[0] !== rotta.split('?')[0];
   rotta = a;
   if (ambiente.cronologia) history[sostituisci ? 'replaceState' : 'pushState'](null, '', a);
-  const mostra = () => { cambi.forEach((f) => f()); if (pagina) scrollTo(0, 0); };
+  const mostra = () => { mostraRotta(); if (pagina) scrollTo(0, 0); };
   // Il passaggio da una pagina all'altra è sfumato, dove il browser lo sa fare.
   if (pagina && document.startViewTransition && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) { const t = document.startViewTransition(() => flushSync(mostra)); t.ready.catch(() => {}); t.finished.catch(() => {}); } else mostra();
 }
@@ -78,10 +81,10 @@ export function indietro(altrimenti: string) {
   const p = passi.pop();
   if (p === undefined) vai(altrimenti, true);
   else if (ambiente.cronologia) history.back();
-  else { rotta = p; cambi.forEach((f) => f()); }
+  else { rotta = p; mostraRotta(); }
 }
 export function useRotta() {
-  const r = useSyncExternalStore((f) => { cambi.add(f); return () => { cambi.delete(f); }; }, () => rotta);
+  const r = useSyncExternalStore((f) => { cambi.add(f); return () => { cambi.delete(f); }; }, () => vista);
   const [percorso, query = ''] = r.split('?');
   return { percorso, parti: percorso.split('/').filter(Boolean), query: new URLSearchParams(query) };
 }
