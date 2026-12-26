@@ -1,7 +1,7 @@
 ﻿DATI GENERALI
 Voce;Valore
 Lavoro;Prova guidata
-Data;25/12/2026
+Data;26/12/2026
 Area;6,797 m²
 Perimetro;10659 mm
 Altezza;2930 mm
@@ -24,12 +24,12 @@ E7;Porta a battente;P6;755;2105;0;630;70
 
 ELEMENTI (mm)
 Cod.;Elemento;Parete;Largh.;Sporg.;Altezza;Da terra;Cima;Dallo spigolo;Note
-E1;Vasca pannellata;P5;1600;750;585;0;585;0;largh. letta 1598
-E2;Mobile con lavabo integrato;P1;800;490;569;305;873;549;
+E1;Vasca pannellata;P5;1600;750;585;0;585;0;
+E2;Mobile con lavabo integrato;P1;800;491;562;312;874;550;
 E3;Trave o veletta;P4;1940;279;300;2630;2930;0;
-E4;Termoarredo;P5;603;95;1300;351;1651;1989;
-E5;WC sospeso;P1;378;505;344;91;435;1557;in parte non vista: sotto
-E8;Placca di scarico;P1;245;12;165;930;1095;1619;in parte non vista: posizione
+E4;Termoarredo;P5;603;96;1312;335;1647;1989;
+E5;WC sospeso;P1;374;508;342;93;436;1557;in parte non vista: sotto
+E8;Placca di scarico;P1;245;12;165;930;1095;1618;in parte non vista: posizione
 
 VERIFICA CON METRO LASER (mm)
 Cod.;Misura da ricontrollare;Rilievo;Laser;Diff.

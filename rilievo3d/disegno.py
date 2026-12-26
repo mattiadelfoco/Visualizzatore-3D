@@ -235,6 +235,8 @@ def disegna_pianta(f: Foglio, e, o: OpzioniDisegno, h: float, punti=None, titolo
     f.posti.disegnato(np.vstack([np.linspace(w.a, w.b, max(2, int(w.lunghezza / 0.03))) for w in r.pareti]))
     _quote_pareti(f, r, o, s, muro)
     _quote_sporgenze(f, r, stanza, s)
+    for x, y, _ in r.stazioni[:1]:
+        f.posti.occupa(x - 0.06, y - 0.06, x + 0.06, y + 0.06)
     for m, posto in zip((m for m in misure_di_verifica(r) if m.p0), (0.5, 0.5)):
         _linea_laser(f, m, posto)
     for x, y, _ in r.stazioni[:1]:
@@ -324,7 +326,10 @@ def _quote_sporgenze(f: Foglio, r: Rilievo, stanza, s):
             continue
         lati = []
         for segno in (1, -1):
-            for k in (0.9, 1.9, 2.9):
+            # Il numero sta sempre a sinistra o sopra la sua linea: se lì c'è l'elemento, la linea si allontana di una riga.
+            fuori = segno * np.array(x.base[0])
+            verso = fuori[0] < 0 if abs(fuori[0]) > abs(fuori[1]) else fuori[1] > 0
+            for k in (0.9, 1.9, 2.9) if verso else (1.7, 2.7, 3.7):
                 q = x.nel_mondo(np.array([[segno * (x.l / 2 + k * s), 0.02], [segno * (x.l / 2 + k * s), x.p * 0.95]]))
                 if all(stanza.contains(Point(p)) for p in q):
                     lati.append((segno, k))

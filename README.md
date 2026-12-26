@@ -5,6 +5,10 @@ Funziona sul computer collegato allo scanner, si usa dal browser e non invia nul
 
 ![Schermata di controllo](esempi/schermata.png)
 
+| Pianta quotata | Sezione | Rendering |
+|---|---|---|
+| ![Pianta](esempi/pianta.png) | ![Sezione](esempi/sezione.png) | ![Rendering](esempi/rendering.png) |
+
 ## 1. Che cosa serve
 
 | | |
