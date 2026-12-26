@@ -1,6 +1,6 @@
 {
   "name": "mexia",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Bollettini, ore e presenze di S.I.A.B. Sagl: si fotografa il bollettino e le ore finiscono nel mensile.",
   "type": "module",

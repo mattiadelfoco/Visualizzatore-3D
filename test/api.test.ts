@@ -275,6 +275,17 @@ describe('appuntamenti e destinazioni', () => {
   const daConfermare = async () => (await p.titolare('GET', '/da-confermare')).dati;
   const nuovo = async (x = {}) => (await p.titolare('POST', '/interventi', { data: '2026-12-23', cliente_testo: 'Fam. Conti', indirizzo: 'Via Roma 1, Lugano', telefono: '091 900 00 00', contatto: 'Sig.ra Conti', tecnici: [mario.id], ...x })).dati.id as number;
 
+  it('l’ufficio non cancella senza saperlo la destinazione appena cambiata dal tecnico', async () => {
+    const id = await nuovo(), scritto = { data: '2026-12-23', ora: '10:00', cliente_testo: 'Fam. Conti', indirizzo: 'Via Roma 1, Lugano', telefono: '091 900 00 00', contatto: 'Sig.ra Conti', tecnici: [mario.id] };
+    await mario.chiama('PUT', `/destinazioni/${id}`, { cliente_id: null, cliente_testo: 'Fam. Conti', contatto: 'Portinaio', telefono: '079 1', nota: '', indirizzo: 'Via Nuova 9, Lugano' });
+    const no = await p.titolare('PUT', `/interventi/${id}?vista=`, scritto);
+    expect(no.stato).toBe(409);
+    expect(no.dati.errore).toMatch(/ha cambiato la destinazione/);
+    const m = (await daConfermare()).destinazioni.find((x: { id: number }) => x.id === id);
+    expect(m.indirizzo).toBe('Via Nuova 9, Lugano');
+    expect((await p.titolare('PUT', `/interventi/${id}?vista=${encodeURIComponent(m.modifica.quando)}`, scritto)).stato).toBe(200);
+    await p.titolare('DELETE', `/interventi/${id}`);
+  });
   it('il tecnico cambia la destinazione: vale subito, l’ufficio la conferma o rimette quella di prima', async () => {
     const id = await nuovo(), d = { cliente_id: null, cliente_testo: 'Fam. Conti', contatto: 'Portinaio', telefono: '079 1', nota: 'Hanno traslocato' };
     expect((await luca.chiama('PUT', `/destinazioni/${id}`, { ...d, indirizzo: 'Altrove' })).stato).toBe(404);

@@ -164,7 +164,7 @@ export function PaginaAppuntamenti() {
 
 /** L'appuntamento dell'ufficio: chi, dove, quando, che cosa, e le foto da far vedere a chi ci va. */
 function ModuloAppuntamento({ i, clienti, commesse, chiudi }: { i: Partial<Intervento>; clienti: Cliente[]; commesse: Commessa[]; chiudi: () => void }) {
-  const s = useSessione(), [nuove, setNuove] = useState<Scatto[]>([]), [tolte, setTolte] = useState<number[]>([]), salvato = useRef(i.id), m = i.modifica, foto = (i.foto ?? []).filter((f) => !tolte.includes(f.id));
+  const s = useSessione(), [nuove, setNuove] = useState<Scatto[]>([]), [tolte, setTolte] = useState<number[]>([]), salvato = useRef(i.id), m = i.modifica, vista = useRef(i.modifica?.quando ?? ''), foto = (i.foto ?? []).filter((f) => !tolte.includes(f.id));
   const campi: CampoModulo[] = [
     ...campiDestinazione(clienti), { k: 'salva_cliente', nome: 'Aggiungi questo cliente all’anagrafica', tipo: 'si', se: (v) => !v.cliente_id && !!v.cliente_testo.trim() },
     { k: 'data', nome: 'Giorno', tipo: 'data', obbligatorio: true }, { k: 'ora', nome: 'Ora', tipo: 'ora', aiuto: 'Vuota: in giornata.' },
@@ -178,11 +178,11 @@ function ModuloAppuntamento({ i, clienti, commesse, chiudi }: { i: Partial<Inter
       salva={async (v) => {
         if (!v.cliente_id && !v.cliente_testo.trim() && !v.indirizzo.trim()) throw new Error('Scrivi il cliente o la via.');
         // Se si ferma a metà, per esempio su una foto, il secondo tentativo riprende questo e non ne crea un altro.
-        if (salvato.current) await chiama('PUT', `/interventi/${salvato.current}`, v);
+        if (salvato.current) await chiama('PUT', `/interventi/${salvato.current}?vista=${encodeURIComponent(vista.current)}`, v);
         else salvato.current = (await chiama<{ id: number }>('POST', '/interventi', { ...v })).id;
         const id = salvato.current;
         // Chi salva ha visto il cambio del tecnico: non resta da confermare.
-        if (m) await chiama('POST', `/destinazioni/${id}/conferma`);
+        if (vista.current) { await chiama('POST', `/destinazioni/${id}/conferma`); vista.current = ''; }
         for (const f of tolte) await chiama('DELETE', `/foto-interventi/${f}`);
         if (nuove.length) await chiama('POST', `/interventi/${id}/foto`, conFoto(nuove));
       }}>

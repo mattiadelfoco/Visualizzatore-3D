@@ -62,6 +62,15 @@ export function ModuloBollettino({ iniziale, nomeCliente = '', incerti = [], sal
   const { dati: impianti = [] } = useDati<Impianto[]>(d.cliente_id ? `/impianti?cliente=${d.cliente_id}` : null);
   useEffect(() => { if (d.cliente_id && !d.cliente) { const c = clienti.find((x) => x.id === d.cliente_id); if (c) metti({ cliente: c.nome }); } }, [clienti.length]);
 
+  // L'appuntamento può cambiare mentre il foglio è già aperto (una destinazione appena corretta): si aggiornano solo i campi che nessuno ha toccato.
+  const dati = JSON.stringify({ cliente_id: iniziale.cliente_id, cliente: iniziale.cliente_id ? nomeCliente : iniziale.cliente_testo, indirizzo: iniziale.indirizzo, telefono: iniziale.telefono, descrizione: iniziale.descrizione, tipo_lavoro: iniziale.tipo_lavoro, commessa_id: iniziale.commessa_id, impianto_id: iniziale.impianto_id }), arrivati = useRef(dati);
+  useEffect(() => {
+    if (!nuovo || arrivati.current === dati) return;
+    const era = JSON.parse(arrivati.current) as Partial<Stato>, ora = JSON.parse(dati) as Partial<Stato>;
+    arrivati.current = dati;
+    setD((v) => ({ ...v, ...Object.fromEntries((Object.keys(ora) as (keyof Stato)[]).filter((k) => ora[k] !== era[k] && (v[k] === era[k] || (k === 'indirizzo' && v.indirizzo === v.viaAutomatica))).map((k) => [k, ora[k]])) }));
+  }, [dati]);
+
   // ---- bozza: si salva da sola appena si scrive qualcosa ----
   const [salvata, setSalvata] = useState(bozza?.quando ?? ''), primo = useRef(true), mandato = useRef(false), ultimo = useRef({ d, prima, dopo }), toccato = useRef(!!bozza);
   ultimo.current = { d, prima, dopo };

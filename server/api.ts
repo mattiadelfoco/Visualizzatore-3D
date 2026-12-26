@@ -553,6 +553,12 @@ export function creaApi(p: Piattaforma) {
     foto: db.all('SELECT id, utente_id FROM foto_interventi WHERE intervento_id = ? ORDER BY id', r.id), modifica: r.modifica ? JSON.parse(r.modifica) : null,
   }) as unknown as Intervento);
   const MIO = "EXISTS (SELECT 1 FROM intervento_tecnici t WHERE t.intervento_id = i.id AND t.utente_id = ?)";
+  // Se il tecnico ha cambiato la destinazione mentre l'ufficio aveva l'appuntamento aperto, salvare la cancellerebbe: prima va vista.
+  app.put('/interventi/:id', async (c, next) => {
+    const vista = c.req.query('vista'), m = vista === undefined || !eUfficio(c.get('io')) ? null : interventi('i.id = ?', idDa(c))[0]?.modifica;
+    if (m && m.quando !== vista) throw new Errore(409, `Intanto ${db.get<{ nome: string }>('SELECT nome FROM utenti WHERE id = ?', m.da)?.nome ?? 'il tecnico'} ha cambiato la destinazione: chiudi e riapri l’appuntamento per vederla.`);
+    await next();
+  });
   anagrafica('interventi', 'interventi', 'intervento', zIntervento, (c) => {
     const io = c.get('io'), dal = c.req.query('dal') || lunediDi(s.oggi()), al = c.req.query('al') || aggiungiGiorni(dal, 6);
     return eUfficio(io) ? interventi("i.stato <> 'annullato' AND i.data BETWEEN ? AND ?", dal, al) : interventi(`i.stato <> 'annullato' AND i.data BETWEEN ? AND ? AND ${MIO}`, dal, al, io.id);
