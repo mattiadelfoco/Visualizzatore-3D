@@ -25,7 +25,7 @@ def _motore() -> str | None:
 def comando(motore: str, indirizzo: str, profilo: Path) -> list[str]:
     return [
         motore, f"--app={indirizzo}", f"--user-data-dir={profilo}", "--window-size=1500,950", "--no-first-run", "--no-default-browser-check",
-        "--disable-background-mode", "--disable-background-networking", "--disable-component-update", "--disable-sync",
+        "--disable-background-mode", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-features=Translate,msEdgeTranslate",
         "--proxy-server=http://127.0.0.1:9",  # tutto ciò che non è questo computer finisce in un vicolo cieco
     ]  # fmt: skip
 
