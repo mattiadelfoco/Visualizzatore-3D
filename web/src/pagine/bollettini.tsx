@@ -71,9 +71,9 @@ export function NuovoBollettino() {
   return (
     <main className="media">
       <Testata titolo="Nuovo bollettino" sotto={i ? `Appuntamento: ${i.cliente || i.indirizzo}` : bozza ? 'Riprendi da dove avevi lasciato' : 'Lo compili qui come sulla carta'} />
-      <ModuloBollettino key={chiave} iniziale={iniziale} nomeCliente={i?.cliente} dataMassima={s.oggi} azione="Registra il bollettino" nuovo={{ chiave }} bozza={bozza} salva={async (d, { prima, dopo, email, cliente }) => {
+      <ModuloBollettino key={chiave} iniziale={iniziale} nomeCliente={i?.cliente} dataMassima={s.oggi} azione="Registra il bollettino" nuovo={{ chiave }} bozza={bozza} salva={async (d, { prima, dopo, email, cliente, uuid }) => {
         const { data } = d as DatiBollettino;
-        const r = await spedisci({ utente: s.io.id, tipo: 'bollettino', titolo: `Bollettino ${[cliente, data && `del ${dataBreve(data)}`].filter(Boolean).join(' ')}`, dati: { ...d, origine: s.ufficio ? 'manuale' : 'digitale' }, prima, dopo, ...(email ? { email } : {}) });
+        const r = await spedisci({ uuid, utente: s.io.id, tipo: 'bollettino', titolo: `Bollettino ${[cliente, data && `del ${dataBreve(data)}`].filter(Boolean).join(' ')}`, dati: { ...d, origine: s.ufficio ? 'manuale' : 'digitale' }, prima, dopo, ...(email ? { email } : {}) });
         await togliBozza(chiave);
         if (r) { avvisa(email ? 'Bollettino registrato e copia inviata al cliente' : 'Bollettino registrato, le ore sono nel mensile'); vai(`/bollettini/${r.id}`, true); } else { avvisa('Bollettino salvo sul telefono: parte da solo appena l’ufficio risponde.'); vai('/', true); }
       }} />

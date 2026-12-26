@@ -84,9 +84,10 @@ const inCorso = new Set<string>();
 let inVolo: string | undefined;
 
 /** Se l'invio riesce restituisce la risposta del server; se manca la rete restituisce null e ci penserà `svuota`. */
-export async function spedisci(x: Contenuto & Pick<InAttesa, 'utente' | 'titolo' | 'chiave'>): Promise<Esito | null> {
-  const v = { ...x, uuid: nuovoUuid(), quando: new Date().toISOString() } as InAttesa;
+export async function spedisci(x: Contenuto & Pick<InAttesa, 'utente' | 'titolo' | 'chiave'> & { uuid?: string }): Promise<Esito | null> {
+  const v = { ...x, uuid: x.uuid ?? nuovoUuid(), quando: new Date().toISOString() } as InAttesa;
   let salvata = false;
+  elenco = elenco.filter((z) => z.uuid !== v.uuid);
   if (ambiente.coda) try {
     if (v.chiave) for (const y of elenco.filter((z) => z.chiave === v.chiave)) { await togli(y.uuid); elenco = elenco.filter((z) => z !== y); }
     await con('readwrite', (s) => s.put(v));

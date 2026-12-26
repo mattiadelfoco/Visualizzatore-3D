@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { durata, leggiOre, ore, oreDecimali } from '../../../shared/date.ts';
 import { TIPI_LAVORO, TIPI_ORA, type Allegato, type Bollettino, type Cartella, type Cliente, type Commessa, type Impianto, type LuogoPranzo, type LuogoTrovato, type Oggi, type Posizione, type TipoLavoro, type TipoOra, type VoceInput } from '../../../shared/tipi.ts';
 import { chiama, useDati } from '../api.ts';
-import { salvaBozza, useCoda, type Bozza } from '../coda.ts';
+import { nuovoUuid, salvaBozza, useCoda, type Bozza } from '../coda.ts';
 import type { Scatto } from '../foto.ts';
 import { prendiPosizione } from '../posizione.ts';
 import { avvisa, Bottone, Campo, useAzione, useSessione } from './base.tsx';
@@ -17,11 +17,12 @@ interface PersonaOre { utente_id: number; pranzo: LuogoPranzo | null; pagatoDa: 
 interface RigaMateriale { q: string; t: string; prezzo: number | null }
 export type DatiBollettino = Pick<Bollettino, 'data' | 'numero_cartaceo' | 'cliente_id' | 'cliente_testo' | 'indirizzo' | 'telefono' | 'email' | 'commessa_id' | 'impianto_id' | 'intervento_id' | 'cartella_id' | 'tipo_lavoro' | 'descrizione' | 'note' | 'pranzi' | 'firmatario' | 'materiali'> & { voci: VoceInput[] };
 /** Quello che parte insieme al bollettino. */
-export interface Insieme { prima: Scatto[]; dopo: Scatto[]; email: string; cliente: string }
+/** `uuid` accompagna il bollettino dalla bozza all'ufficio: mandato due volte resta uno solo. */
+export interface Insieme { uuid?: string; prima: Scatto[]; dopo: Scatto[]; email: string; cliente: string }
 
 /** Tutto quello che si scrive sul foglio. È anche ciò che resta nella bozza. */
 interface Stato extends Omit<DatiBollettino, 'data' | 'pranzi' | 'voci' | 'materiali' | 'cliente_testo'> {
-  data: string; cliente: string; persone: PersonaOre[]; righe: RigaMateriale[]; firma: string | null; firma_operaio: string | null; posizione: Posizione | null; /** la via messa da sola, finché nessuno la cambia */ viaAutomatica: string; nota_prima: string; nota_dopo: string; copia: boolean;
+  uuid?: string; data: string; cliente: string; persone: PersonaOre[]; righe: RigaMateriale[]; firma: string | null; firma_operaio: string | null; posizione: Posizione | null; /** la via messa da sola, finché nessuno la cambia */ viaAutomatica: string; nota_prima: string; nota_dopo: string; copia: boolean;
 }
 
 const ricorda = (k: string, v?: string | null) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* navigazione privata */ } return null; };
@@ -43,7 +44,7 @@ export function ModuloBollettino({ iniziale, nomeCliente = '', incerti = [], sal
     if (bozza) return bozza.stato as Stato;
     const { voci, pranzi, materiali, cliente_testo, ...resto } = iniziale, gruppi = [...Map.groupBy(voci, (v) => v.utente_id)], pranzo = (u: number) => pranzi.find((x) => x.utente_id === u);
     return {
-      ...resto, data: iniziale.data ?? '', cliente: iniziale.cliente_id ? nomeCliente : cliente_testo, righe: materiali.map((m) => ({ q: scriviQuantita(m), t: m.descrizione, prezzo: m.prezzo })),
+      ...resto, uuid: nuovoUuid(), data: iniziale.data ?? '', cliente: iniziale.cliente_id ? nomeCliente : cliente_testo, righe: materiali.map((m) => ({ q: scriviQuantita(m), t: m.descrizione, prezzo: m.prezzo })),
       persone: gruppi.length ? gruppi.map(([u, vv]) => ({ utente_id: u, pranzo: pranzo(u)?.dove ?? null, pagatoDa: pranzo(u)?.pagato_da ?? '', righe: vv.map((v) => riga(v, soloTotale)) })) : [{ utente_id: s.io.id, pranzo: null, pagatoDa: '', righe: [riga(undefined, soloTotale)] }],
       firma: null, firma_operaio: null, posizione: null, viaAutomatica: '', nota_prima: '', nota_dopo: '', copia: true,
     };
@@ -108,12 +109,15 @@ export function ModuloBollettino({ iniziale, nomeCliente = '', incerti = [], sal
       if (m === null || m <= 0) { avvisa(`Controlla le ore di ${s.nome(p.utente_id)}: ${r.soloTotale ? 'scrivi il totale, per esempio 7.5' : 'servono inizio e fine'}.`, 'errore'); document.querySelector<HTMLElement>('.bc-mano input')?.focus(); return; }
       voci.push(r.soloTotale ? { utente_id: p.utente_id, tipo: r.tipo, inizio: null, fine: null, pausa_min: 0, minuti: m } : { utente_id: p.utente_id, tipo: r.tipo, inizio: r.inizio, fine: r.fine, pausa_min: +r.pausa || 0, minuti: m });
     }
-    const { cliente, persone, righe: rr, firma, firma_operaio, posizione, viaAutomatica: _, nota_prima, nota_dopo, copia, ...resto } = d;
+    const { uuid, cliente, persone, righe: rr, firma, firma_operaio, posizione, viaAutomatica: _, nota_prima, nota_dopo, copia, ...resto } = d;
+    // Da qui la bozza non si riscrive più: un salvataggio in ritardo la farebbe ricomparire dopo l'invio.
+    metterDaParte();
+    mandato.current = true;
     const fatto = await esegui(() => salva({
       ...resto, cliente_testo: d.cliente_id ? '' : cliente, voci, pranzi: persone.map((p) => ({ utente_id: p.utente_id, dove: p.pranzo, pagato_da: p.pranzo === 'ristorante' ? p.pagatoDa : '' })),
       materiali: rr.filter((m) => m.t.trim()).map((m) => ({ descrizione: m.t.trim(), ...leggiQuantita(m.q), prezzo: m.prezzo })), ...(firma ? { firma } : {}), ...(firma_operaio ? { firma_operaio } : {}), ...(nuovo ? { posizione, nota_prima, nota_dopo } : {}),
-    }, { prima, dopo, email: nuovo && copia && s.posta ? d.email.trim() : '', cliente }));
-    if (fatto) mandato.current = true;
+    }, { uuid, prima, dopo, email: nuovo && copia && s.posta ? d.email.trim() : '', cliente }));
+    if (!fatto) { mandato.current = false; metterDaParte(); }
   };
 
   const mia = ricorda(`firma-${s.io.id}`), tocca = (x: Partial<Stato>) => { toccato.current = true; metti(x); };
