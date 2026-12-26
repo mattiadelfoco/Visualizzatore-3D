@@ -26,7 +26,7 @@ Il **Yahboom PalmSLAM** non è adatto: produce mappe in pianta, senza altezze.
 **Windows 10 e 11**
 
 1. Scarica **[Rilievo3D-Installa.exe](https://github.com/mattiadelfoco/Visualizzatore-3D/releases/latest/download/Rilievo3D-Installa.exe)** e aprilo.
-2. Rispondi «Sì» alla richiesta di Windows. Alla fine il programma si apre da solo e lascia l'icona **Rilievo3D** sul desktop.
+2. Rispondi «Sì» alla richiesta di Windows, aspetta circa mezzo minuto e premi «Fine»: il programma si apre. Le volte dopo usa l'icona **Rilievo3D** sul desktop.
 
 C'è già tutto dentro: non servono Python né altri programmi, e dopo aver scaricato il file non serve più Internet.
 Il file non ha una firma digitale a pagamento, quindi Windows può mostrare un avviso. Se il browser lo blocca: *Altre opzioni → Conserva*. Se appare «PC protetto da Windows»: *Ulteriori informazioni → Esegui comunque*.
