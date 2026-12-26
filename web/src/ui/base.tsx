@@ -9,6 +9,15 @@ import { vai } from '../api.ts';
 export interface Sessione {
   io: Pick<Utente, 'id' | 'nome' | 'cognome' | 'username' | 'ruolo' | 'in_mensile'>; oggi: string; demo: boolean; letturaAttiva: boolean; /** programma sul PC dell'ufficio: qui si gestisce il collegamento dei telefoni */ telefoni?: boolean; azienda: string; orario: Impostazioni['orario']; supplementi: Impostazioni['supplementi']; giorniIndietro: number;
   colleghi: (UtenteBreve & { in_mensile: boolean })[];
+  /** si può chiedere al telefono dove si trova */
+  posizione: boolean;
+  /** può aprire l'archivio comune */
+  archivio: boolean;
+  /** può mandare i bollettini ai clienti per email */
+  posta: boolean;
+  /** il foglio di carta della ditta, se è stato caricato */
+  modello: { righe: string[]; versione: string } | null;
+  recapiti: { indirizzo: string; telefono: string; email: string };
 }
 export const ContestoSessione = createContext<Sessione>(null!);
 export function useSessione() {

@@ -86,6 +86,8 @@ web.get('/salute', (c) => c.json({ ok: !!db.get('SELECT 1') }));
 web.route('/api', api as unknown as Hono);
 if (existsSync(PAGINE)) {
   web.use('/assets/*', async (c, next) => { await next(); if (c.res.ok) c.header('Cache-Control', 'public, max-age=31536000, immutable'); });
+  // Il motore dei PDF chiede i suoi file con il tipo giusto, altrimenti il browser li compila più lentamente o li rifiuta.
+  web.use('/pdfjs/*', async (c, next) => { await next(); if (c.res.ok) { if (c.req.path.endsWith('.wasm')) c.header('Content-Type', 'application/wasm'); c.header('Cache-Control', 'public, max-age=604800'); } });
   web.use('/MexiA.apk', async (c, next) => { await next(); if (c.res.ok) { c.header('Content-Type', 'application/vnd.android.package-archive'); c.header('Content-Disposition', 'attachment; filename="MexiA.apk"'); } });
   web.use('*', serveStatic({ root: PAGINE, onFound: (p, c) => { if (/(index\.html|sw\.js|webmanifest)$/.test(p)) c.header('Cache-Control', 'no-cache'); } }));
   // Un file che non c'è più (vecchia versione rimasta su un telefono) deve dare 404, non la pagina.

@@ -1,47 +1,19 @@
-import { CalendarDays, CalendarOff, Camera, CircleUserRound, ClipboardPen, CloudUpload, Download, FileDown, House, ImagePlus, KeyRound, LogOut, MapPin, MapPinPen, MapPinPlus, NotebookText, Phone, ReceiptText, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CalendarDays, CalendarOff, Camera, CircleUserRound, ClipboardPen, CloudUpload, Download, FileDown, FolderOpen, House, ImagePlus, KeyRound, LogOut, MapPin, MapPinPen, MapPinPlus, NotebookPen, NotebookText, Phone, ReceiptText, Trash2, TriangleAlert, X } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { dataBreve, dataLunga, giorniTra, meseDi, nomeMese, ore } from '../../../shared/date.ts';
 import { TIPI_ASSENZA, TIPI_LAVORO, type Assenza, type Intervento, type Mensile, type Oggi as DatiOggi, type Riga, type Saldo } from '../../../shared/tipi.ts';
 import { ambiente } from '../ambiente.ts';
 import { chiama, dimentica, rinfresca, scarica, uscito, useDati, useRotta, vai } from '../api.ts';
-import { preparaFoto, scarta, spedisci, svuota, useCoda, type InAttesa } from '../coda.ts';
+import { scarta, spedisci, svuota, togliBozza, useBozze, useCoda, type InAttesa } from '../coda.ts';
+import { preparaTutte } from '../foto.ts';
 import { installa, preparaSenzaRete, useInstallazione } from '../installa.ts';
 import { avvisa, Bottone, Campo, Caricamento, Conferma, Etichetta, Finestra, Link, SceltaMese, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
+import { DaiFile, Scatta } from '../ui/caricamento.tsx';
 import { chiamaIl, FinestraDestinazione, portamiIn } from '../ui/destinazione.tsx';
 import { BarraSettimana, Foto, Giornata, PranzoGiorno, Tagliando } from '../ui/pezzi.tsx';
 import { CifreSaldo, FinestraGiorno, MeseDi, ModuloAssenza, ModuloVoce } from './comuni.tsx';
 
 const maiuscola = (t: string) => t.replace(/^./, (c) => c.toUpperCase());
-
-// ---- la foto ----
-
-/** Foto scattata o scelta: parte subito, e se non c'è rete resta sul telefono. */
-export function useScatto(intervento_id: number | null = null) {
-  const s = useSessione(), { attesa, esegui } = useAzione(), [molte, setMolte] = useState<File[] | null>(null);
-  const manda = (gruppi: File[][]) => esegui(async () => {
-    let ultimo: { id?: number; giaCaricato?: boolean } | null = null, inCoda = 0;
-    for (const g of gruppi) { const r = await spedisci({ utente: s.io.id, tipo: 'foto', titolo: 'Foto di un bollettino', foto: await Promise.all(g.map(preparaFoto)), intervento_id }); if (r) ultimo = r; else inCoda++; }
-    if (inCoda) { avvisa(inCoda === 1 ? 'Foto salva sul telefono: parte da sola appena l’ufficio risponde.' : `${inCoda} foto salve sul telefono: partono da sole appena l’ufficio risponde.`); return; }
-    if (ultimo?.giaCaricato) avvisa('Questo bollettino era già stato caricato.');
-    if (gruppi.length > 1) { avvisa(`${gruppi.length} bollettini caricati`); vai('/bollettini'); } else if (ultimo) vai(`/bollettini/${ultimo.id}`);
-  });
-  const scelti = (e: React.ChangeEvent<HTMLInputElement>) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length > 1) setMolte(f); else if (f.length) void manda([f]); };
-  const domanda = molte && (
-    <Finestra titolo={`Hai scelto ${molte.length} foto`} chiudi={() => setMolte(null)}><p>Sono bollettini diversi o lo stesso?</p>
-      <Bottone tono="primario" onClick={() => { setMolte(null); void manda(molte.map((f) => [f])); }}>{molte.length} bollettini diversi</Bottone><Bottone onClick={() => { setMolte(null); void manda([molte]); }}>Un solo bollettino con più foto</Bottone></Finestra>
-  );
-  return { attesa, scelti, domanda };
-}
-
-/** Un comando che apre la fotocamera sul bollettino. */
-function Scatta({ intervento, className, children }: { intervento?: number; className: string; children: ReactNode }) {
-  const { attesa, scelti, domanda } = useScatto(intervento ?? null);
-  return <><label className={`${className} ${attesa ? 'occupata' : ''}`}>{children}<input className={className.startsWith('scatta') ? '' : 'solo-lettori'} type="file" accept="image/*" capture="environment" disabled={attesa} onChange={scelti} /></label>{domanda}</>;
-}
-function DallaGalleria() {
-  const { attesa, scelti, domanda } = useScatto();
-  return <><label className="bottone testo"><ImagePlus size={18} aria-hidden />{attesa ? 'Carico…' : 'Prendi il bollettino dalla galleria'}<input className="solo-lettori" type="file" accept="image/*" multiple disabled={attesa} onChange={scelti} /></label>{domanda}</>;
-}
 
 /** Solo nella prova online: bollettini già pronti per chi non ne ha uno sotto mano. */
 function FogliDiProva() {
@@ -49,7 +21,7 @@ function FogliDiProva() {
   return (
     <section><h2>Prova con un bollettino pronto</h2>
       <div className="fogli-prova">{ambiente.demo!.fotoDiProva.map((f) => (
-        <button key={f.url} type="button" disabled={attesa} onClick={() => void esegui(async () => { const r = await spedisci({ utente: s.io.id, tipo: 'foto', titolo: f.nome, foto: [f.foto] }); if (r?.giaCaricato) avvisa('Questo bollettino era già stato caricato.'); if (r) vai(`/bollettini/${r.id}`); })}><img src={f.url} alt="" />{f.nome}</button>
+        <button key={f.url} type="button" disabled={attesa} onClick={() => void esegui(async () => { const r = await spedisci({ utente: s.io.id, tipo: 'foto', titolo: f.nome, foto: [{ file: f.foto, scattata: null }] }); if (r?.giaCaricato) avvisa('Questo bollettino era già stato caricato.'); if (r) vai(`/bollettini/${r.id}`); })}><img src={f.url} alt="" />{f.nome}</button>
       ))}</div>
       <p className="tenue">Per questi tre la lettura è preparata in anticipo. Se invece fotografi un tuo bollettino, lo legge Claude davvero.</p></section>
   );
@@ -100,6 +72,15 @@ export function CartaInstalla({ sempre }: { sempre?: boolean }) {
 
 // ---- oggi ----
 
+/** I bollettini iniziati e non ancora registrati: si riprende da dove si era. */
+function Bozze() {
+  const s = useSessione(), bozze = useBozze(s.io.id), [via, setVia] = useState<string | null>(null), quando = (t: string) => { const d = new Date(t), oggi = d.toDateString() === new Date().toDateString(); return `${oggi ? 'oggi' : dataBreve(t.slice(0, 10))} alle ${d.toLocaleTimeString('it-CH', { hour: '2-digit', minute: '2-digit' })}`; };
+  return <>{bozze.map((b) => <Fragment key={b.chiave}><div className="fila" style={{ flexWrap: 'nowrap', marginTop: '.75rem' }}>
+    <Link a={b.chiave.split('#')[1]} className="riprendi"><NotebookPen size={24} aria-hidden /><span><b>Continua il bollettino</b><small>{b.titolo}, {quando(b.quando)}</small></span></Link>
+    <button type="button" className="icona" aria-label={`Elimina la bozza: ${b.titolo}`} onClick={() => setVia(b.chiave)}><Trash2 size={20} /></button></div></Fragment>)}
+    {via && <Conferma titolo="Eliminare la bozza?" testo={<p>Si perde quello che hai scritto, comprese le foto fatte qui dentro.</p>} azione="Elimina la bozza" chiudi={() => setVia(null)} fai={() => togliBozza(via)} />}</>;
+}
+
 export function Oggi() {
   const s = useSessione(), { dati: d, errore } = useDati<DatiOggi>('/oggi', 20), appuntamenti = conCoda(d?.interventi ?? [], useCoda());
   const [ore0, setOre] = useState(false), [giorno, setGiorno] = useState<string | null>(null), [nuova, setNuova] = useState(false);
@@ -113,7 +94,8 @@ export function Oggi() {
         <Scatta className="scatta piena"><Camera size={26} aria-hidden />Fotografa il bollettino</Scatta>
         <Link a="/bollettini/nuovo" className="scatta"><ClipboardPen size={26} aria-hidden />Compila il bollettino</Link>
       </div>
-      <div style={{ marginTop: '.35rem' }}><DallaGalleria /></div>
+      <Bozze />
+      <div style={{ marginTop: '.35rem' }}><DaiFile /></div>
       {ambiente.demo && <FogliDiProva />}
       <DaInviare />
 
@@ -186,7 +168,7 @@ function SchedaAppuntamento({ i, oggi, senzaData }: { i: Appuntamento; oggi: str
   const manda = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = [...(e.target.files ?? [])];
     e.target.value = '';
-    if (f.length) await esegui(async () => { const r = await spedisci({ utente: s.io.id, tipo: 'foto-appuntamento', titolo: `Foto per ${i.cliente || i.indirizzo}`, intervento_id: i.id, foto: await Promise.all(f.map(preparaFoto)) }); avvisa(r ? 'Foto inviata all’ufficio' : 'Foto salva sul telefono: parte appena c’è rete'); });
+    if (f.length) await esegui(async () => { const r = await spedisci({ utente: s.io.id, tipo: 'foto-appuntamento', titolo: `Foto per ${i.cliente || i.indirizzo}`, intervento_id: i.id, foto: await preparaTutte(f) }); avvisa(r ? 'Foto inviata all’ufficio' : 'Foto salva sul telefono: parte appena c’è rete'); });
   };
   return (
     <article className="intervento">
@@ -271,6 +253,7 @@ export function Altro() {
       <Testata titolo={`${s.io.nome} ${s.io.cognome}`} sotto={s.demo ? undefined : `Nome utente ${s.io.username}`} />
       <div className="lista">
         <Link a="/assenze"><span className="fila"><CalendarOff size={20} aria-hidden />Vacanze e assenze</span></Link>
+        {s.archivio && <Link a="/archivio"><span className="fila"><FolderOpen size={20} aria-hidden />Archivio dei bollettini</span></Link>}
         {!s.demo && <button type="button" onClick={() => setPassword(true)}><span className="fila"><KeyRound size={20} aria-hidden />Cambia password</span></button>}
         {!s.demo && <button type="button" onClick={() => { if (coda.length) avvisa('Prima deve partire quello che aspetta la rete.', 'errore'); else void esci(); }}><span className="fila"><LogOut size={20} aria-hidden />Esci</span></button>}
       </div>

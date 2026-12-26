@@ -1,7 +1,5 @@
 
-import '@fontsource/figtree/latin-300.css';
-import '@fontsource/figtree/latin-400.css';
-import '@fontsource/figtree/latin-500.css';
+import '@fontsource-variable/hanken-grotesk/wght.css';
 import './stile.css';
 import { createRoot } from 'react-dom/client';
 import { ambiente } from './ambiente.ts';

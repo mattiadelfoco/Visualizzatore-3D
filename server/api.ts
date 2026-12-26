@@ -320,7 +320,7 @@ export function creaApi(p: Piattaforma) {
     if (a.length > 5 || a.some((y) => !emailValida(y))) throw new Errore(400, 'L’email del cliente non è scritta bene.');
     if (b.stato !== 'registrato' && b.stato !== 'approvato') throw new Errore(409, 'Prima completa il bollettino, poi si può inviare.');
     if (uuid && db.get("SELECT 1 FROM invii WHERE client_uuid = ?", uuid)) return c.json({ ok: true });
-    const segna = (errore: string) => { db.run('INSERT INTO invii (bollettino_id, utente_id, destinatario, quando, errore, client_uuid) VALUES (?,?,?,?,?,?)', b.id, io.id, a.join(', '), s.ora(), errore, uuid); s.annota(io, errore ? 'email non partita' : 'inviato al cliente', 'bollettino', b.id, { a, ...(errore ? { errore } : {}) }); };
+    const segna = (errore: string) => { db.run('INSERT INTO invii (bollettino_id, utente_id, destinatario, quando, errore, client_uuid) VALUES (?,?,?,?,?,?)', b.id, io.id, a.join(', '), s.ora(), errore, /* solo un invio riuscito vale come già fatto */ errore ? null : uuid); s.annota(io, errore ? 'email non partita' : 'inviato al cliente', 'bollettino', b.id, { a, ...(errore ? { errore } : {}) }); };
     const pdf = await arc.documento(b, { originale: d.originale, foto: d.foto });
     try {
       await posta.invia(casella(), { da: { nome: x.azienda.nome, indirizzo: x.posta.mittente || x.posta.utente }, a, oggetto: d.oggetto || riempi(x.posta.oggetto, b), testo: d.messaggio || riempi(x.posta.messaggio, b), allegati: [{ nome: `Bollettino ${b.numero.replace('/', '-')}.pdf`, mime: 'application/pdf', dati: pdf }] });

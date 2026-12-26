@@ -1,18 +1,27 @@
 // Tutto quello che il tecnico inserisce passa di qui: prima resta al sicuro sul telefono, poi parte verso l'ufficio.
 // Senza rete aspetta, e parte da solo appena c'è segnale.
 import { useSyncExternalStore } from 'react';
-import type { Destinazione, LuogoPranzo } from '../../shared/tipi.ts';
+import type { Destinazione, LuogoPranzo, Momento, Posizione } from '../../shared/tipi.ts';
 import { ambiente } from './ambiente.ts';
 import { chiama, ErroreApi, rinfresca, senzaRete } from './api.ts';
+import { conFoto, type Scatto } from './foto.ts';
+import { avvisa as mostra } from './ui/base.tsx';
+
+/** Le code scritte dalle versioni precedenti hanno la foto da sola, senza il momento dello scatto. */
+type Foto = (Blob | Scatto)[];
+const scatti = (f: Foto | undefined): Scatto[] => (f ?? []).map((x) => (x instanceof Blob ? { file: x, scattata: null } : x));
 
 type Contenuto =
-  | { tipo: 'foto'; foto: Blob[]; intervento_id?: number | null }
-  | { tipo: 'bollettino'; dati: object; foto?: Blob[] }
+  | { tipo: 'foto'; foto: Foto; intervento_id?: number | null; /** di chi sono le ore, se carica l'ufficio */ operaio?: number | null; cartella_id?: number | null; posizione?: Posizione | null; /** ogni pagina del PDF è un bollettino */ dividi?: boolean }
+  | { tipo: 'bollettino'; dati: object; foto?: Foto; prima?: Foto; dopo?: Foto; /** manda subito una copia al cliente */ email?: string }
+  | { tipo: 'foto-bollettino'; bollettino_id: number; momento: Momento; foto: Foto }
+  | { tipo: 'nota'; bollettino_id: number; momento: Momento; testo: string }
+  | { tipo: 'email'; bollettino_id: number; dati: { a: string; oggetto: string; messaggio: string; originale: boolean; foto: boolean } }
   | { tipo: 'pranzo'; dati: { utente_id: number; data: string; dove: LuogoPranzo | null; pagato_da: string } }
   | { tipo: 'ore'; dati: object }
   | { tipo: 'destinazione'; dati: Destinazione & { data: string; ora: string | null; descrizione: string; nota: string } }
   | { tipo: 'cambio'; intervento_id: number; dati: Destinazione & { nota: string } }
-  | { tipo: 'foto-appuntamento'; intervento_id: number; foto: Blob[] };
+  | { tipo: 'foto-appuntamento'; intervento_id: number; foto: Foto };
 export type InAttesa = Contenuto & {
   uuid: string; utente: number; quando: string; errore?: string;
   /** come si chiama nell'elenco di ciò che aspetta la rete */
@@ -20,17 +29,21 @@ export type InAttesa = Contenuto & {
   /** chi ha la stessa chiave sostituisce quello di prima: conta l'ultimo pranzo segnato, non tutti */
   chiave?: string;
 };
-type Esito = { id?: number; giaCaricato?: boolean };
+export type Esito = { id?: number; ids?: number[]; giaCaricato?: boolean };
 
 let elenco: InAttesa[] = [];
 const ascolta = new Set<() => void>();
 const avvisa = () => { elenco = [...elenco]; ascolta.forEach((f) => f()); };
 export const useCoda = () => useSyncExternalStore((f) => { ascolta.add(f); return () => { ascolta.delete(f); }; }, () => elenco);
 
-const apri = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('mexia', 1); r.onupgradeneeded = () => r.result.createObjectStore('coda', { keyPath: 'uuid' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-async function con<T>(modo: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+const apri = () => new Promise<IDBDatabase>((ok, no) => {
+  const r = indexedDB.open('mexia', 2);
+  r.onupgradeneeded = () => { const n = r.result.objectStoreNames; if (!n.contains('coda')) r.result.createObjectStore('coda', { keyPath: 'uuid' }); if (!n.contains('bozze')) r.result.createObjectStore('bozze', { keyPath: 'chiave' }); };
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+async function con<T>(modo: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>, dove = 'coda'): Promise<T> {
   const d = await apri();
-  try { return await new Promise<T>((ok, no) => { const t = d.transaction('coda', modo), r = f(t.objectStore('coda')); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); }); } finally { d.close(); }
+  try { return await new Promise<T>((ok, no) => { const t = d.transaction(dove, modo), r = f(t.objectStore(dove)); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); }); } finally { d.close(); }
 }
 const togli = (uuid: string) => con('readwrite', (s) => s.delete(uuid));
 
@@ -38,29 +51,32 @@ export const nuovoUuid = () => crypto.randomUUID?.() ?? Array.from(crypto.getRan
 
 /** Con poco segnale una richiesta può restare appesa per minuti: dopo un po' si lascia in coda. Rispedirla non crea doppioni. */
 const conLimite = <T>(p: Promise<T>, secondi = 45) => new Promise<T>((ok, no) => { const t = setTimeout(() => no(new ErroreApi(0, 'La rete è troppo lenta.')), secondi * 1000); p.then(ok, no).finally(() => clearTimeout(t)); });
-const modulo = (foto: Blob[]) => { const f = new FormData(); foto.forEach((b, i) => f.append('foto', b, `foto-${i + 1}.jpg`)); return f; };
+/** Più pesano le foto, più si aspetta: con poco segnale passano una cinquantina di KB al secondo. */
+const carica = <T,>(url: string, foto: Scatto[], altro: Parameters<typeof conFoto>[1] = {}) => conLimite(chiama<T>('POST', url, conFoto(foto, altro)), 45 + foto.reduce((t, x) => t + x.file.size, 0) / 50_000);
 
 async function invia(x: InAttesa): Promise<Esito> {
   switch (x.tipo) {
-    case 'foto': {
-      const f = modulo(x.foto);
-      f.append('uuid', x.uuid);
-      if (x.intervento_id) f.append('intervento_id', String(x.intervento_id));
-      return conLimite(chiama('POST', '/bollettini/foto', f));
-    }
+    case 'foto': return carica<Esito>('/bollettini/foto', scatti(x.foto), { uuid: x.uuid, intervento_id: x.intervento_id, operaio: x.operaio, cartella_id: x.cartella_id, posizione: x.posizione && JSON.stringify(x.posizione), dividi: x.dividi ? 1 : null });
     case 'bollettino': {
       const r = await conLimite(chiama<{ id: number }>('POST', '/bollettini', { ...x.dati, uuid: x.uuid }));
-      if (x.foto?.length) await conLimite(chiama('POST', `/bollettini/${r.id}/foto`, modulo(x.foto)));
+      for (const [momento, foto] of [['', x.foto], ['prima', x.prima], ['dopo', x.dopo]] as const) if (foto?.length) await carica(`/bollettini/${r.id}/foto`, scatti(foto), { momento });
+      // Il bollettino è arrivato: se il cliente non riceve la copia lo si dice, ma non si torna indietro.
+      if (x.email) await manda(r.id, x.uuid, { a: x.email, oggetto: '', messaggio: '', originale: false, foto: false }).catch((e) => { if (senzaRete(e)) throw e; mostra(`Bollettino registrato, ma l’email al cliente non è partita: ${(e as Error).message}`, 'errore'); });
       return r;
     }
+    case 'foto-bollettino': return carica(`/bollettini/${x.bollettino_id}/foto`, scatti(x.foto), { momento: x.momento });
+    case 'nota': return conLimite(chiama('POST', `/bollettini/${x.bollettino_id}/note`, { testo: x.testo, momento: x.momento, uuid: x.uuid }));
+    case 'email': return manda(x.bollettino_id, x.uuid, x.dati);
     case 'pranzo': return conLimite(chiama('PUT', '/pranzo', x.dati));
     case 'ore': return conLimite(chiama('POST', '/ore', { ...x.dati, uuid: x.uuid }));
     case 'destinazione': return conLimite(chiama('POST', '/destinazioni', { ...x.dati, uuid: x.uuid }));
     case 'cambio': return conLimite(chiama('PUT', `/destinazioni/${x.intervento_id}`, x.dati));
-    case 'foto-appuntamento': return conLimite(chiama('POST', `/interventi/${x.intervento_id}/foto`, modulo(x.foto)));
+    case 'foto-appuntamento': return carica(`/interventi/${x.intervento_id}/foto`, scatti(x.foto));
   }
 }
-const daRiprovare = (e: unknown) => senzaRete(e) || (e instanceof ErroreApi && e.stato >= 500);
+const manda = (id: number, uuid: string, dati: object) => conLimite(chiama<Esito>('POST', `/bollettini/${id}/email`, { ...dati, uuid }), 90);
+/** Un'email rifiutata dalla casella non si ritenta da sola: il motivo lo deve vedere chi l'ha mandata. */
+const daRiprovare = (e: unknown, x: InAttesa) => senzaRete(e) || (e instanceof ErroreApi && e.stato >= 500 && x.tipo !== 'email');
 
 /** quelli che `spedisci` sta già mandando: `svuota` non li tocca */
 const inCorso = new Set<string>();
@@ -86,7 +102,7 @@ export async function spedisci(x: Contenuto & Pick<InAttesa, 'utente' | 'titolo'
     rinfresca();
     return r;
   } catch (e) {
-    if (salvata && daRiprovare(e)) { elenco.push(v); avvisa(); return null; }
+    if (salvata && daRiprovare(e, v)) { elenco.push(v); avvisa(); return null; }
     if (salvata) await togli(v.uuid);
     avvisa();
     throw e;
@@ -111,7 +127,7 @@ export async function svuota(utente: number) {
         partiti++;
         avvisa();
       } catch (e) {
-        if (daRiprovare(e) || (e instanceof ErroreApi && e.stato === 401)) break;
+        if (daRiprovare(e, x) || (e instanceof ErroreApi && e.stato === 401)) break;
         // Il server l'ha rifiutato: si tiene e si mostra il motivo, così non va perso niente.
         x.errore = (e as Error).message;
         avvisa();
@@ -122,16 +138,15 @@ export async function svuota(utente: number) {
 }
 export async function scarta(uuid: string) { await togli(uuid); elenco = elenco.filter((x) => x.uuid !== uuid); avvisa(); }
 
-/** Riduce la foto a 2200 px: il bollettino resta leggibile e parte anche con poco segnale. */
-export async function preparaFoto(f: Blob): Promise<Blob> {
-  try {
-    const img = await createImageBitmap(f, { imageOrientation: 'from-image' });
-    const k = Math.min(1, 2200 / Math.max(img.width, img.height));
-    if (k === 1 && f.size < 1_500_000 && f.type === 'image/jpeg') return f;
-    const c = document.createElement('canvas');
-    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-    img.close();
-    return await new Promise<Blob>((ok) => c.toBlob((b) => ok(b ?? f), 'image/jpeg', 0.85));
-  } catch { return f; }
-}
+// ---- bozze: il bollettino iniziato e non ancora mandato ----
+
+/** Si salva da solo mentre si scrive: le foto "prima" si fanno all'inizio, la firma alla fine, e in mezzo il telefono si può spegnere. */
+export interface Bozza { chiave: string; utente: number; quando: string; titolo: string; intervento: number | null; stato: unknown; prima: Scatto[]; dopo: Scatto[] }
+let bozze: Bozza[] = [], caricate: Promise<void> | undefined;
+const ascoltaBozze = new Set<() => void>();
+const cambiate = (b: Bozza[]) => { bozze = b; ascoltaBozze.forEach((f) => f()); };
+export const pronteLeBozze = () => (caricate ??= (ambiente.coda ? con('readonly', (s) => s.getAll() as IDBRequest<Bozza[]>, 'bozze') : Promise.resolve([])).then((b) => cambiate(b), () => {}));
+export const useBozze = (utente: number) => { const b = useSyncExternalStore((f) => { ascoltaBozze.add(f); void pronteLeBozze(); return () => { ascoltaBozze.delete(f); }; }, () => bozze); return b.filter((x) => x.utente === utente).sort((x, y) => y.quando.localeCompare(x.quando)); };
+export const bozzaDi = (chiave: string) => bozze.find((x) => x.chiave === chiave);
+export async function salvaBozza(b: Bozza) { cambiate([...bozze.filter((x) => x.chiave !== b.chiave), b]); if (ambiente.coda) await con('readwrite', (s) => s.put(b), 'bozze').catch(() => {}); }
+export async function togliBozza(chiave: string) { cambiate(bozze.filter((x) => x.chiave !== chiave)); if (ambiente.coda) await con('readwrite', (s) => s.delete(chiave), 'bozze').catch(() => {}); }

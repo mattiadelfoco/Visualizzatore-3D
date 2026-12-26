@@ -57,7 +57,7 @@ function RigaBollettino({ b, attesa, conferma }: { b: Foglio; attesa: boolean; c
         <Link a={`/bollettini/${b.id}`}>{b.cliente || (b.stato === 'in_lettura' ? 'Foto in lettura' : 'Cliente da indicare')}</Link>
         {b.indirizzo && <span>{b.indirizzo}</span>}<span className="tenue">{b.descrizione || TIPI_LAVORO[b.tipo_lavoro]}</span>{b.note && <span className="tenue">Nota: {b.note}</span>}
         {avvisi.length > 0 && <span className="avvertenze">{avvisi.map((x) => <span key={x.testo}>{x.testo}</span>)}</span>}
-        {b.foto.length > 0 && <div className="miniature">{b.foto.slice(0, 6).map((f, n) => <Foto key={f} id={f} nome={`Foto ${n + 1} del bollettino ${b.numero}`} />)}</div>}
+        {b.foto.length > 0 && <div className="miniature">{b.foto.slice(0, 6).map((f, n) => <Foto key={f.id} id={f.id} mime={f.mime} nome={`Foto ${n + 1} del bollettino ${b.numero}`} />)}</div>}
       </div>
       <div className="persone">{[...Map.groupBy(b.voci, (v) => v.utente_id)].map(([u, vv]) => { const p = testoPranzo(b.pranzi.find((x) => x.utente_id === u)); return <RigaPersona key={u} nome={s.nome(u)} minuti={vv.reduce((t, v) => t + v.minuti, 0)}><small className="num">{orari(vv)}</small>{p && <small>{p}</small>}</RigaPersona>; })}</div>
       <div className="decidi">{b.stato === 'registrato' ? <><Bottone tono="testo" onClick={() => vai(`/bollettini/${b.id}?correggi=1`)}>Correggi</Bottone><Bottone attesa={attesa} onClick={conferma}>Conferma</Bottone></> : <><Stato s={b.stato} />{b.stato === 'da_completare' && <Bottone onClick={() => vai(`/bollettini/${b.id}`)}>Completa</Bottone>}</>}</div>

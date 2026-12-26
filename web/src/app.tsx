@@ -1,18 +1,23 @@
-import { CalendarOff, CarFront, ChartColumn, CircleCheck, FileClock, FolderKanban, House, KeyRound, LogOut, Menu, NotebookText, ReceiptText, Settings, Smartphone, Table2, Users, Building, X } from 'lucide-react';
+import { Building, CalendarOff, CarFront, ChartColumn, ChevronDown, CircleCheck, FileClock, FileUp, FolderKanban, FolderOpen, House, KeyRound, LogOut, Menu, NotebookText, Plus, ReceiptText, Search, Settings, Smartphone, Table2, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ambiente } from './ambiente.ts';
 import { chiama, dimentica, rinfresca, uscito, useDati, useRotta, vai } from './api.ts';
 import { svuota, useCoda } from './coda.ts';
-import { PaginaClienti, PaginaCommesse, PaginaMezzi, PaginaPersonale } from './pagine/anagrafiche.tsx';
+import { PaginaClienti, PaginaCommesse, PaginaMezzi } from './pagine/anagrafiche.tsx';
+import { PaginaArchivio } from './pagine/archivio.tsx';
 import { PaginaAssenze } from './pagine/assenze.tsx';
 import { Bollettini, DettaglioBollettino, NuovoBollettino } from './pagine/bollettini.tsx';
 import { PaginaConferme } from './pagine/conferme.tsx';
-import { PaginaImpostazioni, PaginaRegistro, PaginaReport } from './pagine/direzione.tsx';
+import { PaginaRegistro, PaginaReport } from './pagine/direzione.tsx';
+import { PaginaImpostazioni } from './pagine/impostazioni.tsx';
 import { Configura, Entra, Invito } from './pagine/ingresso.tsx';
+import { PaginaPersonale } from './pagine/personale.tsx';
 import { PaginaTelefoni } from './pagine/telefoni.tsx';
 import { Altro, CambiaPassword, esci, GuscioTecnico, Mese, MieAssenze, MieiAppuntamenti, Oggi } from './pagine/tecnico.tsx';
 import { PaginaAppuntamenti, PaginaCruscotto, PaginaMensile } from './pagine/ufficio.tsx';
-import { Avvisi, Bottone, Caricamento, ContestoSessione, Link, useSessione, Vuoto, type Sessione } from './ui/base.tsx';
+import { Avvisi, Bottone, Caricamento, ContestoSessione, Link, Pallino, useSessione, Vuoto, type Sessione } from './ui/base.tsx';
+import { FinestraCarica, LasciaOvunque } from './ui/caricamento.tsx';
+import { Trova } from './ui/cerca.tsx';
 import type { Cruscotto } from '../../shared/tipi.ts';
 
 type Entrata = { tipo: 'attesa' } | { tipo: 'errore'; testo: string } | { tipo: 'configura'; azienda: string } | { tipo: 'entra'; azienda: string } | { tipo: 'dentro' };
@@ -72,34 +77,50 @@ function bollettini(parti: string[]) {
 }
 
 function Tecnico() {
-  const { parti } = useRotta();
-  const pagina = parti[0] === undefined ? <Oggi /> : parti[0] === 'bollettini' ? bollettini(parti) : parti[0] === 'appuntamenti' ? <MieiAppuntamenti /> : parti[0] === 'mese' ? <Mese /> : parti[0] === 'assenze' ? <MieAssenze /> : parti[0] === 'altro' ? <Altro /> : nonTrovata;
+  const s = useSessione(), { parti } = useRotta();
+  const pagina = parti[0] === undefined ? <Oggi /> : parti[0] === 'bollettini' ? bollettini(parti) : parti[0] === 'appuntamenti' ? <MieiAppuntamenti /> : parti[0] === 'mese' ? <Mese /> : parti[0] === 'assenze' ? <MieAssenze /> : parti[0] === 'altro' ? <Altro /> : parti[0] === 'archivio' && s.archivio ? <PaginaArchivio /> : nonTrovata;
   return <GuscioTecnico>{pagina}</GuscioTecnico>;
 }
 
 function Ufficio() {
-  const s = useSessione(), { percorso, parti } = useRotta(), [aperto, setAperto] = useState(false), [password, setPassword] = useState(false), coda = useCoda();
+  const s = useSessione(), { percorso, parti } = useRotta(), [aperto, setAperto] = useState(false), [password, setPassword] = useState(false), [cerca, setCerca] = useState(false), [carica, setCarica] = useState<File[] | null>(null), [profilo, setProfilo] = useState(false), coda = useCoda(), menu = useRef<HTMLDivElement>(null);
   const { dati: c } = useDati<Cruscotto>('/cruscotto', 30);
-  useEffect(() => setAperto(false), [percorso]);
+  useEffect(() => { setAperto(false); setProfilo(false); }, [percorso]);
   useEffect(() => { if (parti[0] === undefined && location.hash) document.querySelector(location.hash)?.scrollIntoView(); }, [percorso]);
-  const voce = (a: string, nome: string, I: typeof House, conto = 0) => <Link a={a} aria-current={(a === '/' ? percorso === '/' : parti[0] === a.slice(1)) ? 'page' : undefined}><I size={20} aria-hidden />{nome}{conto > 0 && <span className="conto">{conto}</span>}</Link>;
+  useEffect(() => { const t = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) setCerca(true); } }; addEventListener('keydown', t); return () => removeEventListener('keydown', t); }, []);
+  useEffect(() => { if (!profilo) return; const via = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !menu.current?.contains(e.target as Node)) setProfilo(false); }; addEventListener('pointerdown', via); addEventListener('keydown', via); return () => { removeEventListener('pointerdown', via); removeEventListener('keydown', via); }; }, [profilo]);
+  const gruppi: [string, string, typeof House, number?][][] = [
+    [['/', 'Oggi', House], ['/conferme', 'Da confermare', CircleCheck, c && c.daCompletare + c.daApprovare + c.destinazioni + c.oreDaConfermare], ['/appuntamenti', 'Appuntamenti', NotebookText]],
+    [['/bollettini', 'Bollettini', ReceiptText], ['/archivio', 'Archivio', FolderOpen], ['/mensile', 'Mensile', Table2], ['/assenze', 'Assenze', CalendarOff, c?.richiesteAssenza], ['/report', 'Report', ChartColumn]],
+    [['/clienti', 'Clienti', Building], ['/commesse', 'Commesse', FolderKanban], ['/personale', 'Personale', Users], ['/mezzi', 'Mezzi e scadenze', CarFront]],
+    [...(s.telefoni ? [['/telefoni', 'Telefoni', Smartphone] as [string, string, typeof House]] : []), ['/registro', 'Registro', FileClock], ...(s.titolare ? [['/impostazioni', 'Impostazioni', Settings] as [string, string, typeof House]] : [])],
+  ];
   const pagine: Record<string, ReactNode> = {
-    '': <PaginaCruscotto />, bollettini: bollettini(parti), mensile: <PaginaMensile />, appuntamenti: <PaginaAppuntamenti />, conferme: <PaginaConferme />, assenze: <PaginaAssenze />, clienti: <PaginaClienti />, commesse: <PaginaCommesse />, personale: <PaginaPersonale />, mezzi: <PaginaMezzi />, report: <PaginaReport />,
+    '': <PaginaCruscotto />, bollettini: bollettini(parti), mensile: <PaginaMensile />, appuntamenti: <PaginaAppuntamenti />, conferme: <PaginaConferme />, archivio: <PaginaArchivio />, assenze: <PaginaAssenze />, clienti: <PaginaClienti />, commesse: <PaginaCommesse />, personale: <PaginaPersonale />, mezzi: <PaginaMezzi />, report: <PaginaReport />,
     ...(s.titolare ? { impostazioni: <PaginaImpostazioni /> } : {}), registro: <PaginaRegistro />, ...(s.telefoni ? { telefoni: <PaginaTelefoni /> } : {}),
   };
+  const mio = <>{!s.demo && <><button type="button" onClick={() => { setProfilo(false); setPassword(true); }}><KeyRound size={18} aria-hidden />Cambia password</button><button type="button" onClick={() => void esci()}><LogOut size={18} aria-hidden />Esci{coda.length > 0 && ` (${coda.length} da inviare)`}</button></>}</>;
   return (
     <div className="guscio ufficio">
-      <header className="testa-mobile"><span className="marchio">MexiA<small>{s.azienda}</small></span><button type="button" className="icona" aria-label="Apri il menu" aria-expanded={aperto} onClick={() => setAperto(true)}><Menu /></button></header>
+      <header className="testa-mobile"><span className="marchio">MexiA<small>{s.azienda}</small></span><span className="fila" style={{ gap: 0 }}><button type="button" className="icona" aria-label="Cerca" onClick={() => setCerca(true)}><Search /></button><button type="button" className="icona" aria-label="Apri il menu" aria-expanded={aperto} onClick={() => setAperto(true)}><Menu /></button></span></header>
       <nav className={`barra ${aperto ? 'aperta' : ''}`} aria-label="Menu">
-        <span className="marchio"><span>MexiA<small>{s.azienda}</small><small>{s.io.nome} {s.io.cognome}</small></span><button type="button" className="icona" aria-label="Chiudi il menu" onClick={() => setAperto(false)}><X /></button></span>
-        {voce('/', 'Oggi', House)}{voce('/conferme', 'Da confermare', CircleCheck, c && c.daCompletare + c.daApprovare + c.destinazioni + c.oreDaConfermare)}{voce('/appuntamenti', 'Appuntamenti', NotebookText)}
-        <span className="gruppo" />{voce('/mensile', 'Mensile', Table2)}{voce('/bollettini', 'Bollettini', ReceiptText)}{voce('/assenze', 'Assenze', CalendarOff, c?.richiesteAssenza)}{voce('/report', 'Report', ChartColumn)}
-        <span className="gruppo" />{voce('/clienti', 'Clienti', Building)}{voce('/commesse', 'Commesse', FolderKanban)}{voce('/personale', 'Personale', Users)}{voce('/mezzi', 'Mezzi e scadenze', CarFront)}
-        <span className="gruppo" />{s.telefoni && voce('/telefoni', 'Telefoni', Smartphone)}{voce('/registro', 'Registro', FileClock)}{s.titolare && voce('/impostazioni', 'Impostazioni', Settings)}
-        {!s.demo && <span className="fine"><a href="#password" onClick={(e) => { e.preventDefault(); setPassword(true); }}><KeyRound size={20} aria-hidden />Cambia password</a><a href="#esci" onClick={(e) => { e.preventDefault(); void esci(); }}><LogOut size={20} aria-hidden />Esci{coda.length > 0 && ` (${coda.length} da inviare)`}</a></span>}
+        <span className="marchio"><span>MexiA<small>{s.azienda}</small></span><button type="button" className="icona" aria-label="Chiudi il menu" onClick={() => setAperto(false)}><X /></button></span>
+        {gruppi.map((g, i) => [i > 0 && <span key={`g${i}`} className="gruppo" />, ...g.map(([a, nome, I, conto]) => <Link key={a} a={a} aria-current={(a === '/' ? percorso === '/' : parti[0] === a.slice(1)) ? 'page' : undefined}><I size={20} aria-hidden />{nome}{!!conto && <span className="conto">{conto}</span>}</Link>)])}
+        {aperto && !s.demo && <span className="fine">{mio}</span>}
       </nav>
-      <div>{pagine[parti[0] ?? ''] ?? nonTrovata}</div>
+      <div>
+        <div className="cima">
+          <button type="button" className="cerca-tutto" onClick={() => setCerca(true)}><Search size={18} aria-hidden />Cerca<kbd>Ctrl K</kbd></button>
+          <div className="destra"><Bottone onClick={() => setCarica([])}><FileUp size={18} aria-hidden />Carica foto o PDF</Bottone><Bottone tono="primario" onClick={() => vai('/bollettini/nuovo')}><Plus size={18} aria-hidden />Nuovo bollettino</Bottone>
+            <div className="menu" ref={menu}><button type="button" className="profilo" aria-haspopup="menu" aria-expanded={profilo} onClick={() => setProfilo(!profilo)}><Pallino u={s.io} /><span className="solo-lettori">Il mio profilo</span><ChevronDown size={16} aria-hidden /></button>
+              {profilo && <div className="tendina"><div className="capo">{s.io.nome} {s.io.cognome}<small>{s.titolare ? 'Titolare' : 'Amministrazione'}</small></div><hr /><Link a={`/personale?id=${s.io.id}`}><Users size={18} aria-hidden />La mia scheda</Link>{mio}</div>}</div></div>
+        </div>
+        {pagine[parti[0] ?? ''] ?? nonTrovata}
+      </div>
       {password && <CambiaPassword chiudi={() => setPassword(false)} />}
+      {carica && <FinestraCarica iniziali={carica} chiudi={() => setCarica(null)} />}
+      {cerca && <Trova chiudi={() => setCerca(false)} pagine={[{ nome: 'Nuovo bollettino', a: '/bollettini/nuovo', icona: <Plus size={18} /> }, { nome: 'Carica foto o PDF', fai: () => setCarica([]), icona: <FileUp size={18} /> }, ...gruppi.flat().map(([a, nome, I]) => ({ nome, a, icona: <I size={18} /> }))]} />}
+      <LasciaOvunque arrivati={setCarica} />
     </div>
   );
 }

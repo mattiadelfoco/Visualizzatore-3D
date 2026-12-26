@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { ambiente } from './ambiente.ts';
 
 export class ErroreApi extends Error { constructor(public stato: number, m: string, public dati: any = {}) { super(m); } }
@@ -48,6 +49,9 @@ export function useDati<T>(url: string | null, ogniSecondi = 0): { dati: T | und
   return { dati: url ? (memoria.get(url) as T | undefined) : undefined, errore };
 }
 
+/** Dati già visti, senza chiederli: per esempio per riempire subito una finestra. */
+export const ricordato = <T,>(url: string) => memoria.get(url) as T | undefined;
+
 export async function scarica(url: string, nome: string) { await ambiente.salva(await chiama<Blob>('GET', url), nome); }
 
 // ---- navigazione ----
@@ -63,10 +67,12 @@ const passi: string[] = [];
 export function vai(a: string, sostituisci = false) {
   if (a === rotta) return;
   if (!sostituisci) passi.push(rotta);
+  const pagina = a.split('?')[0] !== rotta.split('?')[0];
   rotta = a;
   if (ambiente.cronologia) history[sostituisci ? 'replaceState' : 'pushState'](null, '', a);
-  cambi.forEach((f) => f());
-  scrollTo(0, 0);
+  const mostra = () => { cambi.forEach((f) => f()); if (pagina) scrollTo(0, 0); };
+  // Il passaggio da una pagina all'altra è sfumato, dove il browser lo sa fare.
+  if (pagina && document.startViewTransition && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) { const t = document.startViewTransition(() => flushSync(mostra)); t.ready.catch(() => {}); t.finished.catch(() => {}); } else mostra();
 }
 export function indietro(altrimenti: string) {
   const p = passi.pop();

@@ -1,10 +1,12 @@
-import { Building2, HardHat, Image as Icona, ImagePlus, UtensilsCrossed, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Building2, Camera, FileText, HardHat, Image as Icona, ImagePlus, UtensilsCrossed, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dataMedia, durata, inMinuti, ore, oreDecimali } from '../../../shared/date.ts';
 import { LUOGHI_PRANZO, TIPI_LAVORO, type BollettinoRiga, type LuogoPranzo, type Pranzo, type Settimana, type TipoOra } from '../../../shared/tipi.ts';
 import { ambiente } from '../ambiente.ts';
 import { chiama } from '../api.ts';
 import { spedisci, useCoda } from '../coda.ts';
+import { preparaTutte, type Scatto } from '../foto.ts';
+import { ePdf, pagineDelPdf } from '../pdf.ts';
 import { avvisa, Campo, Link, Stato, useSessione } from './base.tsx';
 
 // ---- la giornata su una riga ----
@@ -96,57 +98,102 @@ export function IconaPranzo({ dove, pagatoDa }: { dove: LuogoPranzo | null; paga
   return <span title={testo}><I size={17} aria-hidden style={{ display: 'block', color: 'var(--testo-2)' }} /><span className="solo-lettori">{testo}</span></span>;
 }
 
-// ---- foto ----
+// ---- foto e PDF ----
 
 type Cartella = 'allegati' | 'foto-interventi';
-export function useFoto(id: number, da: Cartella = 'allegati'): string | null {
-  const percorso = `/${da}/${id}`, diretto = ambiente.urlFoto(percorso);
+const PDF = 'application/pdf';
+/** Le miniature dei PDF già disegnate: rifarle a ogni passaggio di pagina si sente. */
+const miniature = new Map<string, Promise<string>>();
+const miniaturaPdf = (percorso: string) => {
+  let m = miniature.get(percorso);
+  if (!m) { m = chiama<Blob>('GET', percorso).then((b) => pagineDelPdf(b, 720, 1)).then((r) => URL.createObjectURL(r.immagini[0])); m.catch(() => miniature.delete(percorso)); miniature.set(percorso, m); }
+  return m;
+};
+/** L'indirizzo dell'immagine; di un PDF, la prima pagina. */
+export function useFoto(id: number, da: Cartella = 'allegati', mime = ''): string | null {
+  const percorso = `/${da}/${id}`, pdf = mime === PDF, diretto = pdf ? null : ambiente.urlFoto(percorso);
   const [url, setUrl] = useState<string | null>(diretto);
   useEffect(() => {
     if (diretto) { setUrl(diretto); return; }
     let u = '', vivo = true;
-    chiama<Blob>('GET', percorso).then((b) => { if (vivo) setUrl(u = URL.createObjectURL(b)); }, () => {});
+    setUrl(null);
+    if (pdf) miniaturaPdf(percorso).then((x) => { if (vivo) setUrl(x); }, () => { if (vivo) setUrl(''); });
+    else chiama<Blob>('GET', percorso).then((b) => { if (vivo) setUrl(u = URL.createObjectURL(b)); }, () => {});
     return () => { vivo = false; if (u) URL.revokeObjectURL(u); };
-  }, [percorso, diretto]);
+  }, [percorso, diretto, pdf]);
   return url;
 }
-export function Foto({ id, da, nome, inLettura }: { id: number; da?: Cartella; nome: string; inLettura?: boolean }) {
-  return <Quadro url={useFoto(id, da)} nome={nome} inLettura={inLettura} />;
+export function Foto({ id, da, nome, mime, inLettura }: { id: number; da?: Cartella; nome: string; mime?: string; inLettura?: boolean }) {
+  return <Quadro url={useFoto(id, da, mime)} nome={nome} inLettura={inLettura} pdf={mime === PDF ? () => chiama<Blob>('GET', `/${da ?? 'allegati'}/${id}`) : undefined} />;
 }
-function Quadro({ url, nome, inLettura }: { url: string | null; nome: string; inLettura?: boolean }) {
+/** Una foto o un PDF che si ingrandisce con un tocco. `pdf` restituisce il documento intero. */
+function Quadro({ url, nome, inLettura, pdf }: { url: string | null; nome: string; inLettura?: boolean; pdf?: () => Promise<Blob> }) {
   const [aperta, setAperta] = useState(false), [manca, setManca] = useState(false);
+  useEffect(() => setManca(false), [url]);
   return (
     <>
       <button type="button" className={`foto ${inLettura ? 'lettura' : ''}`} onClick={() => setAperta(true)} aria-label={`Ingrandisci: ${nome}`}>
-        {url && !manca ? <img src={url} alt={nome} onError={() => setManca(true)} /> : <span className="caricamento"><Icona aria-hidden />{manca && 'Foto non disponibile'}</span>}
+        {url && !manca ? <img src={url} alt={nome} onError={() => setManca(true)} /> : <span className="caricamento">{pdf ? <FileText aria-hidden /> : <Icona aria-hidden />}{manca && 'Foto non disponibile'}</span>}
+        {pdf && <span className="tipo">PDF</span>}
       </button>
-      {aperta && url && <Zoom url={url} nome={nome} chiudi={() => setAperta(false)} />}
+      {aperta && (pdf || url) && <Zoom url={url} nome={nome} pdf={pdf} chiudi={() => setAperta(false)} />}
     </>
   );
 }
-function Zoom({ url, nome, chiudi }: { url: string; nome: string; chiudi: () => void }) {
-  const rif = useRef<HTMLDialogElement>(null), [grande, setGrande] = useState(false);
+function Zoom({ url, nome, pdf, chiudi }: { url: string | null; nome: string; pdf?: () => Promise<Blob>; chiudi: () => void }) {
+  const rif = useRef<HTMLDialogElement>(null), [grande, setGrande] = useState(false), [pagine, setPagine] = useState<string[] | null>(pdf ? null : [url!]), [errore, setErrore] = useState('');
   useEffect(() => { const d = rif.current!; d.showModal(); return () => d.close(); }, []);
+  useEffect(() => {
+    if (!pdf) return;
+    let fatte: string[] = [], vivo = true;
+    pdf().then((b) => pagineDelPdf(b, Math.min(1800, innerWidth * Math.min(devicePixelRatio, 2)))).then((x) => { fatte = x.immagini.map((i) => URL.createObjectURL(i)); if (vivo) setPagine(fatte); }, () => { if (vivo) setErrore('Il PDF non si apre.'); });
+    return () => { vivo = false; fatte.forEach((u) => URL.revokeObjectURL(u)); };
+  }, []);
   return (
-    <dialog ref={rif} className={`zoom ${grande ? 'grande' : ''}`} onCancel={(e) => { e.preventDefault(); chiudi(); }}>
-      <button type="button" className="icona" onClick={chiudi} aria-label="Chiudi la foto"><X /></button>
-      <img src={url} alt={nome} onClick={(e) => {
-        const d = rif.current!, r = e.currentTarget.getBoundingClientRect(), px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
-        setGrande(!grande);
-        if (!grande) requestAnimationFrame(() => d.scrollTo(px * d.scrollWidth - innerWidth / 2, py * d.scrollHeight - innerHeight / 2));
-      }} />
+    <dialog ref={rif} className={`zoom ${grande ? 'grande' : ''}`} onCancel={(e) => { e.preventDefault(); chiudi(); }} onClick={(e) => { if ((e.target as HTMLElement).tagName !== 'IMG') chiudi(); }}>
+      <button type="button" className="icona" onClick={chiudi} aria-label="Chiudi"><X /></button>
+      <div className={`pagine ${pdf ? 'pdf' : ''}`}>
+        {!pagine ? <p role="status">{errore || 'Apro il PDF…'}</p> : pagine.map((u, n) => <img key={u} src={u} alt={pagine.length > 1 ? `${nome}, pagina ${n + 1}` : nome} onClick={(e) => {
+          const d = rif.current!, r = e.currentTarget.getBoundingClientRect(), px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height, chi = e.currentTarget;
+          setGrande(!grande);
+          if (!grande) requestAnimationFrame(() => { const q = chi.getBoundingClientRect(); d.scrollBy(q.left + px * q.width - innerWidth / 2, q.top + py * q.height - innerHeight / 2); });
+        }} />)}
+      </div>
     </dialog>
   );
 }
 
-/** Foto scelte ma non ancora inviate, dentro un modulo: si vedono, si tolgono, se ne aggiungono. */
-export function FotoNuove({ foto, cambia, testo = 'Aggiungi foto' }: { foto: File[]; cambia: (f: File[]) => void; testo?: string }) {
-  const url = useMemo(() => foto.map((f) => URL.createObjectURL(f)), [foto]);
-  useEffect(() => () => url.forEach((u) => URL.revokeObjectURL(u)), [url]);
+/** File scelti ma non ancora inviati. */
+export function FileScelto({ file, nome }: { file: Blob; nome: string }) {
+  const pdf = ePdf(file), diretto = useMemo(() => (pdf ? null : URL.createObjectURL(file)), [file]), [url, setUrl] = useState(diretto);
+  useEffect(() => {
+    if (diretto) { setUrl(diretto); return () => URL.revokeObjectURL(diretto); }
+    let u = '', vivo = true;
+    pagineDelPdf(file, 480, 1).then((r) => { if (vivo) setUrl(u = URL.createObjectURL(r.immagini[0])); }, () => {});
+    return () => { vivo = false; if (u) URL.revokeObjectURL(u); };
+  }, [file]);
+  return <Quadro url={url} nome={nome} pdf={pdf ? () => Promise.resolve(file) : undefined} />;
+}
+
+/** Il riquadro che aggiunge foto a una griglia di miniature. */
+export function AggiungiFoto({ testo, scelte, occupato, fotocamera }: { testo: ReactNode; scelte: (f: Scatto[]) => void; occupato?: boolean; fotocamera?: boolean }) {
+  const [prepara, setPrepara] = useState(false), I = fotocamera ? Camera : ImagePlus;
+  return <label className="aggiungi"><I size={22} aria-hidden />{prepara || occupato ? 'Un attimo…' : testo}<input className="solo-lettori" type="file" accept="image/*" capture={fotocamera ? 'environment' : undefined} multiple={!fotocamera} disabled={prepara || occupato} onChange={async (e) => {
+    const f = [...(e.target.files ?? [])];
+    e.target.value = '';
+    if (!f.length) return;
+    setPrepara(true);
+    try { scelte(await preparaTutte(f, fotocamera)); } finally { setPrepara(false); }
+  }} /></label>;
+}
+/** Foto scelte dentro un modulo: si vedono, si tolgono, se ne aggiungono. Sul telefono c'è anche la fotocamera. */
+export function FotoNuove({ foto, cambia, nome = 'Foto', testo = 'Aggiungi foto' }: { foto: Scatto[]; cambia: (f: (x: Scatto[]) => Scatto[]) => void; nome?: string; testo?: string }) {
+  const aggiungi = (n: Scatto[]) => cambia((x) => [...x, ...n].slice(0, 20)), tocco = matchMedia('(pointer: coarse)').matches;
   return (
-    <div className="pila">
-      {foto.length > 0 && <div className="miniature">{url.map((u, i) => <figure key={u}><Quadro url={u} nome={`Foto ${i + 1}`} /><button type="button" className="icona" aria-label={`Togli la foto ${i + 1}`} onClick={() => cambia(foto.filter((_, j) => j !== i))}><X size={18} /></button></figure>)}</div>}
-      <div><label className="bottone secondario"><ImagePlus size={18} aria-hidden />{testo}<input className="solo-lettori" type="file" accept="image/*" multiple onChange={(e) => { const n = [...(e.target.files ?? [])]; e.target.value = ''; if (n.length) cambia([...foto, ...n].slice(0, 12)); }} /></label></div>
+    <div className="miniature">
+      {foto.map((f, i) => <figure key={`${i}-${f.file.size}`}><FileScelto file={f.file} nome={`${nome} ${i + 1}`} /><button type="button" className="icona" aria-label={`Togli: ${nome} ${i + 1}`} onClick={() => cambia((x) => x.filter((_, j) => j !== i))}><X size={18} /></button></figure>)}
+      {tocco && <AggiungiFoto fotocamera testo="Scatta" scelte={aggiungi} />}
+      <AggiungiFoto testo={tocco ? 'Dalla galleria' : testo} scelte={aggiungi} />
     </div>
   );
 }
@@ -159,7 +206,7 @@ export function Tagliando({ b, conPersone }: { b: BollettinoRiga; conPersone?: b
     <Link a={`/bollettini/${b.id}`} className={`tagliando ${b.stato}`}>
       <span className="lavoro"><b>{b.cliente || (b.stato === 'in_lettura' ? 'Sto leggendo la foto…' : 'Cliente da indicare')}</b><small>{b.descrizione || (b.stato === 'in_lettura' ? '' : TIPI_LAVORO[b.tipo_lavoro])}</small></span>
       <span className="ore">{b.minuti ? oreDecimali(b.minuti) : ''}</span>
-      <span className="sotto"><span className="quando num">{b.data ? dataMedia(b.data) : 'Senza data'}</span>{conPersone && <span className="chi">{b.operai.map((i) => s.nome(i).replace(/ (\S)\S*$/, ' $1.')).join(', ')}</span>}<span className="stato"><Stato s={b.stato} />{b.stato === 'registrato' && gravi.length > 0 && s.ufficio && <small>{gravi[0].testo}</small>}</span></span>
+      <span className="sotto"><span className="quando num">{b.data ? dataMedia(b.data) : 'Senza data'}</span>{conPersone && <span className="chi">{b.operai.map((i) => s.nome(i).replace(/ (\S)\S*$/, ' $1.')).join(', ')}</span>}<span className="stato"><Stato s={b.stato} />{b.stato === 'registrato' && gravi.length > 0 && s.ufficio && <small>{gravi[0].testo}</small>}{b.inviato_il && <small className="inviato">Inviato al cliente</small>}</span></span>
     </Link>
   );
 }
@@ -168,21 +215,28 @@ export const TestaElenco = ({ spunte }: { spunte?: boolean }) => <div className=
 
 // ---- firma sullo schermo ----
 
-export function FirmaPad({ cambia }: { cambia: (png: string | null) => void }) {
-  const rif = useRef<HTMLCanvasElement>(null), giu = useRef(false), [piena, setPiena] = useState(false);
-  useEffect(() => {
-    const c = rif.current!, k = Math.min(devicePixelRatio, 2);
-    c.width = c.clientWidth * k; c.height = c.clientHeight * k;
-    const x = c.getContext('2d')!;
-    x.scale(k, k); x.lineWidth = 2; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#1f2a2e';
-  }, []);
-  const punto = (e: React.PointerEvent) => { const r = rif.current!.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
+/** Si firma con il dito, con la penna o col mouse. `iniziale` è una firma già fatta, da una bozza o dall'operaio che la riusa. */
+export function FirmaPad({ valore, cambia, nome }: { valore: string | null; cambia: (png: string | null) => void; nome: string }) {
+  const rif = useRef<HTMLCanvasElement>(null), giu = useRef(false), mio = useRef<string | null>(null), ultimo = useRef(valore);
+  ultimo.current = valore;
   const x = () => rif.current!.getContext('2d')!;
-  const fine = () => { if (!giu.current) return; giu.current = false; setPiena(true); cambia(rif.current!.toDataURL('image/png')); };
+  const ridisegna = () => {
+    const c = rif.current!, k = Math.min(devicePixelRatio, 2), png = ultimo.current;
+    if (!c.clientWidth) return;
+    c.width = c.clientWidth * k; c.height = c.clientHeight * k;
+    const p = x();
+    p.scale(k, k); p.lineWidth = 2; p.lineCap = p.lineJoin = 'round'; p.strokeStyle = '#1c2b33';
+    if (png) { const i = new Image(); i.onload = () => { if (ultimo.current !== png) return; const q = Math.min(1, c.clientWidth / (i.width / k), c.clientHeight / (i.height / k)); p.drawImage(i, 0, c.clientHeight - (i.height / k) * q, (i.width / k) * q, (i.height / k) * q); }; i.src = png; }
+  };
+  useEffect(() => { if (valore !== mio.current || !valore) { mio.current = valore; ridisegna(); } }, [valore]);
+  // Girando il tablet il riquadro cambia misura: la firma si ridisegna, non si perde.
+  useEffect(() => { let largo = rif.current!.clientWidth; const o = new ResizeObserver(() => { const n = rif.current?.clientWidth ?? 0; if (n && n !== largo && !giu.current) { largo = n; ridisegna(); } }); o.observe(rif.current!); return () => o.disconnect(); }, []);
+  const punto = (e: React.PointerEvent) => { const r = rif.current!.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
+  const fine = () => { if (!giu.current) return; giu.current = false; mio.current = rif.current!.toDataURL('image/png'); cambia(mio.current); };
   return (
-    <div>
-      <canvas ref={rif} className="firma" aria-label="Spazio per la firma del cliente" onPointerDown={(e) => { giu.current = true; e.currentTarget.setPointerCapture(e.pointerId); x().beginPath(); x().moveTo(...punto(e)); }} onPointerMove={(e) => { if (giu.current) { x().lineTo(...punto(e)); x().stroke(); } }} onPointerUp={fine} onPointerCancel={fine} />
-      {piena && <button type="button" className="bottone testo" onClick={() => { const c = rif.current!; x().clearRect(0, 0, c.width, c.height); setPiena(false); cambia(null); }}>Cancella la firma</button>}
+    <div className="spazio">
+      <canvas ref={rif} aria-label={nome} onPointerDown={(e) => { giu.current = true; e.currentTarget.setPointerCapture(e.pointerId); const [a, b] = punto(e); x().beginPath(); x().moveTo(a, b); x().lineTo(a + .1, b); x().stroke(); }} onPointerMove={(e) => { if (giu.current) { x().lineTo(...punto(e)); x().stroke(); } }} onPointerUp={fine} onPointerCancel={fine} />
+      {!valore && <span className="invito-firma" aria-hidden>Firma qui</span>}
     </div>
   );
 }

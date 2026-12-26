@@ -1,12 +1,9 @@
-import { Copy, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import { dataBreve, leggiOre, ore, oreDecimali } from '../../../shared/date.ts';
-import { vacanzeCcl } from '../../../shared/ore.ts';
-import { nomeCompleto, PERMESSI, type Cliente, type Commessa, type Impianto, type Mezzo, type Scadenza, type Utente } from '../../../shared/tipi.ts';
+import { dataBreve, ore } from '../../../shared/date.ts';
+import type { Cliente, Commessa, Impianto, Mezzo, Scadenza } from '../../../shared/tipi.ts';
 import { chiama, rinfresca, useDati, useRotta, vai } from '../api.ts';
-import { Bottone, Caricamento, Etichetta, Finestra, Link, Pallino, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
-import { CodiceQr } from '../ui/codice-qr.tsx';
-import { copiaTesto } from './telefoni.tsx';
+import { Bottone, Caricamento, Etichetta, Link, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
 import { Modulo } from '../ui/modulo.tsx';
 import { Scade } from './ufficio.tsx';
 
@@ -68,59 +65,6 @@ export function PaginaCommesse() {
     </main>
   );
 }
-
-// ---- personale ----
-
-const RUOLI = { tecnico: 'Tecnico', ufficio: 'Amministrazione', titolare: 'Titolare' };
-
-export function PaginaPersonale() {
-  const s = useSessione(), { dati, errore } = useDati<Utente[]>('/utenti'), [modulo, setModulo] = useState<Partial<Utente> | null>(null), [invito, setInvito] = useState<{ u: Utente; url: string | null; giorni: number } | null>(null), { attesa, esegui } = useAzione();
-  const invita = (u: Utente) => esegui(async () => { const r = await chiama<{ token: string; giorni: number; indirizzo?: string | null }>('POST', `/utenti/${u.id}/invito`), base = r.indirizzo === undefined ? location.origin : r.indirizzo; setInvito({ u, url: base && `${base}/invito/${r.token}`, giorni: r.giorni }); });
-  const settimana = (o: number[] | null | undefined) => (o ?? s.orario.standard).reduce((a, b) => a + b, 0);
-  const anno = +s.oggi.slice(0, 4);
-  return (
-    <main>
-      <Testata titolo="Personale" sotto={dati && `${dati.filter((u) => u.attivo).length} persone attive`}><Bottone tono="primario" onClick={() => setModulo({})}><Plus size={18} aria-hidden />Persona</Bottone></Testata>
-      {!dati ? <Caricamento errore={errore} /> : <div className="scorri"><table><thead><tr><th>Nome</th><th>Ruolo</th><th>Qualifica</th><th>Permesso</th><th>AVS</th><th className="n">Ore a settimana</th><th className="n">Vacanze</th><th>Accesso</th></tr></thead><tbody>{dati.map((u) => (
-        <tr key={u.id} className="apre" onClick={() => setModulo(u)} style={u.attivo ? undefined : { opacity: .6 }}><td><span className="persona"><Pallino u={u} /><button type="button" className="nudo">{nomeCompleto(u)}</button></span></td><td>{RUOLI[u.ruolo]}{!u.attivo && ', non attivo'}</td><td>{u.qualifica}</td><td>{u.permesso || 'CH'}</td><td className="num">{u.avs}</td><td className="n">{u.in_mensile ? oreDecimali(settimana(u.orario)) : ''}</td><td className="n">{u.in_mensile ? `${u.vacanze_giorni} giorni` : ''}</td>
-          <td onClick={(e) => e.stopPropagation()}>{u.attivo && !s.demo && <Bottone className="piccolo" tono="testo" attesa={attesa} onClick={() => invita(u)}>{u.ha_password ? 'Nuovo invito' : 'Manda l’invito'}</Bottone>}</td></tr>
-      ))}</tbody></table></div>}
-      {modulo && <Modulo larga titolo={modulo.id ? nomeCompleto(modulo as Utente) : 'Nuova persona'} chiudi={() => setModulo(null)}
-        iniziali={{ nome: '', cognome: '', username: '', ruolo: 'tecnico', attivo: true, in_mensile: true, telefono: '', email: '', matricola: '', qualifica: '', data_nascita: null, avs: '', permesso: '', data_assunzione: null, data_cessazione: null, alias: '', colore: '#17596b', vacanze_giorni: 25, vacanze_iniziali: 25, ore_iniziali: 0, saldo_dal: s.oggi, costo_orario: null, ...modulo, settimana: oreDecimali(settimana(modulo.orario)) }}
-        cambiato={(v, k) => {
-          if (k === 'data_nascita' && v.data_nascita) return { ...v, vacanze_giorni: vacanzeCcl(v.data_nascita, anno) };
-          if ((k === 'nome' || k === 'cognome') && !modulo.id && v.nome && v.cognome) return { ...v, username: (v.nome[0] + v.cognome).normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase() };
-          return v;
-        }}
-        campi={[
-          { k: 'nome', nome: 'Nome', obbligatorio: true }, { k: 'cognome', nome: 'Cognome', obbligatorio: true }, { k: 'username', nome: 'Nome utente', obbligatorio: true, aiuto: 'Ognuno ha il suo: serve per entrare, con la propria password.' }, { k: 'ruolo', nome: 'Ruolo', tipo: 'scelta', opzioni: Object.entries(RUOLI).filter(([k]) => s.titolare || k !== 'titolare') },
-          { k: 'telefono', nome: 'Telefono', tipo: 'telefono' }, { k: 'email', nome: 'Email', tipo: 'email' }, { k: 'qualifica', nome: 'Qualifica', suggerimenti: ['Installatore idraulico AFC', 'Installatore di riscaldamenti AFC', 'Montatore di servizio', 'Capo montatore', 'Aiuto montatore CFP', 'Apprendista', 'Impiegato'] }, { k: 'matricola', nome: 'Numero di matricola' },
-          { k: 'data_nascita', nome: 'Data di nascita', tipo: 'data', aiuto: 'Da qui si propongono i giorni di vacanza del CCL.' }, { k: 'avs', nome: 'Numero AVS', aiuto: '756.xxxx.xxxx.xx' }, { k: 'permesso', nome: 'Permesso', tipo: 'scelta', opzioni: Object.entries(PERMESSI) }, { k: 'data_assunzione', nome: 'Assunto il', tipo: 'data' }, { k: 'data_cessazione', nome: 'Fine del rapporto', tipo: 'data', se: () => !!modulo.id },
-          { k: 'alias', nome: 'Come viene scritto sui bollettini', largo: true, aiuto: 'Soprannomi o sigle separati da virgola, per esempio “Gigi, L.B.”.' }, { k: 'in_mensile', nome: 'Compare nel mensile', tipo: 'si' },
-          { k: 'settimana', nome: 'Ore a settimana', aiuto: 'Tempo pieno 40. Per un part-time si ripartono da lunedì a venerdì.', se: (v) => v.in_mensile }, { k: 'vacanze_giorni', nome: 'Giorni di vacanza all’anno', tipo: 'numero', se: (v) => v.in_mensile },
-          { k: 'saldo_dal', nome: 'Il programma conta dal', tipo: 'data', obbligatorio: true, aiuto: 'Prima di questa data valgono i saldi qui sotto.', se: (v) => v.in_mensile }, { k: 'vacanze_iniziali', nome: 'Vacanze ancora da fare a quella data', tipo: 'numero', aiuto: 'In giorni, compresi quelli dell’anno in corso.', se: (v) => v.in_mensile }, { k: 'ore_iniziali', nome: 'Ore da recuperare a quella data', tipo: 'numero', se: (v) => v.in_mensile },
-          { k: 'costo_orario', nome: 'Costo orario, CHF', tipo: 'numero', aiuto: 'Lo vede solo il titolare.', se: () => s.titolare }, { k: 'attivo', nome: 'Persona attiva', tipo: 'si', aiuto: 'Se lo togli non può più entrare; le sue ore restano.', se: () => !!modulo.id },
-        ]}
-        salva={({ settimana: w, ...v }) => {
-          const tot = leggiOre(String(w), 7 * 1440), prima = settimana(modulo.orario);
-          if (tot === null) throw new Error('Non capisco le ore a settimana.');
-          const orario = tot === prima ? modulo.orario ?? null : tot === settimana(null) ? null : [0, 1, 2, 3, 4, 5, 6].map((i) => (i < 5 ? Math.floor(tot / 5) + (i < tot % 5 ? 1 : 0) : 0));
-          return salvaIn('utenti', modulo.id)({ ...v, orario });
-        }} />}
-      {invito && <Finestra titolo={`Invito per ${invito.u.nome}`} chiudi={() => setInvito(null)}>{invito.url ? <div className="invito">
-        <CodiceQr testo={invito.url} nome="Codice da inquadrare con il telefono" />
-        <div className="pila">
-          <p>Se è qui con te, fagli inquadrare il codice con la fotocamera del telefono. Altrimenti mandagli il link: vale {invito.giorni} giorni e una volta sola.</p>
-          <input className="semplice" readOnly aria-label="Link di invito" value={invito.url} onFocus={(e) => e.target.select()} />
-          <div className="fila"><Bottone tono="primario" onClick={() => void copiaTesto(invito.url!, 'Link copiato')}><Copy size={18} aria-hidden />Copia il link</Bottone>
-            {invito.u.telefono && <a className="bottone secondario" target="_blank" rel="noreferrer" href={`https://wa.me/${numeroInternazionale(invito.u.telefono)}?text=${encodeURIComponent(`Ciao ${invito.u.nome}, da qui entri nel programma dei bollettini: ${invito.url}`)}`}>Manda su WhatsApp</a>}</div>
-        </div></div> : <div className="pila"><p>I telefoni non sono ancora collegati a questo PC, quindi il link non funzionerebbe. Accendi prima il collegamento.</p><div><Bottone tono="primario" onClick={() => vai('/telefoni')}>Apri Telefoni</Bottone></div></div>}
-      </Finestra>}
-    </main>
-  );
-}
-/** 079 123 45 67 → 41791234567 */
-const numeroInternazionale = (t: string) => t.replace(/[^\d+]/g, '').replace(/^00/, '+').replace(/^0/, '+41').replace('+', '');
 
 // ---- mezzi e scadenze ----
 

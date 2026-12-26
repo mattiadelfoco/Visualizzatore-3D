@@ -128,7 +128,7 @@ export function dueRighe(indirizzo: string): [string, string] {
   const t = indirizzo.trim().replace(/\s*\n\s*/g, ', '), m = /^(.*?),\s*((?:CH-)?\d{4,5}\s.*|[^\d,]+)$/.exec(t);
   return m ? [m[1], m[2]] : [t, ''];
 }
-const quantita = (m: { quantita: number; um: string }) => (m.quantita ? `${m.quantita.toLocaleString('it-CH')}${m.um && m.um !== 'pz' ? ` ${m.um}` : ''}` : '');
+const quantita = (m: { quantita: number; um: string }) => (m.quantita ? `${m.quantita.toLocaleString('it-CH')}${m.um && m.um !== 'pz' ? ` ${m.um}` : ''}` : m.um !== 'pz' ? m.um : '');
 
 async function aggiungiFogli(d: PDFDocument, x: DatiFoglio) {
   const f: Caratteri = { n: await d.embedFont(StandardFonts.Helvetica), b: await d.embedFont(StandardFonts.HelveticaBold), i: await d.embedFont(StandardFonts.HelveticaOblique) };

@@ -4,8 +4,9 @@ import { aggiungiGiorni, dataBreve, dataLunga, dataMedia, giornoSettimana, GIORN
 import { FESTE, festa, festaPagata } from '../../../shared/festivita.ts';
 import { LUOGHI_PRANZO, TIPI_ASSENZA, TIPI_LAVORO, type Assenza, type Cliente, type Commessa, type Cruscotto, type Intervento, type LuogoPranzo, type Mensile as DatiMensile, type Picchetto, type Riga, type Totali } from '../../../shared/tipi.ts';
 import { chiama, rinfresca, scarica, useDati, useRotta, vai } from '../api.ts';
-import { preparaFoto } from '../coda.ts';
+import { conFoto, type Scatto } from '../foto.ts';
 import { Bottone, Caricamento, Conferma, Etichetta, Link, Pallino, SceltaMese, Testata, useAzione, useSessione, Vuoto } from '../ui/base.tsx';
+import { PrimiPassi } from './primi-passi.tsx';
 import { AvvisoTelefoni } from './telefoni.tsx';
 import { campiDestinazione } from '../ui/destinazione.tsx';
 import { Modulo, type CampoModulo } from '../ui/modulo.tsx';
@@ -21,9 +22,9 @@ export function PaginaCruscotto() {
   const mancanti = [...Map.groupBy(d.mancanti, (m) => m.utente_id)], oltre = d.settimane.filter((w) => w.contatoreB > 0);
   return (
     <main>
-      <Testata titolo={dataLunga(d.oggi).replace(/^./, (c) => c.toUpperCase())}><Bottone tono="primario" onClick={() => vai('/bollettini/nuovo')}><Plus size={18} aria-hidden />Bollettino</Bottone></Testata>
+      <Testata titolo={dataLunga(d.oggi).replace(/^./, (c) => c.toUpperCase())}></Testata>
+      <PrimiPassi />
       <AvvisoTelefoni />
-      {!s.letturaAttiva && <p className="nota" style={{ marginBottom: '1rem' }}>La lettura automatica delle foto è spenta: i bollettini arrivano, ma le ore vanno scritte a mano. {s.titolare ? <Link a="/impostazioni">Attivala nelle impostazioni</Link> : 'La può attivare il titolare nelle impostazioni.'}</p>}
       <div className="compiti">
         {compito(d.daApprovare + d.oreDaConfermare, 'da confermare', 'da confermare', '/conferme')}
         {compito(d.destinazioni, 'destinazione cambiata', 'destinazioni cambiate', '/conferme')}
@@ -164,7 +165,7 @@ export function PaginaAppuntamenti() {
 
 /** L'appuntamento dell'ufficio: chi, dove, quando, che cosa, e le foto da far vedere a chi ci va. */
 function ModuloAppuntamento({ i, clienti, commesse, chiudi }: { i: Partial<Intervento>; clienti: Cliente[]; commesse: Commessa[]; chiudi: () => void }) {
-  const s = useSessione(), [nuove, setNuove] = useState<File[]>([]), [tolte, setTolte] = useState<number[]>([]), salvato = useRef(i.id), m = i.modifica, foto = (i.foto ?? []).filter((f) => !tolte.includes(f.id));
+  const s = useSessione(), [nuove, setNuove] = useState<Scatto[]>([]), [tolte, setTolte] = useState<number[]>([]), salvato = useRef(i.id), m = i.modifica, foto = (i.foto ?? []).filter((f) => !tolte.includes(f.id));
   const campi: CampoModulo[] = [
     ...campiDestinazione(clienti), { k: 'salva_cliente', nome: 'Aggiungi questo cliente all’anagrafica', tipo: 'si', se: (v) => !v.cliente_id && !!v.cliente_testo.trim() },
     { k: 'data', nome: 'Giorno', tipo: 'data', obbligatorio: true }, { k: 'ora', nome: 'Ora', tipo: 'ora', aiuto: 'Vuota: in giornata.' },
@@ -184,7 +185,7 @@ function ModuloAppuntamento({ i, clienti, commesse, chiudi }: { i: Partial<Inter
         // Chi salva ha visto il cambio del tecnico: non resta da confermare.
         if (m) await chiama('POST', `/destinazioni/${id}/conferma`);
         for (const f of tolte) await chiama('DELETE', `/foto-interventi/${f}`);
-        if (nuove.length) { const d = new FormData(); for (const f of nuove) d.append('foto', await preparaFoto(f), 'foto.jpg'); await chiama('POST', `/interventi/${id}/foto`, d); }
+        if (nuove.length) await chiama('POST', `/interventi/${id}/foto`, conFoto(nuove));
       }}>
       <div className="pila"><h3>Foto</h3>
         {foto.length > 0 && <div className="miniature">{foto.map((f, n) => <figure key={f.id}><Foto id={f.id} da="foto-interventi" nome={`Foto ${n + 1}, di ${s.nome(f.utente_id)}`} /><button type="button" className="icona" aria-label={`Togli la foto ${n + 1}`} onClick={() => setTolte([...tolte, f.id])}><X size={18} /></button></figure>)}</div>}

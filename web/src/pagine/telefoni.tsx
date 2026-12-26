@@ -12,10 +12,10 @@ const FASI: Record<StatoCollegamento['fase'], [string, 'neutro' | 'attesa' | 'fa
 
 export function PaginaTelefoni() {
   const s = useSessione(), { dati: d, errore } = useDati<StatoCollegamento & { app: boolean }>('/telefoni', 3), { attesa, esegui } = useAzione(), [indirizzo, setIndirizzo] = useState('');
-  if (!d) return <main style={{ maxWidth: '54rem' }}><Testata titolo="Telefoni" /><Caricamento errore={errore} /></main>;
+  if (!d) return <main className="media"><Testata titolo="Telefoni" /><Caricamento errore={errore} /></main>;
   const spegni = (nome: string) => <Bottone attesa={attesa} onClick={() => void esegui(comando('spegni'))}><Power size={18} aria-hidden />{nome}</Bottone>;
   return (
-    <main style={{ maxWidth: '54rem' }}>
+    <main className="media">
       <Testata titolo="Telefoni" sotto="Come i telefoni dei tecnici mandano i dati a questo PC, con la rete mobile o il Wi-Fi." />
       <div className="pila" style={{ gap: '1.25rem' }}>
         <div className="foglio pila">
@@ -64,12 +64,12 @@ export function CopiaDiSicurezza() {
   if (!d) return null;
   const scegli = (c: string) => esegui(async () => { await chiama('PUT', '/copie', { cartella: c }); rinfresca(); }, c ? 'Copia fatta. Da ora si aggiorna da sola' : 'Seconda copia tolta');
   return (
-    <div className="foglio pila"><div className="titolo-riga"><h2>Copia di sicurezza</h2><Etichetta tono={d.errore ? 'avviso' : d.cartella ? 'fatto' : 'manca'}>{d.errore ? 'non riuscita' : d.cartella ? 'attiva' : 'solo su questo PC'}</Etichetta></div>
+    <section className="blocco"><div className="titolo-riga"><h2>Copia di sicurezza</h2><Etichetta tono={d.errore ? 'avviso' : d.cartella ? 'fatto' : 'manca'}>{d.errore ? 'non riuscita' : d.cartella ? 'attiva' : 'solo su questo PC'}</Etichetta></div>
       <p>Tutti i dati stanno su questo PC. Se si rompe, li ritrovi solo se c’è una copia altrove: scegli una chiavetta, un disco di rete o una cartella OneDrive.</p>
       {d.errore && <p className="nota">{d.errore}</p>}
       <div className="fila" style={{ alignItems: 'end' }}><div style={{ flex: '1 1 16rem' }}><Campo nome="Cartella della copia" aiuto={d.ultima ? `Ultima copia: ${new Date(d.ultima).toLocaleString('it-CH', { dateStyle: 'short', timeStyle: 'short' })}. Si aggiorna ogni ora.` : 'Il percorso completo, per esempio E:\\MexiA copia.'}>{(id) => <input id={id} spellCheck={false} value={cartella ?? ''} onChange={(e) => setCartella(e.target.value)} />}</Campo></div></div>
       <div className="fila"><Bottone disabled={!cartella?.trim()} attesa={attesa} onClick={() => void scegli(cartella!.trim())}>{d.cartella && cartella === d.cartella ? 'Copia adesso' : 'Usa questa cartella'}</Bottone>{d.cartella && <Bottone tono="testo" onClick={() => { setCartella(''); void scegli(''); }}>Non usarla più</Bottone>}</div>
       <p className="tenue">I dati di lavoro sono in {d.dati}</p>
-    </div>
+    </section>
   );
 }
