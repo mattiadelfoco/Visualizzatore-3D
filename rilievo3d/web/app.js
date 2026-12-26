@@ -53,7 +53,7 @@ async function inizio() {
   const elenco = await chiedi("/api/progetti"), nome = el("input", { placeholder: "Es. Bagno padronale, via Roma 12", "aria-label": "Nome del progetto", style: "flex:1;min-width:220px", maxlength: 80 });
   const crea = async () => { const { id } = await chiedi("/api/progetti", "POST", { nome: nome.value }); await vai(`progetto/${id}/scansione`); };
   riempi(pagina, el("div", { class: "foglio" },
-    el("h1", {}, "Nuovo rilievo"), el("p", { class: "tenue" }, "Dai un nome alla stanza: poi si passa alla scansione."),
+    el("h1", {}, "Nuovo rilievo"), el("p", { class: "tenue" }, "Dai un nome alla stanza: poi si passa alla scansione. Tutto resta su questo computer, Internet non serve."),
     el("form", { class: "scheda fila", onsubmit: (e) => { e.preventDefault(); prova(crea)(); } }, nome, el("button", { class: "primo" }, "Crea il progetto")),
     el("div", { class: "spazio" }, el("h2", {}, "I tuoi rilievi")),
     el("div", { class: "scheda" }, elenco.length ? el("ul", { class: "elenco" }, elenco.map((p) => el("li", {},
@@ -90,14 +90,14 @@ async function scansione() {
 function disegnaScanner(dove, s) {
   const collega = (prova_) => occupato(async () => { await chiedi("/api/scanner", "POST", { prova: prova_ }); });
   if (!s.avviato) return riempi(dove, el("h2", {}, "Con lo scanner Unitree L2"),
-    el("ol", {}, ["Monta lo scanner coricato sul treppiede, al centro della stanza, con la cupola verso una parete.", "Chiudi la porta e il coperchio del WC, togli tappeti e oggetti sparsi.", "Collega l'alimentatore da 12 V e il cavo di rete al computer."].map((t) => el("li", {}, t))),
-    el("div", { class: "fila" }, el("button", { class: "primo", onclick: collega(null) }, "Collega lo scanner"), el("button", { onclick: collega(Math.floor(Math.random() * 60) + 100) }, "Prova senza scanner")),
-    el("p", { class: "tenue piccolo", style: "margin:10px 0 0" }, "«Prova senza scanner» usa uno scanner simulato in un bagno virtuale: segue gli stessi passi di quello vero."));
+    el("ol", {}, ["Monta lo scanner coricato sul treppiede, al centro della stanza, con la cupola verso una parete.", "Chiudi la porta e il coperchio del WC, togli tappeti e oggetti sparsi.", "Collega l'alimentatore da 12 V e il cavo di rete al computer.", "Premi «Avvia lo scanner»: parte da solo e manda le letture a questo computer."].map((t) => el("li", {}, t))),
+    el("div", { class: "fila" }, el("button", { class: "primo", onclick: collega(null) }, "Avvia lo scanner"), el("button", { onclick: collega(Math.floor(Math.random() * 60) + 100) }, "Prova senza scanner")),
+    el("p", { class: "tenue piccolo", style: "margin:10px 0 0" }, "Tutto resta su questo computer. «Prova senza scanner» usa uno scanner simulato in un bagno virtuale: segue gli stessi passi di quello vero."));
   const fatte = new Set(P.scansioni.map((x) => x.rotazione)), prossima = [0, 90, 180, 270].find((g) => !fatte.has(g)), r = s.ripresa;
   const durata = el("select", { "aria-label": "Durata" }, [[30, "30 secondi"], [60, "1 minuto (consigliato)"], [120, "2 minuti, più preciso"]].map(([v, t]) => el("option", { value: v, selected: v === (s.prova ? 30 : 60) }, t)));
   const parti = (g) => occupato(async () => { await chiedi(api("/riprendi"), "POST", { rotazione: g, secondi: s.prova ? durata.value / 4 : +durata.value }); });
   riempi(dove, 
-    el("div", { class: "fila" }, el("h2", {}, s.prova ? "Scanner simulato" : "Unitree L2"), el("span", { id: "livello", class: "tenue piccolo" }), el("button", { class: "fine testo", onclick: occupato(async () => { await chiedi("/api/scanner", "POST", { azione: "scollega" }); }) }, "Scollega")),
+    el("div", { class: "fila" }, el("h2", {}, s.prova ? "Scanner simulato" : "Unitree L2"), el("span", { id: "livello", class: "tenue piccolo" }), el("button", { class: "fine testo", onclick: occupato(async () => { await chiedi("/api/scanner", "POST", { azione: "scollega" }); }) }, s.prova ? "Scollega" : "Ferma lo scanner")),
     !s.collegato ? el("p", { class: "nota" }, s.messaggio || "In attesa dei dati…") : s.messaggio ? el("p", { class: "nota" }, s.messaggio) : el("p", { class: "tenue" }, prossima === undefined ? "Le quattro riprese sono complete: premi «Crea il rilievo»." : "Fai una ripresa per ogni posizione, ruotando la testa di 90° verso sinistra. Il treppiede deve restare fermo. Esci dalla stanza o stai dietro lo scanner."),
     r.errore ? el("p", { class: "nota errore" }, r.errore) : null,
     el("div", { class: "posizioni" }, [0, 90, 180, 270].map((g, i) => el("div", { class: "posizione", "data-stato": r.attiva && r.rotazione === g ? "ora" : fatte.has(g) ? "fatta" : "" , html: freccia(g) }, el("div", {}, `Posizione ${i + 1}`), el("small", { class: "tenue" }, r.attiva && r.rotazione === g ? "In corso" : fatte.has(g) ? "Fatta" : `${g}°`),

@@ -273,6 +273,62 @@ def test_scaldasalviette_vicino_all_angolo_si_ferma_ai_montanti():
     assert _montanti(x, a, z, np.full(len(a), -2.0)) is None
 
 
+def test_comando_di_partenza_uguale_a_quello_del_costruttore():
+    # Byte catturati da unilidar_sdk2: startLidarRotation e stopLidarRotation. I 6 byte dopo il controllo non hanno significato.
+    for valore, visto in ((0, "55aa050a6400000020000000020000000000000014d80727"), (1, "55aa050a6400000020000000020000000100000071bfbb9f")):
+        b = l2.comando(l2.RIPOSO, valore)
+        assert len(b) == 32 and b[:24].hex() == visto and b[-2:].hex() == "00ff" and l2.valido(b)
+
+
+def test_il_programma_avvia_e_ferma_lo_scanner():
+    """Uno scanner a riposo trasmette solo dopo il comando di partenza e si ferma quando lo si scollega."""
+    import socket
+    import threading
+
+    presa = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    presa.bind(("127.0.0.1", 0))
+    presa.settimeout(0.02)
+    dati, _ = l2.pacchetti_simulati(lambda d: np.full(len(d), 2.0), 0.2, [1.0, 0, 0])
+    visti, vivo, gira = [], [True], [False]
+
+    def scanner():
+        k, verso = 0, None
+        while vivo[0]:
+            try:
+                b, verso = presa.recvfrom(100)
+                visti.append(b)
+                gira[0] = b[16:20] == b"\0\0\0\0"
+            except socket.timeout:
+                pass
+            if gira[0]:
+                presa.sendto(dati[k % len(dati)], verso)
+                k += 1
+
+    filo = threading.Thread(target=scanner, daemon=True)
+    filo.start()
+    lidar = l2.Lidar(16399, sensore=presa.getsockname())
+    lidar.apri()
+    try:
+        fine = time.monotonic() + 5
+        while not lidar.stato().collegato and time.monotonic() < fine:
+            time.sleep(0.05)
+        assert lidar.stato().collegato and visti[0] == l2.comando(l2.RIPOSO, 0)
+    finally:
+        lidar.chiudi()
+        time.sleep(0.2)
+        vivo[0] = False
+        filo.join(1)
+        presa.close()
+    assert visti[-1] == l2.comando(l2.RIPOSO, 1) and not gira[0]
+
+
+def test_finestra_propria_senza_accesso_alla_rete(tmp_path):
+    from rilievo3d.finestra import comando
+
+    c = comando("msedge.exe", "http://127.0.0.1:8350", tmp_path)
+    assert "--app=http://127.0.0.1:8350" in c and any(x.startswith("--proxy-server=http://127.0.0.1:") for x in c)
+
+
 def test_punti_ripetuti_contano_una_volta():
     from rilievo3d.rilievo import _senza_doppioni
 

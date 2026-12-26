@@ -27,7 +27,8 @@ if exist "%PYEXE%" goto avvia
 :installa
 echo.
 echo  PRIMA INSTALLAZIONE
-echo  Servono Internet, circa 1 GB libero e alcuni minuti. Non chiudere questa finestra.
+echo  Solo per questa volta servono Internet, circa 1 GB libero e alcuni minuti.
+echo  Non chiudere questa finestra.
 echo.
 if not exist "%CASA%" mkdir "%CASA%"
 if not exist "%CASA%" goto errore_cartella
@@ -86,11 +87,11 @@ if errorlevel 1 goto errore
 if errorlevel 1 goto errore
 >"%PRONTO%" echo "%PYEXE%"
 echo.
-echo  Installazione completata.
+echo  Installazione completata. Da adesso Internet non serve piu'.
 
 :avvia
 echo.
-echo  Avvio Rilievo3D: tra poco si apre il browser.
+echo  Avvio Rilievo3D: tra poco si apre la finestra del programma.
 echo.
 "%PYEXE%" -m rilievo3d %*
 if not errorlevel 1 goto fine

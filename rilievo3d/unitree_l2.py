@@ -1,7 +1,7 @@
 """Collegamento diretto allo scanner Unitree L2 con il cavo di rete.
 
-Il sensore trasmette di continuo pacchetti UDP (300 distanze ciascuno) all'indirizzo del computer:
-qui vengono ascoltati, controllati e trasformati in punti con la geometria del costruttore
+Il sensore trasmette pacchetti UDP (300 distanze ciascuno) all'indirizzo del computer. Il programma gli dà
+il comando di partenza e, alla fine, quello di riposo; i pacchetti vengono ascoltati, controllati e trasformati in punti con la geometria del costruttore
 (unilidar_sdk2, licenza BSD-3). Non serve installare nulla nel sensore, che non contiene un computer.
 
 L2 vede mezza sfera: per una stanza intera si monta coricato sul treppiede e si fanno quattro
@@ -25,7 +25,8 @@ from .modello import ErroreRilievo, Scansione
 IP_COMPUTER, PORTA_COMPUTER = "192.168.1.2", 6201
 IP_SENSORE, PORTA_SENSORE = "192.168.1.62", 6101
 TESTA, CODA = b"\x55\xaa\x05\x0a", b"\x00\xff"
-PUNTI, IMU = 102, 104
+COMANDO, PUNTI, IMU = 100, 102, 104
+RIPOSO = 2  # comando del costruttore: valore 0 parte, valore 1 si ferma
 N = 300
 
 _TESTATA = np.dtype([("testa", "4u1"), ("tipo", "<u4"), ("lunghezza", "<u4")])
@@ -68,6 +69,22 @@ def punti(p) -> np.ndarray:
     return (o + d * r[..., None])[ok]
 
 
+def comando(tipo: int, valore: int) -> bytes:
+    """Pacchetto di comando, uguale byte per byte a quello di unilidar_sdk2 (il controllo copre solo i dati)."""
+    dati = struct.pack("<II", tipo, valore)
+    return TESTA + struct.pack("<II", COMANDO, 32) + dati + struct.pack("<II", zlib.crc32(dati), 0) + b"\x00\x00" + CODA
+
+
+def _ha_indirizzo() -> bool:
+    """Vero se una scheda di rete di questo computer ha l'indirizzo a cui trasmette lo scanner."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.bind((IP_COMPUTER, 0))
+            return True
+        except OSError:
+            return False
+
+
 @dataclass
 class Stato:
     collegato: bool = False
@@ -83,6 +100,8 @@ class Lidar:
     """Ascolta il sensore in sottofondo; `riprendi` raccoglie i punti per il tempo richiesto."""
 
     porta: int = PORTA_COMPUTER
+    sensore: tuple = (IP_SENSORE, PORTA_SENSORE)
+    comanda: bool = True  # avviare e fermare il motore dello scanner
     _presa: socket.socket | None = None
     _vivo: bool = False
     _recenti: list = field(default_factory=list)  # (istante, punti ricevuti)
@@ -108,7 +127,15 @@ class Lidar:
         self._filo = threading.Thread(target=self._ascolta, daemon=True)
         self._filo.start()
 
+    def _motore(self, acceso: bool) -> None:
+        try:
+            self._presa.sendto(comando(RIPOSO, 0 if acceso else 1), self.sensore)
+        except OSError:  # cavo staccato o indirizzo mancante: lo dice `stato`
+            pass
+
     def chiudi(self) -> None:
+        if self.comanda and self._presa and self._ultimo:
+            self._motore(False)
         self._vivo = False
         if self._filo:
             self._filo.join(1.0)
@@ -117,13 +144,21 @@ class Lidar:
         self._presa = self._filo = None
 
     def _ascolta(self) -> None:
+        chiesto = 0.0
         while self._vivo:
+            ora = time.monotonic()
+            if self.comanda and ora - self._ultimo > 1.0 and ora - chiesto > 1.0:  # finché tace gli si chiede di partire
+                self._motore(True)
+                chiesto = ora
             try:
                 b, _ = self._presa.recvfrom(4096)
-            except (TimeoutError, socket.timeout):
+            except (TimeoutError, socket.timeout, ConnectionResetError):  # Windows segnala così che dall'altra parte non c'è ancora nessuno
                 continue
             except OSError:
-                break
+                if not self._vivo:
+                    break
+                time.sleep(0.3)
+                continue
             if not valido(b):
                 self.scartati += 1
                 continue
@@ -145,7 +180,9 @@ class Lidar:
         if not self._vivo:
             return Stato(messaggio="Scanner non avviato.")
         if ora - self._ultimo > 1.5:
-            return Stato(messaggio="Non arrivano dati. Controlla: alimentatore 12 V acceso, cavo di rete collegato, indirizzo del computer 192.168.1.2.")
+            if self.comanda and not _ha_indirizzo():
+                return Stato(messaggio=f"Questo computer non ha ancora l'indirizzo {IP_COMPUTER} sulla rete con lo scanner. Collega il cavo, accendi lo scanner e imposta l'indirizzo: Impostazioni di Windows, Rete e Internet, Ethernet, Assegnazione IP, Modifica, Manuale, IPv4; indirizzo {IP_COMPUTER}, maschera 255.255.255.0.")
+            return Stato(messaggio="Ho chiesto allo scanner di partire, ma non arrivano dati. Controlla che l'alimentatore da 12 V sia acceso e il cavo di rete collegato, e che Unilidar 2 sia chiuso. L'avvio può richiedere qualche secondo.")
         s = Stato(True, sum(ora - t < 1 for t in list(self._recenti)) * N)
         a = np.array(self._imu[-100:])
         if len(a) >= 20:

@@ -1,7 +1,7 @@
 # Rilievo3D
 
 Dalla scansione di una stanza ai disegni DWG quotati: pianta, sezioni frontali di ogni parete, abaco delle misure e modello 3D.
-Funziona sul computer collegato allo scanner, si usa dal browser e non invia nulla in rete.
+Funziona tutto sul computer collegato allo scanner: Internet serve solo per la prima installazione, poi si può staccare. Nulla viene inviato in rete.
 
 ![Schermata di controllo](esempi/schermata.png)
 
@@ -37,7 +37,7 @@ La prima volta scarica i componenti e impiega alcuni minuti (servono Internet e 
 
 **Mac e Linux**: apri il terminale nella cartella e scrivi `./avvia.sh`. Per creare i DWG serve anche [.NET 8](https://dotnet.microsoft.com/download); senza, si esporta in DXF.
 
-Il programma si apre nel browser. Resta acceso finché non chiudi la finestra nera.
+Il programma si apre in una finestra sua (usa Edge o Chrome come motore, senza accesso a Internet; se mancano, si apre nel browser all'indirizzo `127.0.0.1`, che è questo computer). Chiudendo la finestra si chiude anche il programma.
 
 ## 3. Collegare l'Unitree L2
 
@@ -56,8 +56,8 @@ Gli indirizzi di fabbrica dell'L2 sono `192.168.1.62` per lo scanner e `192.168.
 **Prepara la stanza.** Chiudi la porta e il coperchio del WC, togli tappeti e oggetti sparsi, apri la tenda della doccia.
 
 **1. Scansione.** Metti il treppiede al centro, con lo scanner a circa un metro e mezzo da terra, **coricato**: la cupola guarda una parete, non il soffitto.
-Premi «Collega lo scanner», poi fai le quattro riprese ruotando ogni volta la testa di 90° verso sinistra. Il treppiede non deve spostarsi. Un minuto per ripresa è sufficiente.
-Quando sono complete premi «Crea il rilievo»: richiede uno o due minuti.
+Premi «Avvia lo scanner»: il programma gli manda il comando di partenza e riceve le letture. Poi fai le quattro riprese ruotando ogni volta la testa di 90° verso sinistra. Il treppiede non deve spostarsi. Un minuto per ripresa è sufficiente.
+Alla fine premi «Ferma lo scanner». Quando le riprese sono complete premi «Crea il rilievo»: richiede uno o due minuti.
 
 **2. Controlla.** Il programma mostra la stanza in 3D con gli oggetti riconosciuti e le misure. Puoi:
 - cliccare un oggetto per correggerne misure, posizione, tipo e materiale, sostituirlo con un altro del catalogo o toglierlo;

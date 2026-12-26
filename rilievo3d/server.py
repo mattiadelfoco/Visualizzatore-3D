@@ -1,10 +1,12 @@
-"""Il programma nel browser: gira solo su questo computer, senza inviare nulla in rete."""
+"""Il programma nella sua finestra: gira solo su questo computer, senza inviare nulla in rete."""
 
 from __future__ import annotations
 
 import logging
+import socket
 import tempfile
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -41,6 +43,7 @@ class Scanner:
         if prova is not None:
             from .bagni import genera_bagno
 
+            self.lidar.comanda = False
             self.finto = ScannerSimulato(genera_bagno(prova), errore=0.006, velocita=4.0)
             self.finto.avvia()
 
@@ -324,10 +327,37 @@ def crea_app(radice: Path | None = None) -> Flask:
     return app
 
 
+def _occupata(porta: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", porta), 0.3):
+            return True
+    except OSError:
+        return False
+
+
+def _finestra(indirizzo: str, servizio, app) -> None:
+    """Chiusa la finestra si chiude anche il programma, dopo aver finito l'eventuale elaborazione in corso."""
+    from .finestra import apri
+
+    inizio, processo = time.monotonic(), apri(indirizzo)
+    if processo is None:
+        print(f"Si apre nel browser, all'indirizzo di questo computer: {indirizzo}", flush=True)
+        webbrowser.open(indirizzo)
+        return
+    processo.wait()
+    if time.monotonic() - inizio < 5:  # la finestra è passata a un altro processo: non sappiamo quando si chiude
+        return
+    while app.archivio.al_lavoro():
+        time.sleep(1)
+    servizio.shutdown()
+
+
 def avvia(porta=8350, apri=True, radice: Path | None = None) -> None:
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     app = crea_app(radice)
     for p in range(porta, porta + 20):
+        if _occupata(p):  # Windows lascerebbe aprire due volte la stessa porta
+            continue
         try:
             s = make_server("127.0.0.1", p, app, threaded=True)
             break
@@ -336,9 +366,9 @@ def avvia(porta=8350, apri=True, radice: Path | None = None) -> None:
     else:
         raise ErroreRilievo("Nessuna porta libera: riavvia il computer e riprova.")
     indirizzo = f"http://127.0.0.1:{p}"
-    print(f"Rilievo3D è aperto nel browser: {indirizzo}\nPer chiuderlo, chiudi questa finestra.", flush=True)
+    print("Rilievo3D è aperto. Lavora solo su questo computer: Internet non serve.\nPer uscire chiudi la finestra del programma, poi questa.", flush=True)
     if apri:
-        threading.Timer(0.6, webbrowser.open, [indirizzo]).start()
+        threading.Thread(target=_finestra, args=(indirizzo, s, app), daemon=True).start()
     try:
         s.serve_forever()
     except KeyboardInterrupt:

@@ -483,6 +483,9 @@ class Archivio:
         self.aperti: dict[str, Progetto] = {}
         self.blocco = threading.Lock()
 
+    def al_lavoro(self) -> bool:
+        return any(p.lavoro["attivo"] for p in list(self.aperti.values()))
+
     def elenco(self) -> list[dict]:
         fuori = []
         for f in self.radice.glob("*/progetto.json"):
