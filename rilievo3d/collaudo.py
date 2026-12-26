@@ -115,10 +115,12 @@ def confronta(b: Bagno, r: Rilievo) -> list[dict]:
         x = min((x for x in liberi if _giusto(o, x) and np.hypot(*(p - np.array(x.centro)[:2])) < 0.2), key=lambda x: np.hypot(*(p - np.array(x.centro)[:2])), default=None)
         nome = o["nome"].lower()
         if x is None:
-            for che in ("larghezza", "sporgenza", "altezza", "posizione"):
+            for che in ("larghezza", "sporgenza", "altezza", "posizione", *(["tipo giusto"] if o.get("tipo") else [])):
                 riga(f"{nome}: {che}", "", o["z1" if che == "altezza" else "l"], None)
             continue
         liberi.remove(x)
+        if o.get("tipo"):  # la forma: un catino incassato non è una ciotola, un monoblocco non è un sospeso
+            riga(f"{nome}: tipo giusto", x.modello, 0.0, 0.0 if x.modello.startswith(o["tipo"]) else None)
         largo, prof = o["l"], o.get("corpo") or o["p"]  # le maniglie dei cassetti non sono la profondità del mobile
         if x.parete is None or o["nome"] in ("Piatto doccia", "Vasca"):  # in un angolo larghezza e sporgenza sono scambiabili
             if abs(x.l - prof) + abs(x.p - largo) < abs(x.l - largo) + abs(x.p - prof):

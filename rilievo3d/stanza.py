@@ -48,6 +48,7 @@ def _rette(p2, n2, seme=0, tolleranza=0.03, minimo=0.25, massimo=36):
             c = q[ok].mean(0)
             _, _, vt = np.linalg.svd(q[ok] - c, full_matrices=False)
             n, d = vt[1], c @ vt[1]
+        n, d = _non_di_traverso(n, d, q, m, tolleranza)
         ok = (np.abs(q @ n - d) < 1.5 * tolleranza) & (np.abs(m @ n) > 0.85)
         if ok.sum() < 8:
             resto = np.delete(resto, np.argmax(resto == resto[i]))
@@ -62,6 +63,22 @@ def _rette(p2, n2, seme=0, tolleranza=0.03, minimo=0.25, massimo=36):
             break
         resto = resto[~ok]
     return trovate
+
+
+def _non_di_traverso(n, d, q, m, tolleranza, massimo=2.0):
+    """Una retta tesa fra due piani paralleli vicini (muro e trave) è storta rispetto alle superfici che tocca:
+    in quel caso si tiene la direzione delle superfici e il piano con più punti."""
+    ok = (np.abs(q @ n - d) < tolleranza) & (np.abs(m @ n) > 0.94)
+    if ok.sum() < 30:
+        return n, d
+    v = np.median(m[ok] * np.sign(m[ok] @ n)[:, None], 0)
+    v /= np.hypot(*v)
+    if v @ n > np.cos(np.radians(massimo)):
+        return n, d
+    x = np.sort(q[ok] @ v)
+    quanti = np.searchsorted(x, x + tolleranza) - np.arange(len(x))
+    i = int(np.argmax(quanti))
+    return v, float(np.median(x[i : i + quanti[i]]))
 
 
 def _tratto_pieno(t, passo=0.05, salto=0.15):
@@ -120,7 +137,8 @@ def contorno_stanza(p, nn, altezza, soffitto, stazioni, raggi):
         c = q.mean(0)
         _, _, vt = np.linalg.svd(q - c, full_matrices=False)
         n, d = vt[1], np.median(q @ vt[1])
-        n, d = _squadra(n, d, lung, c + n * (d - c @ n))
+        # Un tratto corto non basta a dire che è storto: la pendenza vera si misura dopo, sui punti grezzi.
+        n, d = _squadra(n, d, lung, c + n * (d - c @ n), 0.01 if lung > 1.5 else 0.02)
         # Doppione: poggia in gran parte sui punti di una parete già trovata.
         if not any(np.mean(np.abs(q @ m - f) < 0.035) > 0.5 for m, f in affinate):
             affinate.append((n, d))
@@ -181,7 +199,7 @@ def contorno_stanza(p, nn, altezza, soffitto, stazioni, raggi):
     c = np.array(Polygon(unione.exterior).simplify(0.004).exterior.coords)[:-1]
     if Polygon(c).exterior.is_ccw is False:
         c = c[::-1]
-    c = _al_picco(_spigoli_netti(_senza_allineati(c)), p, nn, altezza)
+    c = _senza_gradini(_al_picco(_spigoli_netti(_senza_allineati(_senza_pieghe(_senza_allineati(c), p[verticali]))), p, nn, altezza))
     if len(c) < 3 or Polygon(c).area < 1:
         raise ErroreRilievo("Il contorno della stanza non è chiuso: lo scanner deve essere dentro la stanza e vedere le pareti.")
     return c
@@ -351,6 +369,30 @@ def _spigoli_netti(c, massimo=0.16):
     return c
 
 
+def _senza_gradini(c, minimo=0.012):
+    """Due tratti dello stesso muro sfalsati di pochi millimetri sono un muro solo: vale il filo del più lungo."""
+    i = 0
+    while i < len(c) and len(c) > 5:
+        k = len(c)
+        a0, a, b, b1 = c[i - 1], c[i], c[(i + 1) % k], c[(i + 2) % k]
+        u, v = a - a0, b1 - b
+        if np.hypot(*(b - a)) > minimo or abs(u[0] * v[1] - u[1] * v[0]) > 0.05 * np.hypot(*u) * np.hypot(*v) or u @ v < 0:
+            i += 1
+            continue
+        # Il tratto corto sparisce: il muro che lo chiudeva arriva fino al filo di quello lungo.
+        j, punto, asse, oltre = (i + 2, a, u, c[(i + 3) % k]) if u @ u >= v @ v else (i - 1, b, v, c[i - 2])
+        y, fianco = c[j % k], oltre - c[j % k]
+        nor = np.array([-asse[1], asse[0]]) / np.hypot(*asse)
+        if abs(nor @ fianco) < 0.3 * np.hypot(*fianco):
+            i += 1
+            continue
+        c = c.copy()
+        c[j % k] = y + fianco * (((punto - y) @ nor) / (nor @ fianco))
+        c = np.delete(c, [i, (i + 1) % k], 0)
+        i = 0
+    return c
+
+
 def _senza_allineati(c):
     """Toglie i vertici che non cambiano direzione."""
     cambiato = True
@@ -363,6 +405,39 @@ def _senza_allineati(c):
                 c = np.delete(c, i, 0)
                 cambiato = True
                 break
+    return c
+
+
+def _senza_pieghe(c, p, angolo=8.0, scarto=0.04):
+    """Toglie le pieghe leggere vicino agli angoli, se i punti stanno altrettanto bene sul prolungamento del muro lungo."""
+    i = 0
+    while i < len(c) and len(c) > 4:
+        n = len(c)
+        a, b, d = c[i - 1], c[i], c[(i + 1) % n]
+        u, v = b - a, d - b
+        piega = abs(np.degrees(np.arctan2(u[0] * v[1] - u[1] * v[0], u @ v)))
+        if piega > angolo:
+            i += 1
+            continue
+        lungo_prima = np.hypot(*u) >= np.hypot(*v)
+        x, y, oltre, k = (a, d, c[(i + 2) % n], (i + 1) % n) if lungo_prima else (d, a, c[i - 2], (i - 1) % n)
+        asse = (b - x) / np.hypot(*(b - x))
+        nor = np.array([-asse[1], asse[0]])
+        corto = (y - b) / np.hypot(*(y - b))
+        t = (p[:, :2] - b) @ corto
+        vicino = (t > 0) & (t < np.hypot(*(y - b))) & (np.abs((p[:, :2] - b) @ [-corto[1], corto[0]]) < 0.06)
+        q = p[vicino, :2] - b
+        dopo = oltre - y
+        det = nor @ dopo
+        if abs((y - b) @ nor) > scarto or abs(det) < 0.3 * np.hypot(*dopo) or (
+            len(q) > 20 and np.median(np.abs(q @ nor)) > np.median(np.abs(q @ [-corto[1], corto[0]])) + 0.003
+        ):  # fmt: skip
+            i += 1
+            continue
+        c = c.copy()
+        c[k] = y - dopo * (((y - b) @ nor) / det)
+        c = np.delete(c, i, 0)
+        i = 0
     return c
 
 

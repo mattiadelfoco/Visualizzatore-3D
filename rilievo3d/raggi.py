@@ -520,11 +520,8 @@ def rifinisci_tutti(e, elementi: list[Elemento], processi: int | None = None, av
     return [_accosta(x, e.rilievo) for x in nuovi]
 
 
-def _accosta(x: Elemento, r: Rilievo) -> Elemento:
-    """Vasche e piatti doccia in un angolo toccano il muro: quel capo non si vede, ma il muro è misurato molto bene."""
-    piatto = x.modello == "piatto_doccia"
-    if not (piatto or x.modello.startswith("vasca")) or x.parete is None:
-        return x
+def _capi(x: Elemento, r: Rilievo, agio: float) -> dict:
+    """Muri a fianco dell'elemento, misurati dalla sua mezzeria: a sinistra (-1) e a destra (1), se distano meno di agio."""
     d, n, base = x.base
     capi = {}
     for w in r.pareti:
@@ -536,14 +533,24 @@ def _accosta(x: Elemento, r: Rilievo) -> Elemento:
             continue
         s = -np.sign(nw @ d)
         muro = float((np.array(w.a) - base - n * x.p / 2) @ nw / (d @ nw))
-        if abs(muro - s * x.l / 2) < (0.05 if piatto else 0.035):
+        if (muro - s * x.l / 2) * s < agio and muro * s > 0.05:
             capi[s] = muro
+    return capi
+
+
+def _accosta(x: Elemento, r: Rilievo) -> Elemento:
+    """Vasche e piatti doccia in un angolo toccano il muro: quel capo non si vede, ma il muro è misurato molto bene."""
+    piatto = x.modello == "piatto_doccia"
+    if not (piatto or x.modello.startswith("vasca")) or x.parete is None:
+        return _dentro_i_muri(x, r)
+    d, _, base = x.base
+    capi = _capi(x, r, 0.05 if piatto else 0.035)
     if not capi:
         return x
     lo, hi = capi.get(-1.0, -x.l / 2), capi.get(1.0, x.l / 2)
     l, nominali = hi - lo, [k for k in x.nominali if k != "l"]
     for serie in catalogo.modello(x.modello).serie_l:
-        if piatto and len(capi) == 1 and -0.004 < l - serie < 0.021:  # contro un muro storto resta una fuga: vale il bordo che si vede
+        if len(capi) == 1 and -0.004 < l - serie < 0.021:  # contro un muro storto resta una fuga: vale il bordo che si vede
             lo, hi = (lo, lo + serie) if 1.0 in capi else (hi - serie, hi)
             l = serie
             nominali.append("l")
@@ -555,3 +562,29 @@ def _accosta(x: Elemento, r: Rilievo) -> Elemento:
             break
     c = base + d * (lo + hi) / 2
     return replace(x, l=float(l), x=float(c[0]), y=float(c[1]), nominali=nominali)
+
+
+# Elettrodomestici da incasso o in serie: la larghezza è di norma, e il fianco contro il muro non si vede.
+DI_NORMA = ("lavatrice", "asciugatrice", "lavastoviglie")
+
+
+def _dentro_i_muri(x: Elemento, r: Rilievo) -> Elemento:
+    """Il fianco nascosto contro un muro d'angolo non può finire dentro il muro."""
+    if x.parete is None or x.modello in SALTA or x.modello.startswith(("porta", "finestra", "vetromattone", "trave")):
+        return x
+    d, _, base = x.base
+    capi = _capi(x, r, 0.07)
+    lo, hi, nominali = -x.l / 2, x.l / 2, list(x.nominali)
+    if len(capi) == 1 and x.modello.startswith(DI_NORMA):
+        serie = min(catalogo.modello(x.modello).serie_l or (0.60,), key=lambda v: abs(v - x.l))
+        if 0.004 < abs(serie - x.l) < 0.12:
+            lo, hi = (lo, lo + serie) if 1.0 in capi else (hi - serie, hi)
+            nominali = [*(k for k in nominali if k != "l"), "l"]
+    if lo < capi.get(-1.0, -9.0) - 0.003:
+        lo = capi[-1.0]
+    if hi > capi.get(1.0, 9.0) + 0.003:
+        hi = capi[1.0]
+    if hi - lo < 0.05 or (lo == -x.l / 2 and hi == x.l / 2):
+        return x
+    c = base + d * (lo + hi) / 2
+    return replace(x, l=float(hi - lo), x=float(c[0]), y=float(c[1]), nominali=nominali)

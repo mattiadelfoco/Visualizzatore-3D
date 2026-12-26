@@ -114,6 +114,81 @@ def _correla(src, dst, passo=0.06, quante=3):
     return fuori
 
 
+RAGGIO_PERNO = 0.12  # quanto il centro del sensore può distare dall'asse di rotazione della testa
+
+
+def _attorno_al_perno(prime: list[Scansione], rotazioni: list[float]):
+    """Posa di tutte le riprese insieme, sapendo che la testa gira su un treppiede fermo.
+
+    Le origini sono c + R(angolo)·d con lo stesso scostamento d per tutte: restano due sole incognite, che si cercano
+    dappertutto. Quando le riprese combaciano le pareti si sovrappongono in linee sottili (entropia minima); prese a
+    due a due, invece, una ripresa può scivolare lungo un muro o agganciarsi all'anta di una porta.
+    """
+    muri, angoli, basi = [], [], None
+    for s, rot in zip(prime, rotazioni):
+        q, _ = riduci(s.punti, 0.025)
+        n, plan = normali(q)
+        ok = (np.abs(n[:, 2]) < 0.25) & (plan < 0.08)
+        if ok.sum() < 500:
+            return None
+        dom = direzione_dominante(n[ok])
+        basi = dom if basi is None else basi
+        a = (basi - dom + 45) % 90 - 45
+        if abs(a) > STESSO_ANGOLO:
+            return None
+        angoli.append(a)
+        muri.append((q[ok] - s.origine)[:, :2] @ rot_z(a)[:2, :2].T)
+    giri = np.radians(np.array(rotazioni, float) - rotazioni[0] + np.array(angoli))
+    lo = np.min([m.min(0) for m in muri], 0) - 2 * RAGGIO_PERNO - 0.1
+    lato = int(np.ceil((np.max([m.max(0) for m in muri], 0) - lo).max() + 2 * RAGGIO_PERNO + 0.1) / 0.02) + 2
+
+    def origini(d):
+        return np.stack([np.cos(giri) * d[0] - np.sin(giri) * d[1], np.sin(giri) * d[0] + np.cos(giri) * d[1]], 1)
+
+    def disordine(d):
+        q = np.vstack([m + o for m, o in zip(muri, origini(d))])
+        k = ((q - lo) / 0.02).astype(int)
+        h = np.bincount(k[:, 1] * lato + k[:, 0]).astype(float)
+        h = h[h > 0] / len(q)
+        return float(-(h * np.log(h)).sum())
+
+    assi = np.arange(-RAGGIO_PERNO, RAGGIO_PERNO + 1e-9, 0.02)
+    meglio = min(((x, y) for x in assi for y in assi if np.hypot(x, y) <= RAGGIO_PERNO + 0.01), key=disordine)
+    for passo in (0.01, 0.005, 0.0025):
+        meglio = min(((meglio[0] + i * passo, meglio[1] + j * passo) for i in (-1, 0, 1) for j in (-1, 0, 1)), key=disordine)
+    o = origini(meglio)
+    pose = []
+    for s, a, t in zip(prime, angoli, o - o[0]):
+        giro = rot_z(a)
+        pose.append(mat4(giro, prime[0].origine + [t[0], t[1], 0] - giro @ s.origine))
+    return pose
+
+
+def _ferme_sul_perno(prime, rotazioni):
+    """Riprese unite con il vincolo del treppiede; None se i punti lo smentiscono (treppiede mosso davvero)."""
+    pose = _attorno_al_perno(prime, rotazioni)
+    if pose is None:
+        return None
+    fatte, note = [prime[0].trasformata(pose[0])], []
+    for s, posa in zip(prime[1:], pose[1:]):
+        dst, _ = riduci(np.vstack([f.punti for f in fatte]), 0.05)
+        n_dst, plan = normali(dst)
+        dst, n_dst = dst[plan < 0.08], n_dst[plan < 0.08]
+        src, _ = riduci(s.punti, 0.05)
+        _, plan = normali(src)
+        src = src[plan < 0.08]
+        if len(src) > 25_000:
+            src = src[np.random.default_rng(0).choice(len(src), 25_000, replace=False)]
+        m, sovr, scarto = _icp(src, dst, n_dst, posa, soglie=(0.06, 0.04))
+        mossa = (m[:3, :3] @ s.origine + m[:3, 3] - posa[:3, :3] @ s.origine - posa[:3, 3])[:2]
+        if np.hypot(*mossa) > 0.004:  # poche pareti in comune: inclinazione e quota dai punti, posizione dal perno
+            m[:2, 3] -= mossa
+        fatte.append(s.trasformata(m))
+        note.append({"scansione": s.nome, "sovrapposizione": round(sovr, 3), "scarto_mm": round(scarto * 1000, 1),
+                     "contraddizione": round(contraddizione(fatte), 3), "spostata": False, "ambigua": False})  # fmt: skip
+    return None if max(n["contraddizione"] for n in note) > CONTRADDETTI else (fatte, note)
+
+
 def unisci(scansioni: list[Scansione], modo: str = "allineate", rotazioni: list[float | None] | None = None):
     """Porta tutte le riprese nel sistema della prima, già messa a piombo.
 
@@ -133,6 +208,10 @@ def unisci(scansioni: list[Scansione], modo: str = "allineate", rotazioni: list[
         if rot is not None:
             m = mat4(rot_z(rot)) @ m
         prime.append(s.trasformata(m))
+    if len(prime) >= 3 and all(r is not None for r in rotazioni) and all(s.origine is not None for s in prime):
+        insieme = _ferme_sul_perno(prime, rotazioni)
+        if insieme:
+            return _a_piombo(insieme[0]), insieme[1]
     fatte = [prime[0]]
     for s, rot in zip(prime[1:], rotazioni[1:]):
         dst, _ = riduci(np.vstack([f.punti for f in fatte]), 0.05)
@@ -191,6 +270,9 @@ def unisci(scansioni: list[Scansione], modo: str = "allineate", rotazioni: list[
             }
         )
         fatte.append(s.trasformata(m))
-    tutti = Scansione("tutte", np.vstack([s.punti for s in fatte]), fatte[0].origine)
-    m, _, _ = livella(tutti)
-    return [s.trasformata(m) for s in fatte], note
+    return _a_piombo(fatte), note
+
+
+def _a_piombo(fatte):
+    m, _, _ = livella(Scansione("tutte", np.vstack([s.punti for s in fatte]), fatte[0].origine))
+    return [s.trasformata(m) for s in fatte]

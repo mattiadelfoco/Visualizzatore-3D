@@ -370,9 +370,33 @@ def _denso(v, passo=0.005, quota=0.10, salto=2, tutto=False):
 
 def _sospeso(ctx: Contesto, rif, u, l, p) -> bool:
     """Un sanitario a terra ha punti fino al pavimento; sotto uno sospeso c'è il vuoto."""
+    return _base(ctx, rif, u, l, p) < 0.014
+
+
+def _base(ctx: Contesto, rif, u, l, p) -> float:
+    """Punti a filo del pavimento, in rapporto a quelli del corpo."""
     q = rif.locali(ctx.liberi)
     q = q[(np.abs(q[:, 0] - u) < l * 0.45) & (q[:, 1] > p * 0.30) & (q[:, 1] < p), 2]
-    return np.count_nonzero((q > 0.02) & (q < 0.08)) < 0.014 * np.count_nonzero((q > 0.08) & (q < 0.60))
+    return np.count_nonzero((q > 0.02) & (q < 0.08)) / max(1, np.count_nonzero((q > 0.08) & (q < 0.60)))
+
+
+def _stessa_serie(ctx: Contesto, fuori: list[Elemento]):
+    """WC e bidet sono della stessa serie: se di uno il piede non si vede, perché coperto, vale quello dell'altro."""
+    vasi = [x for x in fuori if x.modello.startswith(("wc", "bidet")) and x.parete is not None]
+    a_terra = {}
+    for x in vasi:
+        w = ctx.r.parete(x.parete)
+        rif = ctx.di_parete(w)
+        u = float((np.array([x.x, x.y]) - w.a) @ w.direzione)
+        a_terra[x.codice] = x.modello.endswith("monoblocco") or _base(ctx, rif, u, x.l, x.p) > 0.03
+        if ctx.vis is not None:
+            gx, gy, gz = np.meshgrid(np.linspace(-0.25, 0.25, 7) * x.l + u, np.linspace(0.35, 0.8, 8) * x.p, [0.03, 0.05])
+            vuoto = float((ctx.vis.stato(rif.mondo(np.c_[gx.ravel(), gy.ravel(), gz.ravel()]), agio=0.03) == SMENTITO).mean())
+        else:
+            vuoto = 1.0
+        if x.modello.endswith("_sospeso") and vuoto < 0.45 and any(y is not x and a_terra.get(y.codice, y.modello.endswith("_terra")) for y in vasi):
+            x.modello, x.z0 = x.modello.replace("_sospeso", "_terra"), 0.0
+            x.nome, x.stimate = catalogo.modello(x.modello).nome, [k for k in x.stimate if k != "z0"]
 
 
 def _appoggi(ctx: Contesto, o: Oggetto):
@@ -396,6 +420,24 @@ def _sanitario(ctx: Contesto, o: Oggetto) -> tuple[Riferimento, Prova] | None:
         if 0.27 < l < 0.56 and 0.40 < p < 0.82:
             x = _vaso(ctx, rif, u, l, p, o.z1)
             if x is not None:
+                prove.append((rif, x))
+    return min(prove, key=lambda y: y[1].voto) if prove else None
+
+
+def _vaso_a_pezzi(ctx: Contesto, o: Oggetto) -> tuple[Riferimento, Prova] | None:
+    """Un vaso visto solo in cima, perché coperto da un mobile o da una lavatrice, resta un frammento staccato dal muro."""
+    if not (0.33 < o.z1 < 0.50 and max(o.larghezza, o.profondita) < 0.62 and min(o.larghezza, o.profondita) > 0.12):
+        return None
+    prove = []
+    c, a = np.array(o.centro), np.radians(o.rotazione)
+    for w in ctx.r.pareti:
+        t, y = (c - w.a) @ w.direzione, (c - w.a) @ w.normale_interna
+        lungo = abs(np.array([np.cos(a), np.sin(a)]) @ w.direzione) > 0.7
+        l, p = (o.larghezza, o.profondita) if lungo else (o.profondita, o.larghezza)
+        if 0.10 < t < w.lunghezza - 0.10 and 0.42 < y + p / 2 < 0.78 and 0.26 < l < 0.56:
+            rif = ctx.di_parete(w)
+            x = _vaso(ctx, rif, float(t), float(l), float(y + p / 2), o.z1)
+            if x is not None and x.voto < 1.3:
                 prove.append((rif, x))
     return min(prove, key=lambda y: y[1].voto) if prove else None
 
@@ -434,7 +476,8 @@ def _vaso(ctx: Contesto, rif, u, l, p, z1) -> Prova | None:
         cima = float(np.percentile(alto[:, 2], 98.5))
         piatto = alto[alto[:, 2] > cima - 0.03]
         # La cassetta ha un piano sopra, profondo almeno una decina di centimetri; il coperchio alzato no.
-        if spesso > 0.10 and p > 0.56 and len(piatto) > 25 and np.ptp(np.percentile(piatto[:, 1], [5, 95])) > 0.07:
+        ripiano = p > 0.56 and len(piatto) > 25 and np.ptp(np.percentile(piatto[:, 1], [5, 95])) > 0.07
+        if spesso > 0.10 and (ripiano or p > 0.62):  # e nessun vaso senza cassetta sporge più di 62 cm
             seduta = min((0.38, 0.40, 0.42, 0.44, 0.46), key=lambda s: abs(s - (z + (0.015 if aperto else 0.0))))
             y = Prova("wc_monoblocco", u, l, p, 0.0, cima, {"seduta": seduta, "cassetta": float(np.clip(np.percentile(alto[alto[:, 2] > cima - 0.012, 1], 90), 0.11, 0.24)), "coperchio": "alzato" if aperto else "chiuso"})
             return _combacia(ctx, rif, q, y, ("p", "z1"), giri=3, incerto=0.008)
@@ -444,6 +487,19 @@ def _vaso(ctx: Contesto, rif, u, l, p, z1) -> Prova | None:
         return Prova("wc_sospeso" if su else "wc_terra", u, l, min(p, 0.72), z0, z + 0.020, {"coperchio": "alzato"}, voto)
     tipo = "bidet" if aperto else "wc"
     return _combacia(ctx, rif, q, Prova(f"{tipo}_{'sospeso' if su else 'terra'}", u, l, min(p, 0.62 if aperto else 0.72), z0, z, {}), ("u", "l", "p"), giri=3, incerto=0.006)
+
+
+def _cima_larga(q, u, l, p, passo=0.015, largo=0.20) -> float | None:
+    """Quota più alta a cui l'oggetto è ancora largo: rubinetti e flaconi, che sono stretti, non contano."""
+    q = q[(np.abs(q[:, 0] - u) < l * 0.5) & (q[:, 1] > 0.06) & (q[:, 1] < p + 0.03) & (q[:, 2] > 0.6)]
+    if len(q) < 60:
+        return None
+    k = ((q[:, 2] - 0.6) / passo).astype(int)
+    for i in range(k.max(), -1, -1):
+        x = q[k == i, 0]
+        if len(x) >= 12 and np.ptp(np.percentile(x, [10, 90])) > largo and len(np.unique((x / 0.03).astype(int))) >= 5:
+            return 0.6 + (i + 1) * passo
+    return None
 
 
 def _lavabo(ctx: Contesto, o: Oggetto) -> Prova | None:
@@ -477,10 +533,15 @@ def _lavabo(ctx: Contesto, o: Oggetto) -> Prova | None:
     ef = _denso(q[(q[:, 1] > p - 0.05) & (q[:, 2] < 0.76), 0], quota=0.3)
     uf, lf = ((ef[0] + ef[1]) / 2, ef[1] - ef[0]) if ef is not None and ef[1] - ef[0] > 0.8 * l else (u, l)
     prove = []
+    cima = _cima_larga(q, u, l, p)
     for z in quote:
+        # Una ciotola d'appoggio sporge larga sopra il piano; sopra un catino incassato c'è solo il rubinetto.
+        ciotola = cima is None or 0.06 < cima - z < 0.24
+        incassato = cima is None or cima - z < 0.06
         if z0 is not None and z - z0 > 0.18 and l > 0.44:
-            prove.append(Prova("mobile_lavabo", uf, lf, p, z0, z, {}))
-            if l > 0.55:
+            if incassato:
+                prove.append(Prova("mobile_lavabo", uf, lf, p, z0, z, {}))
+            if l > 0.55 and ciotola:
                 prove += [Prova("mobile_ciotola", uf, lf, p, z0, z, {"ciotola": c}) for c in (0.13, 0.15)]
         if l < 0.82:
             prove.append(Prova("lavabo_sospeso", u, l, p, 0.38 if o.z0 > 0.05 or z0 is None else 0.0, z, {}))
@@ -584,7 +645,7 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
     docce = []
     for o in grandi:
         a, b = max(o.larghezza, o.profondita), min(o.larghezza, o.profondita)
-        vasca = 1.15 < a < 2.0 and 0.6 < b < 1.0 and 0.40 < o.altezza < 0.72 and o.z0 < 0.1 and (dove == "bagno" or o.nome == "Vasca")
+        vasca = 1.15 < a < 2.0 and 0.6 < b < 1.0 and 0.40 < o.z1 < 0.72 and o.z0 < 0.17 and (dove == "bagno" or o.nome == "Vasca")
         piatto = dove == "bagno" and o.z0 < 0.03 and o.z1 < 0.14 and 0.62 < b and a < 2.1
         if not (vasca or piatto) or gia_fatto(o):
             continue
@@ -620,7 +681,14 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
     for rif, x, el in docce:
         _doccia(ctx, rif, x, oggetti, presi, metti)
 
-    # 3. Sanitari, lavabi, elettrodomestici, riscaldamento.
+    # 3. Sanitari, lavabi, elettrodomestici, riscaldamento. Prima i vasi visti a pezzi, che altrimenti resterebbero ingombri.
+    if dove == "bagno":
+        for o in grandi:
+            if o.codice in presi or gia_fatto(o) or (o.parete is not None and min(o.larghezza, o.profondita) > 0.27):
+                continue
+            y = _vaso_a_pezzi(ctx, o)
+            if y is not None:
+                metti(y[0], _adatta(ctx, *y), o, serie=False, stimate=["z0"] if y[1].z0 > 0.02 else [])
     for o in grandi:
         if o.codice in presi or gia_fatto(o):
             continue
@@ -700,6 +768,7 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
             x = solo[0]
             x.modello = x.modello.replace("bidet", "wc")
             x.nome, x.z1 = catalogo.modello(x.modello).nome, round(x.z1 + 0.018, 4)
+        _stessa_serie(ctx, fuori)
         _placche(ctx, fuori)
     return fuori
 
