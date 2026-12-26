@@ -80,13 +80,34 @@ Il progetto si salva da solo a ogni modifica: lo ritrovi nella pagina iniziale.
 
 Crea un progetto e premi «Prova senza scanner». Uno scanner simulato trasmette le riprese di un bagno virtuale nello stesso formato dell'L2, e tutti i passaggi sono gli stessi.
 
-<!--PRECISIONE-->
+## Precisione
+
+Collaudo su 100 bagni **simulati**, tutti diversi e mai usati durante lo sviluppo, con uno scanner simulato simile all'Unitree L2: 10 mm di rumore sul singolo punto ed errore fisso di distanza fino a 1 cm (valori scelti da noi, non dati del costruttore), più specchi, vetri e muri fuori squadro. I dati di ogni misura sono in [`esempi/collaudo_100_bagni.csv`](esempi/collaudo_100_bagni.csv).
+
+| Misura | Errore tipico | 95 volte su 100 entro | Massimo |
+|---|---|---|---|
+| Lunghezza delle pareti (480) | 0,3 mm | 1,7 mm | 10,4 mm |
+| Altezza della stanza (100) | 0,2 mm | 0,8 mm | 1,3 mm |
+| Porte, finestre, specchi (864) | 0,3 mm | 2,5 mm | 10,5 mm |
+| Sanitari, docce, vasche, termoarredi, travi (1981) | 0,8 mm | 6,1 mm | 127 mm |
+| Misure segnate come incerte: aperture (52) | 0,3 mm | 52 mm | 105 mm |
+| Misure segnate come incerte: oggetti (123) | 7 mm | 26 mm | 38 mm |
+
+Sono stati trovati 714 elementi su 714, tutti con il tipo giusto dove il tipo è controllato (lavabi, WC, bidet).
+
+- L'errore di 127 mm era la larghezza di un termoarredo vicino a un angolo. È stato corretto **dopo** il collaudo e riprovato su quel bagno e su altri 15, non sui 100.
+- Vasche e piatti doccia contro un muro storto possono uscire 2-3 cm più lunghi, perché il lato contro il muro non si vede. Dopo il collaudo il programma segna queste larghezze come incerte.
+- La quota inferiore dei sanitari sospesi può sbagliare di 2-4 cm: è sempre segnata come incerta.
+
+**Sono risultati di simulazione.** Il programma non è ancora stato provato con un L2 vero in una stanza vera, dove gli errori possono essere più grandi. Verifica sempre con il metro laser le misure M1, M2… indicate in pianta prima di ordinare o tagliare qualcosa.
+
 
 ## Se qualcosa non va
 
 | Problema | Che cosa fare |
 |---|---|
 | «In attesa dei dati» | controlla alimentazione, cavo, indirizzo `192.168.1.2` e che Unilidar 2 sia chiuso; se serve, consenti Python nel firewall di Windows |
+| Una ripresa «si sovrappone poco» | è un invito a controllare, compare anche in rilievi corretti: confronta M1 e M2 con il metro laser |
 | Una ripresa «non combacia» | il treppiede si è mosso: rifai quella ripresa, il programma sostituisce la precedente |
 | Un oggetto è riconosciuto male | cliccalo e usa «Sostituisci con un altro modello» |
 | Il DWG non si crea su Mac o Linux | installa .NET 8 oppure usa il DXF |

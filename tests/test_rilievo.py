@@ -257,3 +257,17 @@ def test_numero_di_catini_scelto_e_non_imposto():
     m = catalogo.modello("mobile_lavabo")
     quanti = [len(catalogo.geometria("mobile_lavabo", 1.2, 0.5, 0.32, 0.86, {"vasche": v}, 0.4)) for v in ("una", "due")]
     assert "vasche" in m.opzioni and quanti[0] < quanti[1]
+
+
+def test_scaldasalviette_vicino_all_angolo_si_ferma_ai_montanti():
+    from rilievo3d.raggi import _montanti
+
+    rng = np.random.default_rng(0)
+    x = Elemento("E1", "termoarredo", "Termoarredo", 0.62, 0.1, 0.4, 2.0, 0.0, 0.0, 0.0)
+    a, z = rng.uniform(-0.41, 0.41, 20000), rng.uniform(0.4, 2.0, 20000)
+    lato = np.minimum(np.abs(a + 0.31), np.abs(a - 0.19)) < 0.016  # veri montanti a -0.31 e +0.19, non al muro a +0.31
+    tubo = (a > -0.31) & (a < 0.19) & (z % 0.06 < 0.024)
+    voto = np.where(lato | tubo, 2.0, -2.0) + rng.normal(0, 1.0, len(a))
+    capi = _montanti(x, a, z, voto)
+    assert abs(capi[0] + 0.31) < 0.025 and abs(capi[1] - 0.19) < 0.025
+    assert _montanti(x, a, z, np.full(len(a), -2.0)) is None

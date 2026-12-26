@@ -341,7 +341,22 @@ def _tratto(voti):
     return int(np.argmin(s[: fine + 1])), fine
 
 
-def _tubi(x: Elemento, raggi: Raggi) -> Elemento:
+def _montanti(x: Elemento, a, z, voto, passo=0.005) -> tuple[float, float] | None:
+    """Fianchi di uno scaldasalviette: i due montanti fermano tutti i raggi, fuori nessuno."""
+    alti = (z > x.z0 + 0.08) & (z < x.z1 - 0.08)
+    lo = -x.l / 2 - 0.10
+    n = int((x.l + 0.20) / passo)
+    j = ((a[alti] - lo) / passo).astype(int)
+    ok = (j >= 0) & (j < n)
+    peso = np.convolve(np.bincount(j[ok], minlength=n), np.ones(3), "same")
+    media = np.convolve(np.bincount(j[ok], voto[alti][ok], n), np.ones(3), "same") / np.maximum(peso, 30)
+    pieni = np.flatnonzero(media > 1.2)
+    if len(pieni) < 6:
+        return None
+    return lo + pieni[0] * passo, lo + (pieni[-1] + 1) * passo
+
+
+def _tubi(x: Elemento, raggi: Raggi, ancora=True) -> Elemento:
     """Scaldasalviette: fra un tubo e l'altro i raggi arrivano al muro, sui tubi no. Si contano e si misurano così.
 
     I tubi si ripetono uguali: cercarli per tentativi rischia di scambiarne uno con il vicino.
@@ -359,6 +374,12 @@ def _tubi(x: Elemento, raggi: Raggi) -> Elemento:
     # Quanto è più probabile che il raggio si sia fermato lì piuttosto che sul muro dietro.
     voto = np.clip(((q.r - q.sfondo) ** 2 - (q.r - t) ** 2) / (2 * q.sigma**2), -2.5, 2.5)
     a, z, voto = a[ok], z[ok], voto[ok]
+    capi = _montanti(x, a, z, voto)
+    if ancora and capi and capi[1] - capi[0] > 0.28 and max(abs(capi[0] + x.l / 2), abs(capi[1] - x.l / 2)) > 0.03:
+        # Un fianco era finito altrove (di solito contro il muro d'angolo): si riparte da quelli veri.
+        d, _, base = x.base
+        c = base + d * (capi[0] + capi[1]) / 2
+        return _tubi(replace(x, l=float(capi[1] - capi[0]), x=float(c[0]), y=float(c[1])), raggi, False)
     lo = max(x.z0 - 0.20, 0.0)
     n = int((x.z1 + 0.20 - lo) / passo)
     dentro = np.abs(np.abs(a) - (x.l / 2 - 0.016)) < 0.013
@@ -583,8 +604,10 @@ def _accosta(x: Elemento, r: Rilievo) -> Elemento:
             l = serie
             nominali.append("l")
             break
+    # Un capo nascosto e una misura che non è di serie: può esserci una fuga verso il muro, quindi va verificata.
+    stimate = [k for k in x.stimate if k != "l"] + (["l"] if len(capi) == 1 and "l" not in nominali else [])
     c = base + d * (lo + hi) / 2
-    return replace(x, l=float(l), x=float(c[0]), y=float(c[1]), nominali=nominali)
+    return replace(x, l=float(l), x=float(c[0]), y=float(c[1]), nominali=nominali, stimate=stimate)
 
 
 # Elettrodomestici da incasso o in serie: la larghezza è di norma, e il fianco contro il muro non si vede.
