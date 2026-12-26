@@ -86,7 +86,7 @@ In *Impostazioni, Azienda e foglio* si carica una volta il PDF vuoto del bollett
 
 ## Email ai clienti
 
-In *Impostazioni, Email* si collega la casella della ditta (server, indirizzo e password; molti fornitori chiedono una "password per le app"). I messaggi partono da quella casella. Se un'email non parte, il bollettino lo dice e si può rimandare.
+In *Impostazioni, Email ai clienti* si collega la casella della ditta (server, indirizzo e password; molti fornitori chiedono una "password per le app"). I messaggi partono da quella casella. Se un'email non parte, il bollettino lo dice e si può rimandare.
 
 ## Lettura automatica di foto e PDF
 
@@ -96,7 +96,7 @@ Il modello predefinito richiede che Anthropic conservi i dati per 30 giorni.
 
 ## Copie di sicurezza e conservazione
 
-Tutto sta in una cartella del PC, `dati`, che si apre dal menu dell'icona. Il programma ne salva ogni giorno una copia del database e tiene le ultime 30, ma sullo stesso disco: se il PC si rompe non bastano. In *Impostazioni, Copia di sicurezza* scegli una seconda cartella su una chiavetta, un disco di rete o OneDrive. Ogni ora ci finisce tutto, foto comprese.
+Tutto sta in una cartella del PC, `dati`, che si apre dal menu dell'icona. Il programma ne salva ogni giorno una copia del database e tiene le ultime 30, ma sullo stesso disco: se il PC si rompe non bastano. In *Impostazioni, Archivio e copie* scegli una seconda cartella su una chiavetta, un disco di rete o OneDrive. Ogni ora ci finisce tutto, foto comprese.
 
 Per passare a un altro PC, o ripartire dopo un guasto:
 
@@ -110,7 +110,7 @@ I documenti sull'orario di lavoro vanno conservati almeno 5 anni (art. 73 OLL 1)
 
 Il programma contiene dati personali, anche delicati (malattie, infortuni). Informa i dipendenti di che cosa viene registrato e perché. Foto e PDF passano da un servizio estero: indicalo nell'informativa (nLPD).
 
-La posizione si prende solo quando un tecnico apre un bollettino nuovo o ne fotografa uno, e solo se sul telefono dà il permesso. Il programma non segue gli spostamenti. Le coordinate vanno al servizio cartografico federale (geo.admin.ch) per trovare la via. Dillo ai dipendenti prima di cominciare: i sistemi che sorvegliano il comportamento dei lavoratori non sono ammessi (art. 26 OLL 3). Si spegne in *Impostazioni, Bollettini*.
+La posizione si prende solo quando un tecnico apre un bollettino nuovo o ne fotografa uno, e solo se sul telefono dà il permesso. Il programma non segue gli spostamenti. Le coordinate vanno al servizio cartografico federale (geo.admin.ch) per trovare la via. Dillo ai dipendenti prima di cominciare: i sistemi che sorvegliano il comportamento dei lavoratori non sono ammessi (art. 26 OLL 3). Si spegne in *Impostazioni, Bollettini e posizione*.
 
 ## Per chi sviluppa
 

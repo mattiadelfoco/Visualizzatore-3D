@@ -103,6 +103,7 @@ export function DettaglioBollettino({ id }: { id: number }) {
   // Se la data non si è letta si propone il giorno in cui è stata fatta la foto, da controllare.
   const l = b.lettura, scatto = completa && !b.data ? originali[0]?.scattata?.slice(0, 10) : undefined, base = scatto && scatto <= s.oggi ? { ...b, data: scatto } : b;
   const da: DatiBollettino = completa && !b.voci.length && (l?.minutiSenzaNome || l?.operaio) ? { ...base, voci: [{ utente_id: l.operaio ?? b.creato_da, tipo: 'lavoro', inizio: null, fine: null, pausa_min: 0, minuti: l.minutiSenzaNome ?? 0 }] } : base;
+  const spenta = !l && !s.letturaAttiva;
   let corpo;
   if (b.stato === 'in_lettura') corpo = <div className="foglio pila" role="status"><h2>Sto leggendo il bollettino</h2><p>Di solito bastano pochi secondi. Puoi già caricarne un altro: questo va avanti da solo.</p></div>;
   else if (scrive) corpo = (
@@ -133,7 +134,7 @@ export function DettaglioBollettino({ id }: { id: number }) {
       </Testata>
       {b.stato === 'registrato' && b.origine === 'foto' && !modifica && <p className="nota blu" style={{ marginBottom: '1.25rem' }}><b>{ore(b.minuti)}</b> {b.operai.length > 1 ? `per ${b.operai.length} persone sono` : 'sono'} nel mensile di {nomeMese(meseDi(b.data!))}.</p>}
       {gravi.length > 0 && b.stato !== 'annullato' && !scrive && <div className="nota" style={{ marginBottom: '1.25rem' }}><ul style={{ margin: 0 }}>{gravi.map((x) => <li key={x.testo}>{x.testo}</li>)}</ul></div>}
-      {completa && <div className="nota" style={{ marginBottom: '1.25rem' }}><b>{l?.errore ?? 'Mancano dei dati sicuri: controlla e registra.'}</b>{l?.errore && <span style={{ display: 'block' }}>Intanto puoi compilarlo tu guardando il foglio.</span>}{(l?.avvisi.length ?? 0) > 0 && <ul>{l!.avvisi.map((a) => <li key={a}>{a}</li>)}</ul>}</div>}
+      {completa && <div className="nota" style={{ marginBottom: '1.25rem' }}><b>{l?.errore ?? (spenta ? 'La lettura automatica è spenta: compila il bollettino guardando il foglio.' : 'Mancano dei dati sicuri: controlla e registra.')}</b>{spenta && s.titolare && <Link a="/impostazioni?scheda=lettura">Accendi la lettura automatica</Link>}{l?.errore && <span style={{ display: 'block' }}>Intanto puoi compilarlo tu guardando il foglio.</span>}{(l?.avvisi.length ?? 0) > 0 && <ul>{l!.avvisi.map((a) => <li key={a}>{a}</li>)}</ul>}</div>}
       <div className="due con-foto">
         <div className="pila larga">{scrive && !matchMedia('(min-width: 62rem)').matches && originale}{corpo}{b.stato !== 'in_lettura' && <Momenti b={b} />}</div>
         <aside className="pila larga" aria-label="Informazioni sul bollettino">
