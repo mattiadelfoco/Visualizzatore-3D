@@ -68,42 +68,51 @@ async function scansione() {
   if (P.lavoro.attivo) return attesa();
   const file = el("input", { type: "file", multiple: true, accept: info.formati.join(","), hidden: true, onchange: prova(async () => {
     if (!file.files.length) return; const f = new FormData(); for (const x of file.files) f.append("file", x); avviso("Leggo i file…"); await chiedi(api("/scansioni"), "POST", f); await vai(`progetto/${P.id}/scansione`); }) });
-  const riquadro = el("div", { class: "scheda" }), senza = P.scansioni.some((s) => s.rotazione === null);
+  const riquadro = el("div", { class: "scheda" }), senza = P.scansioni.some((s) => s.rotazione === null), pronte = senza || new Set(P.scansioni.map((s) => s.rotazione)).size >= 4;
+  const crea = el("div", { class: "fila spazio" }, el("button", { class: pronte ? "primo" : "", onclick: occupato(creaRilievo) }, pronte ? "Crea il rilievo" : "Crea il rilievo con le riprese già fatte"), el("span", { class: "tenue" }, "Richiede uno o due minuti."));
   riempi(pagina, el("div", { class: "foglio" },
     el("h1", {}, "Scansione della stanza"), P.lavoro.errore ? el("p", { class: "nota errore" }, P.lavoro.errore) : null,
     riquadro,
-    el("div", { class: "due spazio" },
+    pronte ? crea : null,
+    el("details", { class: "spazio", open: senza }, el("summary", {}, "File e riprese"), el("div", { class: "due spazio" },
       el("div", { class: "scheda" }, el("h2", {}, "Ho già un file di scansione"), el("p", { class: "tenue piccolo" }, `Da qualsiasi scanner 3D: ${info.formati.map((x) => x.slice(1).toUpperCase()).join(", ")}.`), el("button", { onclick: () => file.click() }, "Scegli i file"), file),
       el("div", { class: "scheda" }, el("h2", {}, "Riprese di questo progetto"),
         P.scansioni.length ? el("ul", { class: "elenco" }, P.scansioni.map((s) => el("li", {}, el("span", {}, s.nome), el("span", { class: "tenue piccolo" }, `${(s.punti / 1e6).toFixed(1).replace(".", ",")} milioni di punti`), el("button", { class: "fine testo rischio", onclick: occupato(async () => { await chiedi(api(`/scansioni/${s.file}`), "DELETE"); await vai(location.hash.slice(1)); }) }, "Togli")))) : el("p", { class: "tenue" }, "Nessuna."),
-        senza && P.scansioni.length > 1 ? el("label", { class: "piccolo" }, el("input", { type: "checkbox", checked: P.unione === "automatica", onchange: (e) => prova(chiedi)(api(), "PATCH", { unione: e.target.checked ? "automatica" : "allineate" }) }), " I file non sono allineati fra loro: uniscili tu") : null)),
-    el("div", { class: "fila spazio" }, el("button", { class: "primo", disabled: !P.scansioni.length, onclick: occupato(async () => { await chiedi(api("/elabora"), "POST", {}); P = await chiedi(api()); await attesa(); }) }, "Crea il rilievo"), el("span", { class: "tenue" }, P.scansioni.length ? "Richiede uno o due minuti." : "Servono prima le riprese."))));
+        senza && P.scansioni.length > 1 ? el("label", { class: "piccolo" }, el("input", { type: "checkbox", checked: P.unione === "automatica", onchange: (e) => prova(chiedi)(api(), "PATCH", { unione: e.target.checked ? "automatica" : "allineate" }) }), " I file non sono allineati fra loro: uniscili tu") : null)), P.scansioni.length && !pronte ? crea : null)));
   let prima = ""; const aggiorna = prova(async () => {
     const s = await chiedi("/api/scanner"), chiave = JSON.stringify([s.avviato, s.collegato, s.messaggio, s.ripresa.attiva, s.ripresa.errore, P.scansioni.length]);
-    if (prima && JSON.parse(prima)[3] && !s.ripresa.attiva) { P = await chiedi(api()); prima = ""; if (!s.ripresa.errore) return vai(`progetto/${P.id}/scansione`); }
+    if (prima && JSON.parse(prima)[3] && !s.ripresa.attiva) { P = await chiedi(api()); prima = "";
+      if (!s.ripresa.errore && guidata && new Set(P.scansioni.map((x) => x.rotazione)).size >= 4) { guidata = false; await chiedi("/api/scanner", "POST", { azione: "scollega" }); return creaRilievo(); }
+      if (!s.ripresa.errore) return vai(`progetto/${P.id}/scansione`); }
+    if (guidata && s.collegato && !s.ripresa.attiva && !s.ripresa.errore && !P.scansioni.length) { await riprendi(0, s); return; }  // appena lo scanner risponde si comincia
     if (chiave !== prima) { prima = chiave; disegnaScanner(riquadro, s); }
     const b = $(".barra i", riquadro); if (b && s.ripresa.attiva) { b.style.width = `${s.ripresa.quota * 100}%`; $("#quanti").textContent = `${(s.ripresa.punti / 1e6).toFixed(2).replace(".", ",")} milioni di punti`; }
     const l = $("#livello"); if (l) l.textContent = s.collegato ? `Inclinazione ${String(s.inclinazione ?? "–").replace(".", ",")}°` : "";
   });
   await aggiorna(); clearInterval(tempo); tempo = setInterval(aggiorna, 700);
 }
+let guidata = false, durataRipresa = 60;  // guidata: finite le quattro riprese il programma va avanti da solo
+async function riprendi(g, s) { await chiedi(api("/riprendi"), "POST", { rotazione: g, secondi: s.prova ? durataRipresa / 8 : durataRipresa, attesa: 4 }); }
 function disegnaScanner(dove, s) {
-  const collega = (prova_) => occupato(async () => { await chiedi("/api/scanner", "POST", { prova: prova_ }); });
-  if (!s.avviato) return riempi(dove, el("h2", {}, "Con lo scanner Unitree L2"),
-    el("ol", {}, ["Monta lo scanner coricato sul treppiede, al centro della stanza, con la cupola verso una parete.", "Chiudi la porta e il coperchio del WC, togli tappeti e oggetti sparsi.", "Collega l'alimentatore da 12 V e il cavo di rete al computer.", "Premi «Avvia lo scanner»: parte da solo e manda le letture a questo computer."].map((t) => el("li", {}, t))),
-    el("div", { class: "fila" }, el("button", { class: "primo", onclick: collega(null) }, "Avvia lo scanner"), el("button", { onclick: collega(Math.floor(Math.random() * 60) + 100) }, "Prova senza scanner")),
-    el("p", { class: "tenue piccolo", style: "margin:10px 0 0" }, "Tutto resta su questo computer. «Prova senza scanner» usa uno scanner simulato in un bagno virtuale: segue gli stessi passi di quello vero."));
-  const fatte = new Set(P.scansioni.map((x) => x.rotazione)), prossima = [0, 90, 180, 270].find((g) => !fatte.has(g)), r = s.ripresa;
-  const durata = el("select", { "aria-label": "Durata" }, [[30, "30 secondi"], [60, "1 minuto (consigliato)"], [120, "2 minuti, più preciso"]].map(([v, t]) => el("option", { value: v, selected: v === (s.prova ? 30 : 60) }, t)));
-  const parti = (g) => occupato(async () => { await chiedi(api("/riprendi"), "POST", { rotazione: g, secondi: s.prova ? durata.value / 4 : +durata.value }); });
-  riempi(dove, 
-    el("div", { class: "fila" }, el("h2", {}, s.prova ? "Scanner simulato" : "Unitree L2"), el("span", { id: "livello", class: "tenue piccolo" }), el("button", { class: "fine testo", onclick: occupato(async () => { await chiedi("/api/scanner", "POST", { azione: "scollega" }); }) }, s.prova ? "Scollega" : "Ferma lo scanner")),
-    !s.collegato ? el("p", { class: "nota" }, s.messaggio || "In attesa dei dati…") : s.messaggio ? el("p", { class: "nota" }, s.messaggio) : el("p", { class: "tenue" }, prossima === undefined ? "Le quattro riprese sono complete: premi «Crea il rilievo»." : "Fai una ripresa per ogni posizione, ruotando la testa di 90° verso sinistra. Il treppiede deve restare fermo. Esci dalla stanza o stai dietro lo scanner."),
-    r.errore ? el("p", { class: "nota errore" }, r.errore) : null,
-    el("div", { class: "posizioni" }, [0, 90, 180, 270].map((g, i) => el("div", { class: "posizione", "data-stato": r.attiva && r.rotazione === g ? "ora" : fatte.has(g) ? "fatta" : "" , html: freccia(g) }, el("div", {}, `Posizione ${i + 1}`), el("small", { class: "tenue" }, r.attiva && r.rotazione === g ? "In corso" : fatte.has(g) ? "Fatta" : `${g}°`),
-      el("button", { class: g === prossima && !r.attiva ? "primo" : "", disabled: r.attiva || !s.collegato, onclick: parti(g) }, fatte.has(g) ? "Rifai" : "Riprendi")))),
-    r.attiva ? el("div", { class: "fila" }, el("div", { class: "barra", style: "flex:1" }, el("i", { style: "width:0" })), el("span", { id: "quanti", class: "tenue piccolo" })) : el("label", { class: "fila piccolo" }, "Durata di ogni ripresa", durata));
+  const collega = (prova_) => occupato(async () => { guidata = true; await chiedi("/api/scanner", "POST", { prova: prova_ }); });
+  const fatte = new Set(P.scansioni.map((x) => x.rotazione)), prossima = [0, 90, 180, 270].find((g) => !fatte.has(g)), numero = [0, 90, 180, 270].indexOf(prossima) + 1, r = s.ripresa;
+  if (!s.avviato) return riempi(dove,
+    el("ol", { class: "passi" }, ["Metti lo scanner al centro della stanza, coricato sul treppiede, con la cupola verso una parete.", "Accendi l'L2 e collegalo al computer con il cavo di rete.", "Chiudi la porta e il coperchio del WC, poi premi il pulsante."].map((t) => el("li", {}, t))),
+    el("div", { class: "fila" }, el("button", { class: "primo grande", onclick: collega(null) }, prossima === undefined ? "Riaccendi lo scanner" : numero > 1 ? `Continua la scansione (${numero} di 4)` : "Avvia la scansione"), el("button", { class: "testo", onclick: collega(Math.floor(Math.random() * 60) + 100) }, "Prova senza scanner")));
+  const parti = (g, rifatta) => occupato(async () => { guidata = !rifatta; await riprendi(g, s); });
+  const durata = el("select", { "aria-label": "Durata", onchange: (e) => { durataRipresa = +e.target.value; } }, [[30, "30 secondi"], [60, "1 minuto (consigliato)"], [120, "2 minuti, più preciso"]].map(([v, t]) => el("option", { value: v, selected: v === durataRipresa }, t)));
+  const ora = r.attiva ? el("div", { class: "ora" }, el("h2", {}, `Ripresa ${[0, 90, 180, 270].indexOf(r.rotazione) + 1} di 4`), el("p", {}, "Resta dietro lo scanner o fuori dalla stanza, e non toccarlo."), el("div", { class: "fila" }, el("div", { class: "barra", style: "flex:1" }, el("i", { style: "width:0" })), el("span", { id: "quanti", class: "tenue piccolo" })))
+    : !s.collegato ? el("div", { class: "ora" }, el("h2", {}, "Cerco lo scanner…"), el("p", {}, s.messaggio || "Ci vuole qualche secondo."))
+    : prossima === undefined ? el("div", { class: "ora" }, el("h2", {}, "Le quattro riprese sono complete"), el("p", {}, "Premi «Crea il rilievo», oppure rifai una ripresa qui sotto."))
+    : numero === 1 ? el("div", { class: "ora" }, el("h2", {}, "Lo scanner è pronto"), el("button", { class: "primo grande", onclick: parti(prossima) }, "Fai partire la prima ripresa"))
+    : el("div", { class: "ora" }, el("h2", {}, "Gira la testa dello scanner di 90° verso sinistra"), el("p", {}, "Il treppiede deve restare fermo dov'è."), el("button", { class: "primo grande", onclick: parti(prossima) }, `Fatto, continua (${numero} di 4)`));
+  riempi(dove, ora,
+    s.collegato && s.messaggio ? el("p", { class: "nota" }, s.messaggio) : null, r.errore ? el("p", { class: "nota errore" }, r.errore) : null,
+    el("div", { class: "posizioni" }, [0, 90, 180, 270].map((g, i) => el("div", { class: "posizione", "data-stato": r.attiva && r.rotazione === g ? "ora" : fatte.has(g) ? "fatta" : "" , html: freccia(g) }, el("small", { class: "tenue" }, r.attiva && r.rotazione === g ? "In corso" : fatte.has(g) ? "Fatta" : `${i + 1} di 4`),
+      fatte.has(g) && !r.attiva && s.collegato ? el("button", { class: "testo", onclick: parti(g, true) }, "Rifai") : null))),
+    el("div", { class: "fila" }, r.attiva ? null : el("label", { class: "fila piccolo" }, "Durata di ogni ripresa", durata), el("span", { id: "livello", class: "tenue piccolo" }), el("button", { class: "fine testo", onclick: occupato(async () => { guidata = false; await chiedi("/api/scanner", "POST", { azione: "scollega" }); }) }, "Ferma lo scanner")));
 }
+async function creaRilievo() { await chiedi(api("/elabora"), "POST", {}); P = await chiedi(api()); await attesa(); }
 async function attesa() {
   const barra = el("i", { style: "width:0" }), testo = el("p", { class: "tenue" }, "Inizio…");
   riempi(pagina, el("div", { class: "foglio" }, el("h1", {}, "Creo il rilievo"), el("div", { class: "scheda" }, el("div", { class: "barra" }, barra), el("div", { class: "spazio" }, testo))));

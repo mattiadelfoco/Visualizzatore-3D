@@ -65,9 +65,9 @@ class Scanner:
                 elif stato == "occupata":
                     self.rete = "Il Wi-Fi di questo computer usa lo stesso indirizzo dello scanner: spegni il Wi-Fi finché fai le riprese."
                 elif stato == "da_impostare" and not chiesto:
-                    self.rete, chiesto = "Windows chiede il permesso di preparare il collegamento con lo scanner: premi «Sì».", True
+                    self.rete, chiesto = "Windows chiede il permesso di preparare il collegamento con lo scanner: premi «Sì» (il nome che compare è Python).", True
                     if not rete.chiedi_e_imposta(scheda["indice"]):
-                        self.rete = "Il collegamento non è stato preparato. Premi «Ferma lo scanner», poi di nuovo «Avvia lo scanner», e rispondi «Sì» alla richiesta di Windows."
+                        self.rete = "Il collegamento non è stato preparato. Premi «Ferma lo scanner», poi di nuovo «Avvia la scansione», e rispondi «Sì» alla richiesta di Windows."
                         return
                 elif stato == "pronta":
                     self.rete = ""
@@ -93,7 +93,7 @@ class Scanner:
         return dict(avviato=self.lidar is not None, prova=self.finto is not None, collegato=bool(s and s.collegato), messaggio=(s.messaggio if s.collegato else self.rete or s.messaggio) if s else "", punti_al_secondo=s.punti_al_secondo if s else 0,
                     inclinazione=None if s is None or s.inclinazione is None else round(s.inclinazione, 1), fermo=s.fermo if s else True, ripresa=self.ripresa)  # fmt: skip
 
-    def riprendi(self, progetto, rotazione: int, secondi: float):
+    def riprendi(self, progetto, rotazione: int, secondi: float, attesa: float = 0):
         with self.blocco:
             if self.lidar is None:
                 raise ErroreRilievo("Collega prima lo scanner.")
@@ -102,15 +102,15 @@ class Scanner:
             if self.finto:
                 self.finto.angolo = rotazione
             self.ripresa, self._basta = dict(attiva=True, quota=0.0, punti=0, errore="", rotazione=rotazione), False
-        threading.Thread(target=self._riprendi, args=(progetto, rotazione, secondi), daemon=True).start()
+        threading.Thread(target=self._riprendi, args=(progetto, rotazione, secondi, self.lidar, attesa), daemon=True).start()
 
-    def _riprendi(self, progetto, rotazione, secondi):
+    def _riprendi(self, progetto, rotazione, secondi, lidar, attesa):
         try:
-            if self.finto:
-                import time
-
-                time.sleep(2.0)  # lo scanner simulato prepara la nuova posizione
-            s = self.lidar.riprendi(secondi, f"Posizione {ROTAZIONI.index(rotazione) + 1} ({rotazione}°)", lambda q, n: self.ripresa.update(quota=q, punti=n), lambda: self._basta)
+            # Il tempo di allontanarsi e di far smettere le vibrazioni; lo scanner simulato prepara la nuova posizione.
+            fine = time.monotonic() + max(attesa, 2.0 if self.finto else 0.0)
+            while time.monotonic() < fine and not self._basta:
+                time.sleep(0.1)
+            s = lidar.riprendi(secondi, f"Posizione {ROTAZIONI.index(rotazione) + 1} ({rotazione}°)", lambda q, n: self.ripresa.update(quota=q, punti=n), lambda: self._basta)
             if not self._basta:
                 progetto.aggiungi_scansione(s, "scanner simulato" if self.finto else "Unitree L2", float(rotazione))
             self.ripresa.update(attiva=False, quota=1.0)
@@ -278,7 +278,7 @@ def crea_app(radice: Path | None = None) -> Flask:
         rotazione = int(d.get("rotazione", 0))
         if rotazione not in ROTAZIONI:
             raise ErroreRilievo("Posizione non valida.")
-        scanner.riprendi(archivio.apri(id), rotazione, min(max(float(d.get("secondi", 60)), 5), 600))
+        scanner.riprendi(archivio.apri(id), rotazione, min(max(float(d.get("secondi", 60)), 5), 600), min(max(float(d.get("attesa", 0)), 0), 30))
         return jsonify(ok=True)
 
     @app.post("/api/progetti/<id>/elabora")

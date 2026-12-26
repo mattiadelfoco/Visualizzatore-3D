@@ -719,7 +719,10 @@ def abbina(e, avanzamento=lambda p, t: None, dove: str | None = None) -> list[El
                 # A decidere è il sopra: un lavabo ha il catino e il rubinetto, una lavatrice è piatta.
                 sopra = q[(np.abs(q[:, 0] - la.u) < 0.36 * la.l) & (q[:, 1] > 0.12 * la.p) & (q[:, 1] < 0.85 * la.p) & (q[:, 2] > o.z1 - 0.25)]
                 piano = len(sopra) > 100 and (np.abs(sopra[:, 2] - la.z1) < max(0.02, 2 * r.rumore)).mean() > 0.9
-                if lb is None or la.voto < lb.voto or (piano and la.voto < 0.9):
+                # E poggia a terra: se davanti, in basso, non c'è nulla ed è più larga di una lavatrice, è un mobile sospeso.
+                fronte = q[(q[:, 1] > p - 0.05) & (np.abs(q[:, 0] - u) < 0.4 * l), 2]
+                appeso = l > 0.66 and len(fronte) > 100 and (fronte < 0.25).mean() < 0.02
+                if not (appeso and lb is not None and lb.voto < 1.3) and (lb is None or la.voto < lb.voto or (piano and la.voto < 0.9)):
                     metti(rif, _adatta(ctx, rif, la), o)
                     continue
             if 0.34 < l < 2.1 and 0.26 < p < 0.68 and 0.68 < o.z1 < 1.32:

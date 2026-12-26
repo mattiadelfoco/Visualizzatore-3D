@@ -1,7 +1,7 @@
 # Rilievo3D
 
 Dalla scansione di una stanza ai disegni DWG quotati: pianta, sezioni frontali di ogni parete, abaco delle misure e modello 3D.
-Funziona tutto sul computer collegato allo scanner: Internet serve solo per la prima installazione, poi si può staccare. Nulla viene inviato in rete.
+Funziona tutto sul computer collegato allo scanner: Internet serve solo per scaricare il programma. Nulla viene inviato in rete.
 
 ![Schermata di controllo](esempi/schermata.png)
 
@@ -23,41 +23,39 @@ Il **Yahboom PalmSLAM** non è adatto: produce mappe in pianta, senza altezze.
 
 ## 2. Installazione
 
-Il programma si installa **sul computer**, non dentro lo scanner: l'L2 è un sensore, senza un computer interno, e manda i punti attraverso il cavo di rete.
+**Windows 10 e 11**
 
-**Windows** (Python non serve: il programma se ne procura una copia sua)
+1. Scarica **[Rilievo3D-Installa.exe](https://github.com/mattiadelfoco/Visualizzatore-3D/releases/latest/download/Rilievo3D-Installa.exe)** e aprilo.
+2. Rispondi «Sì» alla richiesta di Windows. Alla fine il programma si apre da solo e lascia l'icona **Rilievo3D** sul desktop.
 
-1. Scarica lo ZIP da GitHub (*Code → Download ZIP*).
-2. Clic destro sullo ZIP → *Proprietà* → in basso spunta **Annulla blocco** → *OK*. Se la voce non c'è, vai avanti.
-3. Clic destro sullo ZIP → *Estrai tutto*. Non aprire `avvia.bat` da dentro lo ZIP.
-4. Nella cartella estratta fai doppio clic su **`avvia.bat`** (può comparire solo come «avvia», tipo *File batch Windows*).
-   Se appare «PC protetto da Windows»: *Ulteriori informazioni* → *Esegui comunque*.
+C'è già tutto dentro: non servono Python né altri programmi, e dopo aver scaricato il file non serve più Internet.
+Il file non ha una firma digitale a pagamento, quindi Windows può mostrare un avviso. Se il browser lo blocca: *Altre opzioni → Conserva*. Se appare «PC protetto da Windows»: *Ulteriori informazioni → Esegui comunque*.
 
-La prima volta scarica i componenti e impiega alcuni minuti (servono Internet e circa 1 GB libero); poi parte subito. Tutto finisce in `%LOCALAPPDATA%\Rilievo3D`: per disinstallare basta cancellare quella cartella e quella del programma.
+Per aggiornare si installa la versione nuova sopra la vecchia. Per togliere il programma: *Impostazioni → App → Rilievo3D → Disinstalla*; i progetti restano.
 
-**Mac e Linux**: apri il terminale nella cartella e scrivi `./avvia.sh`. Per creare i DWG serve anche [.NET 8](https://dotnet.microsoft.com/download); senza, si esporta in DXF.
-
-Il programma si apre in una finestra sua (usa Edge o Chrome come motore, senza accesso a Internet; se mancano, si apre nel browser all'indirizzo `127.0.0.1`, che è questo computer). Chiudendo la finestra si chiude anche il programma.
+**Mac e Linux**: scarica il codice, apri il terminale nella cartella e scrivi `./avvia.sh`. Per creare i DWG serve anche [.NET 8](https://dotnet.microsoft.com/download); senza, si esporta in DXF.
 
 ## 3. Collegare l'Unitree L2
 
-1. Collega lo scanner al suo modulo, il modulo al computer con il cavo di rete, poi l'alimentatore da 12 V.
-2. Dai al computer l'indirizzo che lo scanner si aspetta. In Windows: *Impostazioni → Rete e Internet → Ethernet → Assegnazione IP → Modifica → Manuale → IPv4*
-   - Indirizzo IP `192.168.1.2`
-   - Subnet mask `255.255.255.0` (oppure lunghezza prefisso `24`)
-   - Gateway e DNS vuoti
-3. Se Windows chiede se consentire l'accesso alla rete a Python, rispondi di sì.
-4. Chiudi il programma del produttore (Unilidar 2), se è aperto: i dati arrivano a un solo programma per volta.
+1. Collega lo scanner al suo modulo e il modulo al computer con il cavo di rete.
+2. Accendi l'alimentatore da 12 V.
 
-Gli indirizzi di fabbrica dell'L2 sono `192.168.1.62` per lo scanner e `192.168.1.2`, porta 6201, per il computer. Se qualcuno li ha cambiati, si rimettono con Unilidar 2.
+Il resto lo fa il programma quando premi «Avvia la scansione»: la prima volta prepara la presa di rete, e Windows chiede il permesso (rispondi «Sì»; il nome che compare è Python).
+Il programma del produttore (Unilidar 2) deve essere chiuso: i dati arrivano a un solo programma per volta.
+
+<details><summary>Se vuoi impostare la rete a mano</summary>
+
+*Impostazioni → Rete e Internet → Ethernet → Assegnazione IP → Modifica → Manuale → IPv4*: indirizzo `192.168.1.2`, maschera `255.255.255.0`, gateway e DNS vuoti.
+Gli indirizzi di fabbrica sono `192.168.1.62` per lo scanner e `192.168.1.2`, porta 6201, per il computer. Se qualcuno li ha cambiati, si rimettono con Unilidar 2.
+</details>
 
 ## 4. Fare un rilievo
 
 **Prepara la stanza.** Chiudi la porta e il coperchio del WC, togli tappeti e oggetti sparsi, apri la tenda della doccia.
 
 **1. Scansione.** Metti il treppiede al centro, con lo scanner a circa un metro e mezzo da terra, **coricato**: la cupola guarda una parete, non il soffitto.
-Premi «Avvia lo scanner»: il programma gli manda il comando di partenza e riceve le letture. Poi fai le quattro riprese ruotando ogni volta la testa di 90° verso sinistra. Il treppiede non deve spostarsi. Un minuto per ripresa è sufficiente.
-Alla fine premi «Ferma lo scanner». Quando le riprese sono complete premi «Crea il rilievo»: richiede uno o due minuti.
+Premi «Avvia la scansione»: lo scanner parte e la prima ripresa comincia da sola. Dopo ogni ripresa il programma ti dice di girare la testa di 90° verso sinistra: girala e premi «Fatto, continua». Il treppiede non deve spostarsi.
+Dopo la quarta ripresa lo scanner si ferma e il rilievo si crea da solo, in uno o due minuti.
 
 **2. Controlla.** Il programma mostra la stanza in 3D con gli oggetti riconosciuti e le misure. Puoi:
 - cliccare un oggetto per correggerne misure, posizione, tipo e materiale, sostituirlo con un altro del catalogo o toglierlo;
@@ -110,8 +108,8 @@ Sono stati trovati 714 elementi su 714, tutti con il tipo giusto dove il tipo è
 
 | Problema | Che cosa fare |
 |---|---|
-| `avvia.bat` non parte o si ferma | leggi l'ultima riga nella finestra nera, che resta aperta; se chiedi aiuto manda una foto della finestra e il file `%LOCALAPPDATA%\Rilievo3D\installazione.txt` |
-| «In attesa dei dati» | controlla alimentazione, cavo, indirizzo `192.168.1.2` e che Unilidar 2 sia chiuso; se serve, consenti Python nel firewall di Windows |
+| Il programma non si apre | manda il file `%LOCALAPPDATA%\Rilievo3D\registro.txt` (incolla il percorso nella barra di Esplora file) |
+| «Cerco lo scanner…» non finisce | leggi il messaggio sotto: dice se mancano il cavo, la corrente o il permesso di Windows. Unilidar 2 deve essere chiuso |
 | Una ripresa «si sovrappone poco» | è un invito a controllare, compare anche in rilievi corretti: confronta M1 e M2 con il metro laser |
 | Una ripresa «non combacia» | il treppiede si è mosso: rifai quella ripresa, il programma sostituisce la precedente |
 | Un oggetto è riconosciuto male | cliccalo e usa «Sostituisci con un altro modello» |
@@ -127,6 +125,8 @@ python -m pytest -q
 ```bash
 python -m rilievo3d.collaudo 100 --primo 100 --cartella collaudo
 ```
+
+L'installatore si costruisce, si prova e si pubblica da solo con GitHub Actions (`.github/workflows/installatore.yml`) quando cambia il numero in `rilievo3d/__init__.py`. `avvia.bat` avvia il programma dal codice scaricato.
 
 `rilievo3d/unitree_l2.py` riceve i dati dello scanner, `rilievo.py` guida l'elaborazione, `raggi.py` e `bordi.py` rifiniscono le misure sui singoli raggi, `catalogo/` contiene i modelli, `disegno.py` e `modello3d.py` scrivono i disegni, `server.py` e `web/` sono l'interfaccia.
 Le licenze dei componenti usati sono in [LICENZE.md](LICENZE.md).

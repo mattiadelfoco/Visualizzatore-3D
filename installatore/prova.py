@@ -97,7 +97,15 @@ for g in (0, 90, 180, 270):
 chiama("/api/scanner", {"azione": "scollega"})
 t = time.time()
 chiama(f"/api/progetti/{i}/elabora", {})
-aspetta(lambda: not chiama(f"/api/progetti/{i}")["lavoro"]["attivo"], 900, "elaborazione")
+ultimo = ""
+while (w := chiama(f"/api/progetti/{i}")["lavoro"])["attivo"]:
+    if w["testo"] != ultimo:
+        ultimo = w["testo"]
+        print(f"    {time.time() - t:5.0f} s  {ultimo}", flush=True)
+    if time.time() - t > 420:
+        raise SystemExit(f"NON RIUSCITO: elaborazione ferma a «{ultimo}»\n{registro()}\n" + ps("Get-Process python,pythonw | Format-Table Id,CPU,WorkingSet,StartTime | Out-String"))
+    time.sleep(1)
+assert not w["errore"], w["errore"]
 r = chiama(f"/api/progetti/{i}/rilievo")
 pareti = [p["lunghezza"] for p in r["pareti"]]
 passo(4, f"rilievo in {time.time() - t:.0f} s: pareti {pareti} (vere 2145 e 2335), {len(r['elementi'])} elementi")
